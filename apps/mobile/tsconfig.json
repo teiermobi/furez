@@ -15,5 +15,12 @@
       "zod": ["./node_modules/zod"]
     }
   },
-  "include": ["app.config.ts", "plugins", "src", "modules", "*.d.ts", "../../packages/domain/src/platform.d.ts"]
+  "include": [
+    "app.config.ts",
+    "plugins",
+    "src",
+    "modules",
+    "*.d.ts",
+    "../../packages/domain/src/platform.d.ts"
+  ]
 }

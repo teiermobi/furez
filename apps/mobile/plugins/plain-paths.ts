@@ -18,6 +18,7 @@ export const withPlainPaths: ConfigPlugin = (config) =>
     const { contents } = podfile.modResults;
     if (!AFTER.test(contents)) throw new Error('plain-paths: the Podfile looks different now');
     // Prebuild runs again over a Podfile it has made before.
-    if (!contents.includes(LINES)) podfile.modResults.contents = contents.replace(AFTER, (call) => call + LINES);
+    if (!contents.includes(LINES))
+      podfile.modResults.contents = contents.replace(AFTER, (call) => call + LINES);
     return podfile;
   });
