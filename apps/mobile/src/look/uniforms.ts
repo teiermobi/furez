@@ -1,4 +1,4 @@
-import { grainOf, lookParameters, type RecipeSettings } from '@frs/domain';
+import { DEFAULT_SETTINGS, grainOf, lookParameters, type RecipeSettings } from '@frs/domain';
 
 /** How bright a colour is, for the recipes that keep it: so a black and white one has something to come from. */
 const DAYLIGHT = [0.2126, 0.7152, 0.0722] as const;
@@ -30,3 +30,10 @@ export function lookUniforms(settings: RecipeSettings): number[] {
     0,
   ];
 }
+
+/**
+ * One look for each recipe. Without any the photo is still a photo, as the camera makes it by itself: the row is never
+ * empty, because the shader stops the whole app when it gets fewer numbers than it reads.
+ */
+export const rowsOf = (settings: readonly RecipeSettings[]): number[][] =>
+  (settings.length > 0 ? settings : [DEFAULT_SETTINGS]).map(lookUniforms);
