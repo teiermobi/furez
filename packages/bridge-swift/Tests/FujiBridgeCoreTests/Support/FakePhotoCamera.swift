@@ -34,6 +34,9 @@ actor FakePhotoCamera: CameraNetworkAccess {
     var silentAt: String?
     /// Sends at most this many bytes of a file at once.
     var largestPiece = Int.max
+    /// Hands files out in sections: no piece reaches from one into the next. This is the size on an X-E5 1.12.
+    var section = 12_582_880
+    var tellsSection = true
     /// Ends every file here.
     var endsAt: Int?
     var breaksAtPiece: Int?
@@ -146,6 +149,7 @@ actor FakePhotoCamera: CameraNetworkAccess {
             if isWaiting { looksBeforeOK -= 1 }
             let state = isWaiting ? 0 : UInt32(values[0xDF01] ?? 6)
             reply(0x2001, id, code, Self.le16(2) + Self.le16(0xD222) + Self.le(UInt32(files.count)) + Self.le16(0xDF00) + Self.le(state))
+        case (0x1015, 0xD235): tellsSection ? reply(0x2001, id, code, Self.le(UInt32(section))) : reply(0x200A, id)
         case (0x1015, 0xDF28): reply(0x2001, id, code, Self.le(version))
         case (0x1015, 0xD621):
             if !hasList { return reply(0x200A, id) }
@@ -171,13 +175,12 @@ actor FakePhotoCamera: CameraNetworkAccess {
             reply(0x2001, id, code, file.thumb)
         case (0x101B, _):
             guard asked == first, let file = files[first] else { return fail("bytes without asking") }
-            guard parameters[1] % 512 == 0 || largestPiece < 512 else { return fail("uneven place \(parameters[1])") }
             pieces += 1
             if breaksAtPiece == pieces { isClosed = true; return }
             let content = values[0xD226] == 2 ? file.data : file.small
             let whole = content.prefix(endsAt ?? content.count)
             let start = min(Int(parameters[1]), whole.count)
-            reply(0x2001, id, code, Data(whole.dropFirst(start).prefix(min(Int(parameters[2]), largestPiece))))
+            reply(0x2001, id, code, Data(whole.dropFirst(start).prefix(min(Int(parameters[2]), largestPiece, section - start % section))))
         case (0x9050...0x9055, _): reply(0x2009, id)
         case (0x1003, _): reply(0x2001, id)
         default: fail("unexpected \(String(code, radix: 16))")

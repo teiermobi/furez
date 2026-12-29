@@ -8,6 +8,8 @@ actor PhotoGallery {
         static let events: UInt32 = 0xD212
         static let shrink: UInt32 = 0xD226
         static let trueSizes: UInt32 = 0xD227
+        /// The most the camera hands out at once.
+        static let largestPiece: UInt32 = 0xD235
         static let currentPhoto: UInt32 = 0xD22B
         static let photoCount: UInt32 = 0xD620
         static let photoList: UInt32 = 0xD621
@@ -29,6 +31,7 @@ actor PhotoGallery {
     /// The camera reads at full speed only from multiples of this.
     private static let block = 512
     private static let window = 1024 * 1024
+    private static let largestWindow: UInt32 = 12 * 1024 * 1024
     private static let headLength = 64 * 1024
     private static let busyAnswers = 5
     private static let jpegEnd = Data([0xFF, 0xD9])
@@ -183,7 +186,7 @@ actor PhotoGallery {
         var copy = Data()
         while copy.count < Self.largestPreview {
             do {
-                let part = try await partial(handle, at: Int64(copy.count), length: Self.window)
+                let part = try await partial(handle, at: Int64(copy.count), length: Self.window, isEven: true)
                 if part.isEmpty { break }
                 copy.append(part)
                 if part.count < Self.window - Self.block, copy.suffix(2) == Self.jpegEnd { break }
@@ -200,6 +203,9 @@ actor PhotoGallery {
         return try await turn.withLock { try await self.range(file, from: offset, length: length) }
     }
 
+    /// Asks from the even place before `offset` on, and from there exactly where the last piece ended: an X-E5 hands a
+    /// file out in sections of 12,582,880 bytes, and no piece reaches into the next one. Going back to an even place
+    /// there would only give the end of the old section again, and look like the end of the file.
     private func range(_ file: MediaFile, from offset: Int64, length: Int) async throws -> Data {
         guard try await announce(file.handle).isOK else { throw BridgeError.mediaNotFound(handle: file.handle) }
         let end = min(offset + Int64(length), sizesAreTrue ? file.size : .max)
@@ -207,28 +213,39 @@ actor PhotoGallery {
         while offset + Int64(data.count) < end {
             let position = offset + Int64(data.count)
             let wanted = Int(min(Int64(Self.window), end - position))
-            let part = try await partial(file.handle, at: position, length: wanted)
+            var part = data.isEmpty ? try await partial(file.handle, at: position, length: wanted, isEven: true) : Data()
+            if part.isEmpty { part = try await partial(file.handle, at: position, length: wanted) }
             data.append(part)
             if part.isEmpty || !sizesAreTrue && part.count < wanted - Self.block { break }
         }
         return data
     }
 
-    /// Hands the whole file over piece by piece. Throws when the camera ends before the size it gave.
-    func fetch(_ handle: UInt32, _ take: @Sendable (Data, _ received: Int64, _ size: Int64) async throws -> Void) async throws {
+    /// Hands the whole file over piece by piece and tells how far it is. Throws when the camera ends before the size it gave.
+    func fetch(
+        _ handle: UInt32, arrived: @escaping @Sendable (_ received: Int64, _ size: Int64) -> Void, _ take: @Sendable (Data) async throws -> Void
+    ) async throws {
         guard let file = known[handle] else { throw BridgeError.mediaNotFound(handle: handle) }
-        try await turn.withLock { try await self.whole(file, take) }
+        try await turn.withLock { try await self.whole(file, arrived, take) }
     }
 
-    private func whole(_ file: MediaFile, _ take: @Sendable (Data, Int64, Int64) async throws -> Void) async throws {
+    private func whole(
+        _ file: MediaFile, _ arrived: @escaping @Sendable (Int64, Int64) -> Void, _ take: @Sendable (Data) async throws -> Void
+    ) async throws {
         guard try await announce(file.handle).isOK else { throw BridgeError.mediaNotFound(handle: file.handle) }
+        let window = try await largestPiece()
         var received: Int64 = 0
         while !sizesAreTrue || received < file.size {
-            let wanted = sizesAreTrue ? Int(min(Int64(Self.window), file.size - received)) : Self.window
-            let part = try await partial(file.handle, at: received, length: wanted)
+            let wanted = sizesAreTrue ? Int(min(Int64(window), file.size - received)) : window
+            let start = received
+            let part = try await partial(file.handle, at: start, length: wanted) { count in
+                arrived(start + Int64(count), max(file.size, start + Int64(count)))
+            }
+            if part.count < wanted { note("Photos: \(part.count) of \(wanted) bytes at \(start) of \(file.size)") }
             if part.isEmpty { break }
             received += Int64(part.count)
-            try await take(part, received, max(file.size, received))
+            try await take(part)
+            arrived(received, max(file.size, received))
             if !sizesAreTrue, part.count < wanted - Self.block { break }
         }
         guard received > 0, !sizesAreTrue || received == file.size else {
@@ -236,14 +253,25 @@ actor PhotoGallery {
         }
     }
 
-    /// At most `length` bytes from `offset` on, fewer if the camera gives fewer, none at the end of the file. Asks from
-    /// the even place before `offset` and drops what lies in between.
-    private func partial(_ handle: UInt32, at offset: Int64, length: Int) async throws -> Data {
-        let skipped = Int(offset % Int64(Self.block))
-        let (start, length) = (offset - Int64(skipped), min(length + skipped, Self.window))
+    /// Every known client asks for it anew before a file.
+    private func largestPiece() async throws -> Int {
+        let reply = try await ask(.getDevicePropValue, [Property.largestPiece])
+        guard reply.isOK, reply.data.count == 4 else { return Self.window }
+        var reader = ByteReader(reply.data)
+        let size = try reader.u32()
+        return size < UInt32(Self.block) ? Self.window : Int(min(size, Self.largestWindow))
+    }
+
+    /// At most `length` bytes from `offset` on, fewer if the camera gives fewer, none at the end of the file. `isEven`
+    /// asks from the even place before `offset` and drops what lies in between.
+    private func partial(
+        _ handle: UInt32, at offset: Int64, length: Int, isEven: Bool = false, arrived: (@Sendable (Int) -> Void)? = nil
+    ) async throws -> Data {
+        let skipped = isEven ? Int(offset % Int64(Self.block)) : 0
+        let (start, length) = (offset - Int64(skipped), length + skipped)
         var parameters = [handle, UInt32(truncatingIfNeeded: start), UInt32(length)]
         if start > Int64(UInt32.max) { parameters.append(UInt32(start >> 32)) }
-        let reply = try await ask(.getPartialObject, parameters, within: timing.piece)
+        let reply = try await ask(.getPartialObject, parameters, within: timing.piece, arrived: arrived)
         guard reply.isOK else {
             throw reply.response == .invalidObjectHandle
                 ? BridgeError.mediaNotFound(handle: handle)
@@ -295,13 +323,14 @@ actor PhotoGallery {
 
     /// Asks again while the camera is busy with itself.
     private func ask(
-        _ operation: PTPOperationCode, _ parameters: [UInt32] = [], dataOut: Data? = nil, within limit: Duration? = nil
+        _ operation: PTPOperationCode, _ parameters: [UInt32] = [], dataOut: Data? = nil, within limit: Duration? = nil,
+        arrived: (@Sendable (Int) -> Void)? = nil
     ) async throws -> PTPReply {
         for _ in 1..<Self.busyAnswers {
-            let reply = try await connection.send(operation, parameters, dataOut: dataOut, within: limit)
+            let reply = try await connection.send(operation, parameters, dataOut: dataOut, within: limit, arrived: arrived)
             guard reply.response == .deviceBusy else { return reply }
             try await Task.sleep(for: timing.busy)
         }
-        return try await connection.send(operation, parameters, dataOut: dataOut, within: limit)
+        return try await connection.send(operation, parameters, dataOut: dataOut, within: limit, arrived: arrived)
     }
 }

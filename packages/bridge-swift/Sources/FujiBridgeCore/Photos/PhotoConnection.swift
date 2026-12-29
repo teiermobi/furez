@@ -12,6 +12,8 @@ actor PhotoConnection {
     private static let goodbye = Data([0x08, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF])
     /// More than one window of a file with its header; a longer announcement is no container.
     private static let largestPacket = 16 * 1024 * 1024
+    /// Received at once: the time limit counts from one to the next, and someone who waits sees it move.
+    private static let slice = 512 * 1024
     private static let busyAnswers = 5
     private static let trailLength = 12
 
@@ -55,13 +57,15 @@ actor PhotoConnection {
         throw BridgeError.networkBusy
     }
 
+    /// `arrived` hears how many bytes of a long answer are here.
     func send(
         _ operation: PTPOperationCode,
         _ parameters: [UInt32] = [],
         dataOut: Data? = nil,
-        within limit: Duration? = nil
+        within limit: Duration? = nil,
+        arrived: (@Sendable (Int) -> Void)? = nil
     ) async throws -> PTPReply {
-        try await lock.withLock { try await self.exchange(operation, parameters, dataOut, limit) }
+        try await lock.withLock { try await self.exchange(operation, parameters, dataOut, limit, arrived) }
     }
 
     /// Says goodbye when nothing is under way, and lets go in any case.
@@ -78,7 +82,7 @@ actor PhotoConnection {
     // MARK: - Steps
 
     private func exchange(
-        _ operation: PTPOperationCode, _ parameters: [UInt32], _ dataOut: Data?, _ limit: Duration?
+        _ operation: PTPOperationCode, _ parameters: [UInt32], _ dataOut: Data?, _ limit: Duration?, _ arrived: (@Sendable (Int) -> Void)?
     ) async throws -> PTPReply {
         guard !isBroken else { throw BridgeError.photosLost }
         transaction += 1
@@ -90,7 +94,7 @@ actor PhotoConnection {
             try await socket.send(out, within: limit ?? patience)
             var data = Data()
             while true {
-                let answer = try await packet(within: limit ?? patience)
+                let answer = try await packet(within: limit ?? patience, arrived: arrived)
                 var reader = ByteReader(answer.prefix(PTPCommand.headerLength), offset: 4)
                 let kind = PTPContainerType(rawValue: try reader.u16())
                 _ = try reader.u16()
@@ -130,12 +134,18 @@ actor PhotoConnection {
         return operation.hex + String(format: "(%04X)", property)
     }
 
-    private func packet(within limit: Duration) async throws -> Data {
+    private func packet(within limit: Duration, arrived: (@Sendable (Int) -> Void)? = nil) async throws -> Data {
         let head = try await socket.receive(4, within: limit)
         var reader = ByteReader(head)
         let length = Int(try reader.u32())
         guard (8...Self.largestPacket).contains(length) else { throw BridgeError.malformed("Paket mit \(length) Bytes") }
-        return head + (try await socket.receive(length - 4, within: limit))
+        var packet = head
+        packet.reserveCapacity(length)
+        while packet.count < length {
+            packet.append(try await socket.receive(min(Self.slice, length - packet.count), within: limit))
+            if length > Self.slice { arrived?(packet.count - PTPCommand.headerLength) }
+        }
+        return packet
     }
 
     private static func kind(of packet: Data) throws -> UInt32 {
