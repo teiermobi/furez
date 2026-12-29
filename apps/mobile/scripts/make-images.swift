@@ -1,15 +1,19 @@
-// Draws the images iOS and Android need before the app itself can draw: the icon and the start picture. Both are the
-// italic f of the camera interface on black and nothing else. The outline comes from src/ui/Icon.tsx.
+// Draws the images iOS and Android need before or without the app itself: the icon, the start picture and the icons of
+// the bar with the places. All of them come from the drawings in src/ui/Icon.tsx.
 //
 //   swift scripts/make-images.swift        (in apps/mobile)
 import AppKit
 import CoreGraphics
 
 let source = try! String(contentsOfFile: "src/ui/Icon.tsx", encoding: .utf8)
-let after = source.range(of: "F_OUTLINE =\n  '")!.upperBound
-let outline = String(source[after...].prefix { $0 != "'" })
 
-/// 280 × 400 with y downwards, in the notation of an SVG path (M, L, C, Z).
+/// The path that follows a line in the source.
+func drawing(_ after: String) -> String {
+  let start = source.range(of: after)!.upperBound
+  return String(source[source[start...].firstIndex(of: "'")!...].dropFirst().prefix { $0 != "'" })
+}
+
+/// y downwards, in the notation of an SVG path (M, L, C, Z).
 func path(_ text: String) -> CGPath {
   let path = CGMutablePath()
   let scanner = Scanner(string: text)
@@ -28,8 +32,7 @@ func path(_ text: String) -> CGPath {
   return path
 }
 
-/// `height` is that of the f. Without a ground the picture is transparent around it.
-func draw(_ file: String, size: Int, height: Double, ground: Bool) {
+func draw(_ file: String, size: Int, ground: Bool, _ content: (CGContext) -> Void) {
   let alpha: CGImageAlphaInfo = ground ? .noneSkipLast : .premultipliedLast
   let context = CGContext(
     data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
@@ -38,17 +41,47 @@ func draw(_ file: String, size: Int, height: Double, ground: Bool) {
     context.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
     context.fill(CGRect(x: 0, y: 0, width: size, height: size))
   }
-  let scale = height / 400
-  context.translateBy(x: Double(size) / 2 - 140 * scale, y: Double(size) / 2 + height / 2)
-  context.scaleBy(x: scale, y: -scale)
-  context.addPath(path(outline))
-  context.setFillColor(CGColor(srgbRed: 0xF3 / 255, green: 0xEA / 255, blue: 0xD6 / 255, alpha: 1))
-  context.fillPath()
+  let chalk = CGColor(srgbRed: 0xF3 / 255, green: 0xEA / 255, blue: 0xD6 / 255, alpha: 1)
+  context.setFillColor(chalk)
+  context.setStrokeColor(chalk)
+  content(context)
   let image = NSBitmapImageRep(cgImage: context.makeImage()!)
   try! image.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "assets/\(file)"))
 }
 
-draw("icon.png", size: 1024, height: 560, ground: true)
+/// The italic f of the camera interface, `height` pixels high. Without a ground the picture is transparent around it.
+func mark(_ file: String, size: Int, height: Double, ground: Bool) {
+  draw(file, size: size, ground: ground) { context in
+    let scale = height / 400
+    context.translateBy(x: Double(size) / 2 - 140 * scale, y: Double(size) / 2 + height / 2)
+    context.scaleBy(x: scale, y: -scale)
+    context.addPath(path(drawing("F_OUTLINE =")))
+    context.fillPath()
+  }
+}
+
+/// A line icon at the three densities of the phones, 26 points large on its grid of 48. The system gives it its colour.
+func icon(_ file: String, _ name: String) {
+  for density in 1...3 {
+    let size = 26 * density
+    draw(density == 1 ? "\(file).png" : "\(file)@\(density)x.png", size: size, ground: false) { context in
+      let scale = Double(size) / 48
+      context.translateBy(x: 0, y: Double(size))
+      context.scaleBy(x: scale, y: -scale)
+      context.addPath(path(drawing("  \(name): [")))
+      context.setLineWidth(1.7 * 48 / 26)
+      context.setLineCap(.round)
+      context.setLineJoin(.round)
+      context.strokePath()
+    }
+  }
+}
+
+mark("icon.png", size: 1024, height: 560, ground: true)
 // Android cuts its own shape and leaves only the middle two thirds for certain.
-draw("icon-android.png", size: 1024, height: 400, ground: false)
-draw("start.png", size: 600, height: 560, ground: false)
+mark("icon-android.png", size: 1024, height: 400, ground: false)
+mark("start.png", size: 600, height: 560, ground: false)
+try! FileManager.default.createDirectory(atPath: "assets/tabs", withIntermediateDirectories: true)
+icon("tabs/recipes", "image")
+icon("tabs/camera", "photo")
+icon("tabs/settings", "setup")

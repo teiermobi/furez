@@ -2,9 +2,12 @@ import '../polyfills';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
-import { AppState, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { AppState, Dimensions, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { FrameLog, MEASURING } from '../look/FrameLog';
+import { useDrawn } from '../look/LookPhoto';
+import { getReady } from '../look/photos';
 import { takeCamera } from '../state/camera';
 import { followLanguage, start, useApp } from '../state/library';
 import { NoticeBar } from '../ui/NoticeBar';
@@ -17,10 +20,16 @@ void SplashScreen.preventAutoHideAsync();
 SplashScreen.setOptions({ fade: true, duration: 500 });
 
 export default function Root() {
-  const ready = useApp((state) => state.ready);
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    void start().then(() => takeCamera(useApp.getState().preferences.simulated));
+    void start()
+      .then(() => getReady([useApp.getState().preferences.photo], [Dimensions.get('window')]))
+      .catch(() => undefined)
+      .then(() => {
+        setReady(true);
+        return takeCamera(useApp.getState().preferences.simulated);
+      });
     const awake = AppState.addEventListener('change', (state) => {
       if (state === 'active') followLanguage();
     });
@@ -28,9 +37,10 @@ export default function Root() {
       awake.remove();
     };
   }, []);
-  useEffect(() => {
-    if (ready) void SplashScreen.hideAsync();
-  }, [ready]);
+  useDrawn(
+    ready,
+    useCallback(() => void SplashScreen.hideAsync(), []),
+  );
 
   if (!ready) return <View style={styles.root} />;
   return (
@@ -41,10 +51,16 @@ export default function Root() {
           headerShown: false,
           animation: 'fade',
           animationDuration: FADE_MS,
+          // The way back lies at the edge of the screen, the finger drives the same soft change. Further in it would get
+          // in the way of the scales.
+          gestureEnabled: true,
+          fullScreenGestureEnabled: false,
+          animationMatchesGesture: true,
           contentStyle: styles.root,
         }}
       />
       <NoticeBar />
+      {MEASURING && <FrameLog />}
     </GestureHandlerRootView>
   );
 }

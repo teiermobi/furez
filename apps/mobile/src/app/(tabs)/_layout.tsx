@@ -1,17 +1,47 @@
-import { Tabs } from 'expo-router';
-import { TabBar } from '../../ui/TabBar';
-import { COLOR } from '../../ui/theme';
+import { NativeTabs } from 'expo-router/native-tabs';
+import type { ImageSourcePropType } from 'react-native';
+import { useStrings } from '../../state/library';
+import { COLOR, FONT, useAccent } from '../../ui/theme';
 
-/** Every place is named here: the router leaves out what a layout does not declare. */
+/* eslint-disable @typescript-eslint/no-require-imports -- pictures come into the bundle this way */
+const RECIPES = require('../../../assets/tabs/recipes.png') as ImageSourcePropType;
+const CAMERA = require('../../../assets/tabs/camera.png') as ImageSourcePropType;
+const SETTINGS = require('../../../assets/tabs/settings.png') as ImageSourcePropType;
+/* eslint-enable @typescript-eslint/no-require-imports */
+
+/**
+ * The three places in the system's own bar: glass where the phone has it, with everything that belongs to it, from
+ * larger text to less transparency. Older systems get a black bar.
+ */
 export default function Places() {
+  const t = useStrings();
+  const accent = useAccent();
   return (
-    <Tabs
-      tabBar={(props) => <TabBar {...props} />}
-      screenOptions={{ headerShown: false, animation: 'fade', sceneStyle: { backgroundColor: COLOR.black } }}
+    <NativeTabs
+      tintColor={accent}
+      iconColor={{ default: COLOR.chalk, selected: accent }}
+      labelStyle={{
+        default: { fontFamily: FONT.medium, fontSize: 11, color: COLOR.chalk },
+        selected: { fontFamily: FONT.medium, fontSize: 11, color: accent },
+      }}
+      backgroundColor={COLOR.black}
+      blurEffect="none"
+      disableTransparentOnScrollEdge
     >
-      <Tabs.Screen name="index" />
-      <Tabs.Screen name="camera" />
-      <Tabs.Screen name="settings" />
-    </Tabs>
+      <NativeTabs.Trigger name="index" contentStyle={BLACK} disableAutomaticContentInsets>
+        <NativeTabs.Trigger.Icon src={RECIPES} renderingMode="template" />
+        <NativeTabs.Trigger.Label>{t.tabs.recipes}</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="camera" contentStyle={BLACK} disableAutomaticContentInsets>
+        <NativeTabs.Trigger.Icon src={CAMERA} renderingMode="template" />
+        <NativeTabs.Trigger.Label>{t.tabs.camera}</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="settings" contentStyle={BLACK} disableAutomaticContentInsets>
+        <NativeTabs.Trigger.Icon src={SETTINGS} renderingMode="template" />
+        <NativeTabs.Trigger.Label>{t.tabs.settings}</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+    </NativeTabs>
   );
 }
+
+const BLACK = { backgroundColor: COLOR.black };
