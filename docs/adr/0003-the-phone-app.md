@@ -1,0 +1,29 @@
+# 3. One phone app in React Native, with the shared packages and no cable
+
+2026-12-29, accepted
+
+## Context
+
+Recipes should reach the camera without a Mac. The rules that make this safe, the formats and the simulated camera are
+written in TypeScript in `packages/domain` and `packages/application`, the Bluetooth part in Swift in
+`packages/bridge-swift`. iPhone comes first, Android is meant to follow.
+
+## Decision
+
+- Expo and React Native in `apps/mobile`, one code base for both systems. The shared packages are used as they are; what
+  Node offers and a phone does not is filled in by the app.
+- `apps/mobile` is not one of the npm workspaces. It has its own lockfile, because it needs its own version of React and
+  hundreds of packages the Mac app does not.
+- `fuji-bridge` was split: `FujiBridgeCore` and `FujiBridgeBluetooth` are libraries now, and both the helper on the Mac
+  and a small Expo module on the phone are built from them. There is one implementation of the Bluetooth protocol.
+- The preview is computed on the graphics chip by one shader, and a test compares it with the preview of the Mac app.
+  Fingers, names and photo meet on the UI thread; React has no part in a frame.
+- The phone writes only FS1 to FS3. C1 to C7 stay closed, because their places are proven by backups over USB, which a
+  phone does not have.
+- Backups contain the camera's serial number. They stay in the app's own storage, are left out of the phone's backup, and
+  no message or export contains any part of them.
+
+## Consequences
+
+- If a restore over Bluetooth fails, the phone has no second way. The app says so before the first trial.
+- Android needs a Bluetooth module of its own behind the same interface. Until then the app says that it is missing.

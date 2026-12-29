@@ -1,0 +1,83 @@
+# FUREZ on the phone
+
+Film recipes for the Fujifilm X-E5, written on the phone and carried to the camera over Bluetooth. iPhone first; the
+code is the same for Android, where the way to the camera is still missing.
+
+- **Recipes** on a dial like the one of the camera: turn it, and the photo shows what each recipe does.
+- **Every value** of a recipe on one page, with the photo following the finger. Share recipes as text or as the same
+  `.fujirecipe` files the Mac app writes, so one arrives by AirDrop.
+- **To the camera** over Bluetooth, into FS1 to FS3, with a backup before and a comparison of every byte after.
+- **German and English**, like the phone.
+
+> Bluetooth has not run with a real camera yet. Until it has, the app goes through a trial first: it saves all settings
+> of the camera, sends them back unchanged, asks you to switch the camera off and on, and compares. Only then does it
+> write recipes. It works with the X-E5 and firmware 1.12 and refuses everything else.
+
+## What the phone cannot do
+
+There is no cable, so two things stay with the Mac:
+
+- **C1 to C7.** Where the camera keeps them is only known for certain from backups over the cable.
+- **Restoring without Bluetooth.** If you have the Mac app, make a backup there before the first trial.
+
+The camera interface is installed from an SD card, as [described here](../../camera/x-e5/install/README.md).
+
+## Build it
+
+You need a Mac with Xcode 27 or later, Node 24 and [CocoaPods](https://cocoapods.org).
+
+```sh
+npm ci --prefix ../..      # the shared packages
+npm ci
+npm run ios:sim            # in the simulator, with a simulated camera to switch on in the settings
+```
+
+### On your iPhone
+
+An Apple account is enough, a paid developer membership is not needed. With a free account iOS stops opening the app
+after seven days; build it again then, your recipes stay.
+
+1. Make the Xcode project: `npm run prebuild:ios`
+2. Open `ios/FUREZ.xcworkspace` in Xcode.
+3. Choose the target FUREZ, then _Signing & Capabilities_. Tick _Automatically manage signing_ and choose your team. If
+   Xcode says that the identifier is taken, put your own in _Bundle Identifier_.
+4. Connect the iPhone with a cable once and allow it. Turn on the developer mode it asks for: _Settings, Privacy &
+   Security, Developer Mode_.
+5. Choose _Product, Scheme, Edit Scheme_, set _Build Configuration_ to _Release_, choose your iPhone at the top and press
+   Run.
+6. With a free account, trust yourself on the phone: _Settings, General, VPN & Device Management_.
+
+Later builds need no cable and no Xcode window:
+
+```sh
+printf 'FUREZ_TEAM=<your team>\nFUREZ_DEVICE=<your iPhone>\n' > .device.local   # git ignores it
+scripts/install-iphone.sh
+```
+
+## Check it
+
+```sh
+npm run check                                   # types, lint, unit tests
+e2e/run.sh <FUREZ.app> <folder> "<simulator>"   # every page in both languages, with pictures
+```
+
+The second one needs a Release build for the simulator with `EXPO_PUBLIC_SIMULATED_CAMERA=1` in `ios/.xcode.env.local`. It
+walks through the app by the names VoiceOver reads out, so a control without a name fails.
+
+## How it is made
+
+| Folder                | Content                                                                                  |
+| --------------------- | ---------------------------------------------------------------------------------------- |
+| `src/app`             | The pages (Expo Router)                                                                  |
+| `src/ui`              | The dial, the scales, rows, glass buttons, the drawing of the camera                     |
+| `src/look`            | The preview: one shader for all recipes, on the graphics chip                            |
+| `src/core`            | Everything without a screen: the dial's movement, files on the phone, the order of pages |
+| `src/camera`          | The way to the camera, the real one and the simulated one                                |
+| `src/i18n`            | Every text, German and English                                                           |
+| `modules/camera-link` | Bluetooth, through the Swift package the Mac app uses                                    |
+
+Recipes, formats and the safety of a transfer come from [`packages`](../../packages), unchanged. Why the app is built this
+way is in [decision 3](../../docs/adr/0003-the-phone-app.md).
+
+After a change to the dependencies, renew the page with the licences as described in `scripts/licences.mjs`; after a change
+to the icons, run `swift scripts/make-images.swift`.

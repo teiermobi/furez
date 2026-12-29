@@ -29,6 +29,23 @@ jobs:
       - run: npm run bridge:test
       - run: npm run app:build
 
+  phone:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/mobile/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm ci --ignore-scripts
+        working-directory: apps/mobile
+      - run: npm run check
+        working-directory: apps/mobile
+
   interface:
     runs-on: ubuntu-latest
     steps:

@@ -5,7 +5,7 @@
 <h1 align="center">FUREZ</h1>
 
 <p align="center">
-  A calm interface for Fujifilm cameras, and a Mac app that fills it with film recipes.
+  A calm interface for Fujifilm cameras, and apps for Mac and iPhone that fill it with film recipes.
 </p>
 
 <img src="docs/images/camera.png" width="100%" alt="The start page with four icons, and the live view, on the X-E5">
@@ -17,13 +17,13 @@ and every other setting stays within reach. The camera's own firmware keeps
 running underneath, so exposure, autofocus and image processing remain
 Fujifilm's.
 
-|               | On the camera                                            | On the Mac                              |
-| ------------- | -------------------------------------------------------- | --------------------------------------- |
-| **What**      | The interface                                            | The app for recipes, backups and photos |
-| **Where**     | [`camera/x-e5`](camera/x-e5)                             | [`apps/desktop`](apps/desktop)          |
-| **Runs on**   | X-E5 with firmware 1.12                                  | macOS 14 or later, with an X-E5         |
-| **State**     | Pre-release, installed on one X-E5                       | In use, built from source               |
-| **Languages** | English and German; other camera languages largely as is | German                                  |
+|               | On the camera                                            | On the Mac                              | On the iPhone                                |
+| ------------- | -------------------------------------------------------- | --------------------------------------- | -------------------------------------------- |
+| **What**      | The interface                                            | The app for recipes, backups and photos | The app for recipes                          |
+| **Where**     | [`camera/x-e5`](camera/x-e5)                             | [`apps/desktop`](apps/desktop)          | [`apps/mobile`](apps/mobile)                 |
+| **Runs on**   | X-E5 with firmware 1.12                                  | macOS 14 or later, with an X-E5         | iOS 16.4 or later                            |
+| **State**     | Pre-release, installed on one X-E5                       | In use, built from source               | New, built from source, camera part untested |
+| **Languages** | English and German; other camera languages largely as is | German                                  | English and German                           |
 
 ## On the camera
 
@@ -74,6 +74,15 @@ npm run app:install    # builds FUREZ.app and puts it into /Applications
 There is no ready-made download yet, because the app is not signed with an Apple
 developer certificate.
 
+## On the iPhone
+
+- **The film dial:** turn through your recipes, and the photo behind them shows what each one does.
+- **Every value on one page,** with the photo following your finger. Paste recipes from a text, or receive them from the
+  Mac by AirDrop.
+- **To the camera over Bluetooth:** into FS1 to FS3. This part has only run with a simulated camera so far.
+
+How to build it and put it on your own iPhone is described [here](apps/mobile/README.md).
+
 ## Before you install
 
 - **X-E5 with firmware 1.12 only.** Remove the interface before you update the
@@ -117,7 +126,7 @@ are named in [THIRD-PARTY.md](THIRD-PARTY.md).
 ## Where this is going
 
 1. **Recipes without a cable.** First over Bluetooth from the Mac.
-2. **An app for the phone.** iPhone first, Android later, with the same recipes.
+2. **The app for the phone.** The iPhone app is here, its way to the camera has to prove itself; Android comes later.
 3. **More Fujifilm cameras.** The interface and the app are meant to come to other
    models. Each needs its own findings about its firmware and someone who tests on
    a real camera, so this takes time.
@@ -134,12 +143,13 @@ the serial number of your camera.
 | [`camera/x-e5`](camera/x-e5)                     | The interface for the X-E5: sources, build, tests and findings |
 | [`camera/x-e5/install`](camera/x-e5/install)     | The cards to try, install, update and remove it                |
 | [`apps/desktop`](apps/desktop)                   | The Mac app (Electron, React)                                  |
+| [`apps/mobile`](apps/mobile)                     | The phone app (Expo, React Native)                             |
 | [`packages/domain`](packages/domain)             | Recipes, their formats and the layout of the camera's settings |
 | [`packages/application`](packages/application)   | What the app does with a camera, and a simulated camera        |
 | [`packages/bridge-swift`](packages/bridge-swift) | The helper that talks to the camera over USB and Bluetooth     |
 
-`npm run check` checks the app, `npm run bridge:test` the helper, and
-`npm run camera:test` the interface.
+`npm run check` checks the Mac app, the same command in `apps/mobile` the phone
+app, `npm run bridge:test` the helper, and `npm run camera:test` the interface.
 
 ## Licence
 

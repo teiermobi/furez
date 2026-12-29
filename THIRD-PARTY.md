@@ -25,6 +25,10 @@ Artistic License) reads the data of photos and is packed into the app through
 Electron, React and the other packages are listed with their versions in
 [`package-lock.json`](package-lock.json) and bring their own licences.
 
+The phone app shows everything it contains, with the texts of the licences, on its
+page "Thanks and licences". The list is in
+[`licences.json`](apps/mobile/src/generated/licences.json).
+
 ## Findings
 
 No code was taken from these projects. Their documentation and tests told us how
