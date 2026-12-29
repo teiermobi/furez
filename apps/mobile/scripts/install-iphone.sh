@@ -45,6 +45,12 @@ value() { /usr/libexec/PlistBuddy -c "Print :$1" "$app/Info.plist"; }
 check() {
   codesign --verify --deep --strict "$app"
   [ -s "$app/main.jsbundle" ] || { echo "The JavaScript is missing in the app" >&2; exit 1; }
+  # Without a network `pod install` mixes ready-made and self-built parts of React: that builds, and never starts.
+  missing=$(for binary in "$app/FUREZ" "$app"/Frameworks/*.framework; do
+    [ ! -d "$binary" ] || binary=$binary/$(basename "$binary" .framework)
+    otool -L "$binary" | sed -n 's|.*@rpath/\([^ ]*\) .*|\1|p'
+  done | sort -u | while read -r library; do [ -e "$app/Frameworks/$library" ] || echo "$library"; done)
+  [ -z "$missing" ] || { echo "Missing in the app, run pod install again: $missing" >&2; exit 1; }
   [ -n "$(value NSBluetoothAlwaysUsageDescription)" ]
   [ "$(value CADisableMinimumFrameDurationOnPhone)" = true ]
   if find "$app" -type f -exec grep -lE "$HOME|$(id -un)@" {} + | grep -vE 'embedded.mobileprovision|_CodeSignature'; then
