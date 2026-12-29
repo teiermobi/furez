@@ -23,12 +23,12 @@ actor NetworkSocket: CameraSocket {
         connection.stateUpdateHandler = { state in
             switch state {
             case .ready: answer.finish(.success(()))
-            case .failed(let error): answer.finish(.failure(error))
+            case .failed(let error): answer.finish(.failure(Self.readable(error)))
             case .cancelled: answer.finish(.failure(BridgeError.photosLost))
             case .waiting(let error):
                 // Without permission nothing else will ever come. Any other reason may pass: the address is on its way.
                 if connection.currentPath?.unsatisfiedReason == .localNetworkDenied { answer.finish(.failure(BridgeError.localNetworkDenied)) }
-                else if case .posix(.ECONNREFUSED) = error { answer.finish(.failure(error)) }
+                else if case .posix(.ECONNREFUSED) = error { answer.finish(.failure(Self.readable(error))) }
             default: break
             }
         }
@@ -50,7 +50,7 @@ actor NetworkSocket: CameraSocket {
         let (connection, answer) = (connection, Once<Void>())
         try await answer.value(within: limit) {
             connection.send(content: data, completion: .contentProcessed { error in
-                answer.finish(error.map { .failure($0) } ?? .success(()))
+                answer.finish(error.map { .failure(Self.readable($0)) } ?? .success(()))
             })
         }
     }
@@ -60,12 +60,22 @@ actor NetworkSocket: CameraSocket {
         return try await answer.value(within: limit) {
             connection.receive(minimumIncompleteLength: count, maximumLength: count) { data, _, _, error in
                 if let data, data.count == count { answer.finish(.success(data)) }
-                else { answer.finish(.failure(error ?? BridgeError.photosLost)) }
+                else { answer.finish(.failure(error.map(Self.readable) ?? LinkError.failed("the camera closed it"))) }
             }
         }
     }
 
     func close() { connection.cancel() }
+
+    /// The reason in words, for the log: it says who ended the connection.
+    private static func readable(_ error: NWError) -> LinkError {
+        switch error {
+        case .posix(let code): .failed("posix \(code.rawValue) \(String(cString: strerror(code.rawValue)))")
+        case .dns(let code): .failed("dns \(code)")
+        case .tls(let code): .failed("tls \(code)")
+        default: .failed("network")
+        }
+    }
 }
 
 /// One answer from a system callback, with a time limit. The first outcome counts.

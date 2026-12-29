@@ -41,6 +41,8 @@ actor FakePhotoCamera: CameraNetworkAccess {
     var endsAt: Int?
     var breaksAtPiece: Int?
     var version: UInt32 = 3
+    /// Whether somebody looks at the app.
+    var isAttended = true
 
     private(set) var joined: [CameraNetwork] = []
     private(set) var left = 0
@@ -79,20 +81,23 @@ actor FakePhotoCamera: CameraNetworkAccess {
         hasSession = false
         next = 1
         out = Data()
-        return FakeSocket(camera: self)
+        return FakeSocket(camera: self, number: sockets)
     }
 
-    func close() { isClosed = true }
+    /// Without a number: the network goes away.
+    func close(_ socket: Int? = nil) {
+        if socket == nil || socket == sockets { isClosed = true }
+    }
 
-    func give(_ count: Int) throws -> Data {
-        guard !isClosed else { throw LinkError.closed }
+    func give(_ count: Int, to socket: Int) throws -> Data {
+        guard !isClosed, socket == sockets else { throw LinkError.closed }
         guard out.count >= count else { throw LinkError.timeout }
         defer { out = Data(out.dropFirst(count)) }
         return Data(out.prefix(count))
     }
 
-    func take(_ data: Data) throws {
-        guard !isClosed else { throw LinkError.closed }
+    func take(_ data: Data, from socket: Int) throws {
+        guard !isClosed, socket == sockets else { throw LinkError.closed }
         guard failure == nil else { return }
         guard hasSession || data.count != 82 else { return greet(data) }
         var rest = data
@@ -220,10 +225,11 @@ actor FakePhotoCamera: CameraNetworkAccess {
 
 struct FakeSocket: CameraSocket {
     let camera: FakePhotoCamera
+    let number: Int
 
-    func send(_ data: Data, within limit: Duration) async throws { try await camera.take(data) }
-    func receive(_ count: Int, within limit: Duration) async throws -> Data { try await camera.give(count) }
-    func close() async { await camera.close() }
+    func send(_ data: Data, within limit: Duration) async throws { try await camera.take(data, from: number) }
+    func receive(_ count: Int, within limit: Duration) async throws -> Data { try await camera.give(count, to: number) }
+    func close() async { await camera.close(number) }
     var ownAddress: UInt32 { 0xC0A8_0002 }
 }
 

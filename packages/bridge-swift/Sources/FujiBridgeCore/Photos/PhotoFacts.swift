@@ -34,6 +34,13 @@ struct PhotoInfo: Equatable, Sendable {
         guard !name.isEmpty, name.count <= 200, !name.hasPrefix("."), !name.contains("/"), !name.contains(":"),
               !name.contains("\\"), !name.unicodeScalars.contains(where: { $0.value < 0x20 }) else { return nil }
     }
+
+    /// The number of a file belongs to one connection. This is how it is found again in the next.
+    func isSame(as file: MediaFile) -> Bool {
+        guard name == file.name, size == file.size else { return false }
+        guard let created, let known = file.created else { return true }
+        return created.formatted(.iso8601) == known
+    }
 }
 
 enum PhotoDate {

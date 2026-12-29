@@ -34,14 +34,23 @@ actor PhotoGallery {
     private static let largestWindow: UInt32 = 12 * 1024 * 1024
     private static let headLength = 64 * 1024
     private static let busyAnswers = 5
+    private static let mostPictures = 200
+    /// So many places away a file is looked for when others came or went. Every look takes the camera half a second.
+    private static let farthest = 8
     private static let jpegEnd = Data([0xFF, 0xD9])
 
     private let connection: PhotoConnection
     private let timing: PhotoSession.Timing
     private let note: @Sendable (String) -> Void
-    /// Newest first.
+    /// Newest first. Whoever asks for a file uses these numbers as long as the session lasts, over every connection.
     private(set) var handles: [UInt32] = []
-    private var known: [UInt32: MediaFile] = [:]
+    private(set) var known: [UInt32: MediaFile] = [:]
+    /// The numbers of this connection, newest first, once it goes on for an earlier one: the camera may count anew.
+    private var anew: [UInt32]?
+    /// How far a file has moved in the list since then.
+    private var shift = 0
+    /// Pictures that came with the description of their files and that nobody has asked for yet.
+    private var pictures: [UInt32: Data] = [:]
     /// The camera hands out a file only after it was asked about that file, and an X-E5 fell silent for good when other
     /// questions came while it was handing one out: everything about one file is one turn, and nobody comes in between.
     private let turn = AsyncLock()
@@ -89,6 +98,20 @@ actor PhotoGallery {
         }
         sizesAreTrue = try await set(Property.trueSizes, 1).isOK
         note("Photos: \(handles.count) files listed\(sizesAreTrue ? "" : ", sizes not certain")")
+    }
+
+    /// Goes on where an earlier connection ended, with its list and what is known from it. New pictures appear with the next
+    /// opening. False if none of the newest files is there any more: then it is another card.
+    func goOn(from earlier: PhotoGallery) async throws -> Bool {
+        let (list, files, pictures) = await (earlier.handles, earlier.known, earlier.pictures)
+        guard !files.isEmpty else { return true }
+        anew = handles
+        shift = handles.count - list.count
+        (handles, known, self.pictures) = (list, files, pictures)
+        for handle in list.filter({ files[$0] != nil }).prefix(3) {
+            if try await turn.withLock({ try await self.announce(handle) }) != nil { return true }
+        }
+        return false
     }
 
     /// A copy under way ends here: nobody waits for the rest of a film.
@@ -156,9 +179,10 @@ actor PhotoGallery {
     }
 
     func thumbnail(_ handle: UInt32) async throws -> Data {
+        if let picture = pictures.removeValue(forKey: handle) { return picture }
         let reply = try await turn.withLock {
-            guard try await self.announce(handle).isOK else { throw BridgeError.mediaNotFound(handle: handle) }
-            return try await self.ask(.getThumb, [handle])
+            guard let file = try await self.announce(handle) else { throw BridgeError.mediaNotFound(handle: handle) }
+            return try await self.ask(.getThumb, [file.number])
         }
         guard reply.isOK, !reply.data.isEmpty else { throw BridgeError.ptp(operation: .getThumb, response: reply.response) }
         return reply.data
@@ -182,11 +206,11 @@ actor PhotoGallery {
 
     /// The size the camera names is still the original's: the copy ends with the picture, or where nothing more comes.
     private func wholeCopy(_ handle: UInt32) async throws -> Data {
-        guard try await announce(handle).isOK else { throw BridgeError.mediaNotFound(handle: handle) }
+        guard let number = try await announce(handle)?.number else { throw BridgeError.mediaNotFound(handle: handle) }
         var copy = Data()
         while copy.count < Self.largestPreview {
             do {
-                let part = try await partial(handle, at: Int64(copy.count), length: Self.window, isEven: true)
+                let part = try await partial(number, at: Int64(copy.count), length: Self.window, isEven: true)
                 if part.isEmpty { break }
                 copy.append(part)
                 if part.count < Self.window - Self.block, copy.suffix(2) == Self.jpegEnd { break }
@@ -207,14 +231,14 @@ actor PhotoGallery {
     /// file out in sections of 12,582,880 bytes, and no piece reaches into the next one. Going back to an even place
     /// there would only give the end of the old section again, and look like the end of the file.
     private func range(_ file: MediaFile, from offset: Int64, length: Int) async throws -> Data {
-        guard try await announce(file.handle).isOK else { throw BridgeError.mediaNotFound(handle: file.handle) }
+        guard let number = try await announce(file.handle)?.number else { throw BridgeError.mediaNotFound(handle: file.handle) }
         let end = min(offset + Int64(length), sizesAreTrue ? file.size : .max)
         var data = Data()
         while offset + Int64(data.count) < end {
             let position = offset + Int64(data.count)
             let wanted = Int(min(Int64(Self.window), end - position))
-            var part = data.isEmpty ? try await partial(file.handle, at: position, length: wanted, isEven: true) : Data()
-            if part.isEmpty { part = try await partial(file.handle, at: position, length: wanted) }
+            var part = data.isEmpty ? try await partial(number, at: position, length: wanted, isEven: true) : Data()
+            if part.isEmpty { part = try await partial(number, at: position, length: wanted) }
             data.append(part)
             if part.isEmpty || !sizesAreTrue && part.count < wanted - Self.block { break }
         }
@@ -232,13 +256,13 @@ actor PhotoGallery {
     private func whole(
         _ file: MediaFile, _ arrived: @escaping @Sendable (Int64, Int64) -> Void, _ take: @Sendable (Data) async throws -> Void
     ) async throws {
-        guard try await announce(file.handle).isOK else { throw BridgeError.mediaNotFound(handle: file.handle) }
+        guard let number = try await announce(file.handle)?.number else { throw BridgeError.mediaNotFound(handle: file.handle) }
         let window = try await largestPiece()
         var received: Int64 = 0
         while !sizesAreTrue || received < file.size {
             let wanted = sizesAreTrue ? Int(min(Int64(window), file.size - received)) : window
             let start = received
-            let part = try await partial(file.handle, at: start, length: wanted) { count in
+            let part = try await partial(number, at: start, length: wanted) { count in
                 arrived(start + Int64(count), max(file.size, start + Int64(count)))
             }
             if part.count < wanted { note("Photos: \(part.count) of \(wanted) bytes at \(start) of \(file.size)") }
@@ -281,15 +305,25 @@ actor PhotoGallery {
         return Data(reply.data.dropFirst(skipped))
     }
 
+    /// Takes the picture along: an X-E5 needs half a second to describe a file and almost nothing for the picture after it,
+    /// and wants to describe the file again if anything else comes in between.
     private func describe(_ handle: UInt32) async throws -> MediaFile? {
         if let file = known[handle] { return file }
-        let reply = try await turn.withLock { try await self.announce(handle) }
-        guard reply.isOK, let info = PhotoInfo(reply.data) else { return nil }
+        let answer = try await turn.withLock { () -> (reply: PTPReply, picture: Data?)? in
+            guard let file = try await self.announce(handle) else { return nil }
+            let picture = try await self.ask(.getThumb, [file.number])
+            return (file.reply, picture.isOK && !picture.data.isEmpty ? picture.data : nil)
+        }
+        guard let answer, let info = PhotoInfo(answer.reply.data) else { return nil }
+        // Something was deleted meanwhile, and the others have moved up.
+        if anew != nil, known.values.contains(where: { info.isSame(as: $0) }) { return nil }
         let kind = info.name.split(separator: ".").last?.lowercased() ?? ""
         let isMovie = ["mov", "mp4"].contains(kind)
         var file = MediaFile(handle: handle, name: info.name, uti: nil, size: info.size, created: nil,
                              width: info.width, height: info.height, raw: kind == "raf")
         known[handle] = file
+        if pictures.count >= Self.mostPictures { pictures = [:] }
+        pictures[handle] = answer.picture
         var taken = info.created
         if taken == nil, !isMovie {
             taken = PhotoDate.taken(in: try await read(handle, offset: 0, length: Self.headLength))
@@ -299,7 +333,28 @@ actor PhotoGallery {
         return file
     }
 
-    private func announce(_ handle: UInt32) async throws -> PTPReply { try await ask(.getObjectInfo, [handle]) }
+    /// The camera wants to be asked about a file before it hands anything of it out. Answers its number in this
+    /// connection, or nothing if it is gone. After a return the number alone says nothing: name, size and time have to be
+    /// the same. It is most likely where it was, counted from the oldest.
+    private func announce(_ handle: UInt32) async throws -> (number: UInt32, reply: PTPReply)? {
+        guard let anew else {
+            let reply = try await ask(.getObjectInfo, [handle])
+            return reply.isOK ? (handle, reply) : nil
+        }
+        guard let place = handles.firstIndex(of: handle) else { return nil }
+        let (file, middle) = (known[handle], place + shift)
+        for distance in 0...(file == nil ? 0 : Self.farthest) {
+            for index in distance == 0 ? [middle] : [middle - distance, middle + distance] where anew.indices.contains(index) {
+                let reply = try await ask(.getObjectInfo, [anew[index]])
+                guard reply.isOK, let info = PhotoInfo(reply.data) else { continue }
+                guard let file else { return (anew[index], reply) }
+                guard info.isSame(as: file) else { continue }
+                shift = index - place
+                return (anew[index], reply)
+            }
+        }
+        return nil
+    }
 
     // MARK: - Questions
 

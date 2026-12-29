@@ -22,6 +22,7 @@ actor PhotoConnection {
     private let note: @Sendable (String) -> Void
     private let lock = AsyncLock()
     private var transaction: UInt32 = 0
+    private var hasSession = false
     private var isBroken = false
     private(set) var lastAnswer = ContinuousClock.now
     /// The latest questions and how long each took, for the log: a camera that falls silent does not say why.
@@ -47,6 +48,7 @@ actor PhotoConnection {
                 guard reply.isOK || reply.response == .sessionAlreadyOpen else {
                     throw BridgeError.ptp(operation: .openSession, response: reply.response)
                 }
+                hasSession = true
                 return
             case 5:
                 try await Task.sleep(for: busy)
@@ -70,8 +72,9 @@ actor PhotoConnection {
 
     /// Says goodbye when nothing is under way, and lets go in any case.
     func close() async {
-        if !isBroken {
-            isBroken = true
+        let isPolite = hasSession && !isBroken
+        isBroken = true
+        if isPolite {
             transaction += 1
             let end = PTPCommand(operation: .closeSession, transactionID: transaction).encoded()
             try? await socket.send(end + Self.goodbye, within: .seconds(1))
