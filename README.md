@@ -60,8 +60,8 @@ step-by-step instructions in English and German. Please read
   or updating it on the camera.
 - **Without a cable:** pair the camera once, and from then on the app finds it by
   itself. Recipes go over Bluetooth, which works on a real X-E5. Photos come over
-  the camera's own Wi-Fi, which the app wakes by Bluetooth. That part is new and
-  has only run with a simulated camera so far.
+  the camera's own Wi-Fi, which the app wakes by Bluetooth. That part is new: a
+  real X-E5 lists and shows its pictures, copying them is still being tested.
 - **English and German:** the app follows the language of your Mac, or the one you
   choose in its settings.
 
