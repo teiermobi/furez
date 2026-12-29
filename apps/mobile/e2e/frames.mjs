@@ -6,6 +6,10 @@
  *
  * The app notes when its UI thread got to every frame (src/look/FrameLog.tsx), the walk says when it did what. A frame
  * counts as late when it came more than half a frame after its time.
+ *
+ * XCTest looks the app up before every touch and holds up the UI thread for about a quarter of a second. Those frames
+ * are in the numbers too: `LATE=value-scale` lists the late frames of one part with their time since it began, so that
+ * the ones before a movement can be told from those in it.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -46,3 +50,13 @@ console.table(
     }),
   ),
 );
+
+const { LATE } = process.env;
+for (const { name, from, to } of parts.filter((part) => part.name === LATE)) {
+  const inside = frames.filter((at) => at >= from && at <= to);
+  const late = inside.slice(1).flatMap((at, index) => {
+    const gap = at - inside[index];
+    return gap > frame * 1.5 ? [`${((inside[index] - from) / 1000).toFixed(2)} s: ${gap} ms`] : [];
+  });
+  console.log(`${name}, late frames:\n${late.join('\n')}`);
+}

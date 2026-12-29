@@ -684,6 +684,13 @@ final class Tour: XCTestCase {
       thenHoldForDuration: hold)
   }
 
+  /// A place on the screen that is not looked up again: looking for a control holds up the very thread that is measured.
+  private func place(_ element: XCUIElement, _ dx: Double, _ dy: Double) -> XCUICoordinate {
+    let frame = element.frame
+    return app.coordinate(withNormalizedOffset: .zero)
+      .withOffset(CGVector(dx: frame.minX + frame.width * dx, dy: frame.minY + frame.height * dy))
+  }
+
   private var middle: XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5)) }
 
   /// The movements that have to be smooth, one after the other. Not part of the walk: `ONLY=testFrames`.
@@ -711,17 +718,17 @@ final class Tour: XCTestCase {
       }
     }
     openRecipe()
+    let photo = place(scenePhoto, 0.8, 0.45)
     timed("recipe-scenes") {
       for _ in 0..<4 {
-        turnScene(left: true)
+        drag(photo, -190, 0, .default)
         settle()
       }
     }
     let film = row(say("Filmsimulation", "Film simulation"))
     film.tap()
     settle()
-    let wheel = find(say("Filmsimulation", "Film simulation"))
-      .coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
+    let wheel = place(find(say("Filmsimulation", "Film simulation")), 0.4, 0.5)
     timed("film-dial") {
       for _ in 0..<3 {
         drag(wheel, 0, -200, .fast)
@@ -744,7 +751,7 @@ final class Tour: XCTestCase {
     }
     highlights.tap()
     settle()
-    let scale = find(say("Lichter", "Highlights")).coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5))
+    let scale = place(find(say("Lichter", "Highlights")), 0.45, 0.5)
     timed("value-scale") {
       for _ in 0..<3 {
         drag(scale, 130, 0, .slow)
