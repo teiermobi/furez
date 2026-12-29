@@ -1,18 +1,20 @@
 import {
   filesFor,
+  groupShots,
   SHOT_FORMATS,
+  type CameraFile,
   type Shot,
   type ShotFile,
   type ShotFormat,
-  type WirelessStage,
 } from '@frs/application';
+import type { PhotoStage } from '../camera/photo-source';
 import type { Strings } from '../i18n/strings';
 
 /** What the page with the photos shows. */
 export type PhotosPage = 'closed' | 'way' | 'confirm' | 'grid' | 'none';
 
 export interface PhotosInput {
-  stage: WirelessStage;
+  stage: PhotoStage;
   shots: readonly Shot[];
   total: number | undefined;
   read: number;
@@ -20,12 +22,35 @@ export interface PhotosInput {
 }
 
 export function photosPage({ stage, shots, total, read, reading }: PhotosInput): PhotosPage {
-  if (stage === 'closed' || stage === 'confirm') return stage;
-  if (stage !== 'open') return 'way';
+  if (stage === 'closed') return stage;
+  // Whatever happens to the connection: what somebody has before their eyes stays.
   if (shots.length > 0) return 'grid';
+  if (stage === 'confirm') return stage;
   // Only what is read to the end can be empty.
   return total !== undefined && read >= total && !reading ? 'none' : 'way';
 }
+
+/** The files of a page may end between a picture and its RAW file. The last picture waits for the page after it. */
+export function wholeShots(files: readonly CameraFile[], more: boolean): Shot[] {
+  const base = (file: CameraFile | undefined): string | undefined => file?.name.replace(/\.[^.]+$/, '');
+  const last = base(files[files.length - 1]);
+  let end = files.length;
+  while (more && end > 0 && base(files[end - 1]) === last) end -= 1;
+  return groupShots(end > 0 ? files.slice(0, end) : files);
+}
+
+const OF_ONE_FILE = [
+  'PTP_ERROR',
+  'MEDIA_NOT_FOUND',
+  'TRANSFER_FAILED',
+  'INVALID_PARAMS',
+  'TRANSPORT',
+  'INTERNAL',
+];
+
+/** Whether a failure is about the way to the camera, and not about the one file somebody asked for. */
+export const endsTheWay = (kind: string, stage: PhotoStage): boolean =>
+  !OF_ONE_FILE.includes(kind) && !(kind === 'CAMERA_BUSY' && stage === 'open');
 
 /** What to fetch of pictures that exist as RAW and as a finished one. */
 export type Part = 'finished' | 'raw' | 'both';

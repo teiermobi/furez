@@ -4,6 +4,7 @@ import { de } from '../i18n/de';
 import { en } from '../i18n/en';
 import {
   dayText,
+  endsTheWay,
   formatsText,
   hasBoth,
   LatestFirst,
@@ -11,6 +12,7 @@ import {
   partOf,
   photosPage,
   sizeText,
+  wholeShots,
   type PhotosInput,
 } from './photos';
 
@@ -39,6 +41,25 @@ describe('the page with the photos', () => {
     ).toBe('grid');
   });
 
+  it('keeps the pictures whatever happens to the connection', () => {
+    const shots = groupShots([file('DSCF0001.JPG', AT(1))]);
+    for (const stage of ['resting', 'again', 'confirm', 'permit', 'open'] as const) {
+      expect(photosPage({ ...open, stage, total: 9, read: 6, shots })).toBe('grid');
+    }
+    expect(photosPage({ ...open, stage: 'again', total: 9 })).toBe('way');
+    expect(photosPage({ ...open, stage: 'again', total: 9, reading: true })).toBe('way');
+    expect(photosPage({ ...open, stage: 'closed', shots })).toBe('closed');
+  });
+
+  it('knows a lost connection from a file that cannot be had', () => {
+    expect(endsTheWay('DISCONNECTED', 'open')).toBe(true);
+    expect(endsTheWay('NO_CAMERA', 'again')).toBe(true);
+    expect(endsTheWay('CAMERA_BUSY', 'again')).toBe(true);
+    expect(endsTheWay('CAMERA_BUSY', 'open')).toBe(false);
+    expect(endsTheWay('MEDIA_NOT_FOUND', 'open')).toBe(false);
+    expect(endsTheWay('TRANSFER_FAILED', 'open')).toBe(false);
+  });
+
   it('calls a card empty only after all of it was read', () => {
     expect(photosPage({ ...open, total: 0 })).toBe('none');
     expect(photosPage({ ...open, total: 90, read: 48 })).toBe('way');
@@ -64,6 +85,24 @@ describe('the pictures of a card', () => {
     expect(hasBoth(shots.slice(1))).toBe(false);
     expect(formatsText(shots.slice(0, 1))).toBe('JPEG + RAW');
     expect(formatsText(shots.slice(0, 1), 'finished')).toBe('JPEG');
+  });
+
+  it('waits with a picture whose RAW file may come with the next page', () => {
+    const files = [
+      file('DSCF0003.JPG', AT(29)),
+      file('DSCF0003.RAF', AT(29)),
+      file('DSCF0002.JPG', AT(29, 11)),
+      file('DSCF0002.RAF', AT(29, 11)),
+    ];
+    const bases = (count: number, more: boolean) =>
+      wholeShots(files.slice(0, count), more).map((shot) => `${shot.base} ${String(shot.files.length)}`);
+    expect(bases(3, true)).toEqual(['DSCF0003 2']);
+    expect(bases(3, false)).toEqual(['DSCF0003 2', 'DSCF0002 1']);
+    expect(bases(4, true)).toEqual(['DSCF0003 2']);
+    expect(bases(4, false)).toEqual(['DSCF0003 2', 'DSCF0002 2']);
+    // Better half a picture than none.
+    expect(bases(1, true)).toEqual(['DSCF0003 1']);
+    expect(wholeShots([], true)).toEqual([]);
   });
 
   it('puts every day under its name and starts it on a new line', () => {

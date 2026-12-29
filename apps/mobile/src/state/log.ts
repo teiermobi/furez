@@ -3,7 +3,7 @@ import { cameraLink } from '../../modules/camera-link';
 
 /*
  * What someone can send when something goes wrong: the last steps of the connection to the camera, and how evenly the
- * dial ran. No names, no ids, no values. It stays in memory and leaves the phone only through the person's own hands.
+ * dial ran. No names, no ids, no values. It leaves the phone only through the person's own hands.
  */
 
 const MOST = 40;

@@ -2,12 +2,14 @@ import type { Shot } from '@frs/application';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import { photoProblemText } from '../core/errors';
 import { formatsText, hasBoth, partOf, sizeOf, sizeText, type Part } from '../core/photos';
 import { useApp, useStrings } from '../state/library';
-import { keepInPhotos, sharePhotos, stopFetching, usePhotos } from '../state/photos';
+import { keepInPhotos, reopenPhotos, sharePhotos, stopFetching, usePhotos } from '../state/photos';
 import { GlassButton } from './Glass';
 import { Press } from './Press';
 import { Sheet } from './Sheet';
+import { Working } from './Steps';
 import { COLOR, FADE_MS, useAccent } from './theme';
 import { Txt } from './Txt';
 
@@ -18,6 +20,10 @@ const PARTS: readonly Part[] = ['finished', 'raw', 'both'];
 export function PhotoActions({ shots, bottom }: { shots: readonly Shot[]; bottom: number }) {
   const t = useStrings();
   const fetching = usePhotos((state) => state.fetching !== undefined);
+  // At rest there is nothing to say: whatever somebody asks for next opens the way.
+  const away = usePhotos(
+    ({ stage, problem }) => problem !== undefined || (stage !== 'open' && stage !== 'resting'),
+  );
   const notice = useApp((state) => state.notice !== undefined);
   /** The question which files are meant, for pictures that exist as both. */
   const [action, setAction] = useState<Action>();
@@ -34,7 +40,9 @@ export function PhotoActions({ shots, bottom }: { shots: readonly Shot[]; bottom
   return (
     <>
       <View style={[styles.place, { bottom }]} pointerEvents="box-none">
-        {fetching ? (
+        {away ? (
+          <WayBar />
+        ) : fetching ? (
           <FetchBar />
         ) : (
           shots.length > 0 &&
@@ -69,6 +77,35 @@ export function PhotoActions({ shots, bottom }: { shots: readonly Shot[]; bottom
         }))}
       />
     </>
+  );
+}
+
+/** The connection has ended and is coming back, or somebody has to help it. The pictures stay as they are. */
+function WayBar() {
+  const t = useStrings();
+  const accent = useAccent();
+  const problem = usePhotos((state) => state.problem);
+  const confirm = usePhotos((state) => state.stage === 'confirm');
+  const text = problem ? photoProblemText(problem, t) : confirm ? t.photos.confirmTitle : t.photos.again;
+  return (
+    <Animated.View
+      entering={FadeIn.duration(FADE_MS)}
+      exiting={FadeOut.duration(FADE_MS)}
+      style={styles.bar}
+      accessibilityLiveRegion="polite"
+    >
+      {problem === undefined && (
+        <View style={styles.sign}>
+          <Working />
+        </View>
+      )}
+      <Txt style={styles.text}>{text}</Txt>
+      {problem !== undefined && (
+        <Press accessibilityLabel={t.photos.reopen} onPress={() => void reopenPhotos()} style={styles.stop}>
+          <Txt color={accent}>{t.photos.reopen}</Txt>
+        </Press>
+      )}
+    </Animated.View>
   );
 }
 
@@ -115,6 +152,7 @@ const styles = StyleSheet.create({
     paddingLeft: 18,
     overflow: 'hidden',
   },
+  sign: { paddingRight: 14 },
   text: { flex: 1, paddingVertical: 12, fontVariant: ['tabular-nums'] },
   stop: { minHeight: 54, justifyContent: 'center', paddingHorizontal: 18 },
   line: { position: 'absolute', left: 0, bottom: 0, height: 2 },

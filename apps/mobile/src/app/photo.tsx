@@ -1,6 +1,6 @@
 import { displayFile, type Shot } from '@frs/application';
-import { Redirect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import {
   FlatList,
   Image,
@@ -30,8 +30,12 @@ export default function PhotoPage() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const shots = usePhotos((state) => state.shots);
   const [first] = useState(() => shots.findIndex((shot) => shot.id === id));
-  // The camera has gone meanwhile.
-  if (first < 0 || shots.length === 0) return <Redirect href="/photos" />;
+  const gone = first < 0 || shots.length === 0;
+  // The camera has gone meanwhile. The page below says why.
+  useEffect(() => {
+    if (gone) goBack();
+  }, [gone]);
+  if (gone) return <View style={styles.page} />;
   return <Pictures shots={shots} first={first} />;
 }
 

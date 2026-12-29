@@ -1,12 +1,12 @@
-import { groupShots, type CameraFile, type Shot, type ShotFile, type WirelessStage } from '@frs/application';
+import type { CameraFile, Shot, ShotFile } from '@frs/application';
+import { err, type Result } from '@frs/domain';
 import { File, Paths } from 'expo-file-system';
 import { useEffect, useState } from 'react';
-import { AppState } from 'react-native';
 import { create } from 'zustand';
 import { cameraPhotos } from '../../modules/camera-link';
-import type { PhotoSource } from '../camera/photo-source';
+import type { PhotoProblem, PhotoResult, PhotoSource, PhotoStage } from '../camera/photo-source';
 import { photoProblemText } from '../core/errors';
-import { LatestFirst, partOf, sizeOf, type Part } from '../core/photos';
+import { endsTheWay, LatestFirst, partOf, sizeOf, wholeShots, type Part } from '../core/photos';
 import { tell, useApp } from './library';
 
 /** What is being fetched: which picture of how many, and how far it is (0 to 1). */
@@ -21,7 +21,7 @@ export interface Fetching {
 
 interface PhotosState {
   available: boolean;
-  stage: WirelessStage;
+  stage: PhotoStage;
   shots: readonly Shot[];
   /** Files on the card, once the camera has counted them, and how many of them are read. */
   total: number | undefined;
@@ -30,8 +30,10 @@ interface PhotosState {
   /** The pictures somebody has picked, by their id. Undefined while nobody picks. */
   picked: ReadonlySet<string> | undefined;
   fetching: Fetching | undefined;
-  /** The kind of the last failure. */
+  /** The kind of the last failure. While there are pictures, the way back is closed until somebody asks for it. */
   problem: string | undefined;
+  /** How often the way was opened. What did not come before is asked for again. */
+  openings: number;
 }
 
 const EMPTY = {
@@ -44,12 +46,19 @@ const EMPTY = {
   fetching: undefined,
 } as const;
 
-export const usePhotos = create<PhotosState>(() => ({ available: false, ...EMPTY, problem: undefined }));
+export const usePhotos = create<PhotosState>(() => ({
+  available: false,
+  ...EMPTY,
+  problem: undefined,
+  openings: 0,
+}));
 
 const { getState: photos, setState: set } = usePhotos;
 
-/** So many files are read at a time: two or three screens. */
-const PAGE = 48;
+/** So many files are read at a time: an X-E5 needs up to half a second for each, and somebody waits for the first ones. */
+const PAGE = 6;
+/** So many more are read when the end of the grid comes near: two or three screens. */
+const AHEAD = 48;
 /** Room the phone keeps for itself. */
 const RESERVE = 300_000_000;
 
@@ -58,26 +67,32 @@ let stopListening: (() => void) | undefined;
 let files: CameraFile[] = [];
 /** The person asked for the end, or for one that just began. */
 let closing = false;
-let away = false;
 let cancelled = false;
-/** The grid has asked for more while files were fetched. */
-let later = false;
+/** The list is wanted up to this file. */
+let wanted = 0;
+/** Counts sessions: what an earlier one still answers no longer counts. */
+let session = 0;
 
-AppState.addEventListener('change', (state) => {
-  if (state === 'background') away = true;
-  // What happened in the background is told right after the return.
-  if (state === 'active') setTimeout(() => (away = false), 1500);
-});
+/** The connection may end at any time, and comes back with the next question. When it does not, that is said once. */
+async function ask<T>(question: (source: PhotoSource) => PhotoResult<T>): Promise<Result<T, PhotoProblem>> {
+  if (!source || photos().problem !== undefined) return err({ kind: 'DISCONNECTED' });
+  const own = session;
+  const answer = await question(source);
+  if (!answer.ok && own === session && endsTheWay(answer.error.kind, photos().stage)) {
+    set({ problem: answer.error.kind });
+  }
+  return answer;
+}
 
 const small = new LatestFirst<string>(async (handle) => {
-  const uri = await source?.thumbnail(handle);
-  return uri?.ok ? uri.value : undefined;
+  const uri = await ask((from) => from.thumbnail(handle));
+  return uri.ok ? uri.value : undefined;
 });
 const large = new LatestFirst<string>(async (handle) => {
   const file = photos()
     .shots.flatMap((shot) => shot.files)
     .find((one) => one.handle === handle);
-  const uri = file && (await source?.preview(file));
+  const uri = file && (await ask((from) => from.preview(file)));
   return uri?.ok ? uri.value : undefined;
 }, 1);
 /** Where the pictures of this connection lie on the phone. */
@@ -91,18 +106,23 @@ export function takePhotos(next: PhotoSource | undefined): void {
   set({ available: next !== undefined, ...EMPTY, problem: undefined });
 }
 
-function enter(stage: WirelessStage): void {
-  if (stage !== 'closed') {
-    // What was on the way there comes too late once it is open.
-    if (photos().stage !== 'open') set({ stage });
-    return;
+function enter(stage: PhotoStage): void {
+  const { stage: before, total, openings } = photos();
+  if (stage === 'closed') {
+    const lost = total !== undefined && !closing;
+    forget();
+    set({ ...EMPTY, ...(lost ? { problem: 'DISCONNECTED' } : {}) });
+  } else if (stage === 'open') {
+    if (before !== 'open') set({ stage, problem: undefined, openings: openings + 1 });
+  } else if (before !== 'open' || stage === 'again' || stage === 'resting') {
+    // Once it is open, what was on the way there comes too late.
+    set({ stage });
   }
-  const lost = photos().stage === 'open' && !closing;
-  forget();
-  set({ ...EMPTY, ...(lost ? { problem: away ? 'RESTED' : 'DISCONNECTED' } : {}) });
 }
 
 function forget(): void {
+  session += 1;
+  wanted = 0;
   files = [];
   seen.small.clear();
   seen.large.clear();
@@ -111,6 +131,7 @@ function forget(): void {
 export async function openPhotos(): Promise<void> {
   if (!source || photos().stage !== 'closed') return;
   closing = false;
+  forget();
   set({ ...EMPTY, stage: 'bluetooth', problem: undefined });
   const total = await source.open();
   if (!total.ok) {
@@ -122,36 +143,57 @@ export async function openPhotos(): Promise<void> {
   await readMore();
 }
 
+/** After the way back has failed once: somebody has switched the camera on again. */
+export async function reopenPhotos(): Promise<void> {
+  if (!source || photos().problem === undefined) return;
+  const own = session;
+  set({ stage: 'again', problem: undefined });
+  const total = await source.open();
+  if (own !== session) return;
+  if (!total.ok) {
+    set({ stage: 'resting', problem: total.error.kind });
+    return;
+  }
+  enter('open');
+  await read();
+}
+
 export async function closePhotos(): Promise<void> {
   closing = true;
   cancelled = true;
-  await source?.close();
   forget();
-  set({ ...EMPTY });
+  await source?.close();
+  set({ ...EMPTY, problem: undefined });
 }
 
 /** The next files, older ones. The page asks for them before its end comes into sight. */
 export async function readMore(): Promise<void> {
-  const { stage, reading, read, total } = photos();
-  if (!source || stage !== 'open' || reading || total === undefined || read >= total) return;
-  // The camera does one thing at a time, and somebody waits for these files.
-  if (photos().fetching) {
-    later = true;
-    return;
-  }
+  wanted = Math.max(wanted, photos().read + AHEAD);
+  await read();
+}
+
+async function read(): Promise<void> {
+  if (photos().reading) return;
+  const own = session;
   set({ reading: true });
-  const page = await source.files(read, PAGE);
-  if (photos().stage !== 'open') return;
-  if (page.ok) {
+  while (own === session) {
+    const { read: from, total = 0, fetching } = photos();
+    // The camera does one thing at a time, and somebody waits for the files that are being fetched.
+    if (from >= Math.min(total, wanted) || fetching) break;
+    const page = await ask((camera) => camera.files(from, PAGE));
+    if (own !== session) return;
+    if (!page.ok) {
+      // The end of the grid asks again, or whoever opens the way anew.
+      if (photos().shots.length > 0) break;
+      await closePhotos();
+      set({ problem: page.error.kind });
+      return;
+    }
     files = [...files, ...page.value.files];
-    set({ shots: groupShots(files), total: page.value.total, read: read + PAGE, reading: false });
-  } else if (photos().shots.length > 0) {
-    // The end of the grid asks again.
-    set({ reading: false });
-  } else {
-    await closePhotos();
-    set({ problem: page.error.kind });
+    const next = from + PAGE;
+    set({ shots: wholeShots(files, next < page.value.total), total: page.value.total, read: next });
   }
+  if (own === session) set({ reading: false });
 }
 
 export function pick(ids: readonly string[] | undefined): void {
@@ -175,6 +217,7 @@ function useFetched(
   wanted: boolean,
 ): string | undefined {
   const [uri, setUri] = useState(() => (handle === undefined ? undefined : seen[kind].get(handle)));
+  const openings = usePhotos((state) => state.openings);
   useEffect(() => {
     if (handle === undefined || !wanted) return;
     const known = seen[kind].get(handle);
@@ -187,7 +230,7 @@ function useFetched(
       seen[kind].set(handle, value);
       setUri(value);
     });
-  }, [kind, handle, wanted]);
+  }, [kind, handle, wanted, openings]);
   return uri;
 }
 
@@ -243,8 +286,7 @@ async function fetchEach(
     set({ fetching: undefined });
     small.release();
     large.release();
-    if (later) void readMore();
-    later = false;
+    void read();
   }
 }
 
@@ -252,9 +294,10 @@ const stopped = (): boolean => cancelled;
 const leaving = (): boolean => closing;
 
 async function fetchOne(file: ShotFile): Promise<string | undefined> {
-  const uri = await source?.original(file);
-  if (uri?.ok) return uri.value;
-  if (uri && !stopped() && photos().stage === 'open') {
+  const uri = await ask((from) => from.original(file));
+  if (uri.ok) return uri.value;
+  // That the camera is gone stands on the page already.
+  if (!stopped() && photos().stage !== 'closed' && photos().problem === undefined) {
     tell(photoProblemText(uri.error.kind, useApp.getState().t));
   }
   return undefined;

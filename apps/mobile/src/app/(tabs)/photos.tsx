@@ -1,6 +1,6 @@
-import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { router, useFocusEffect } from 'expo-router';
-import { useCallback, type ReactNode } from 'react';
+import { useKeepAwake } from 'expo-keep-awake';
+import { router } from 'expo-router';
+import type { ReactNode } from 'react';
 import { Linking, StyleSheet } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { photoProblemText } from '../../core/errors';
@@ -17,7 +17,6 @@ import { StepLines } from '../../ui/Steps';
 import { FADE_MS, MARGIN } from '../../ui/theme';
 import { Txt } from '../../ui/Txt';
 
-const AWAKE = 'photos';
 /** Where the camera asks. What it says there is only on the camera. */
 const ASKING = ['OK'];
 const WAY = ['bluetooth', 'network', 'camera'] as const;
@@ -25,16 +24,10 @@ const WAY = ['bluetooth', 'network', 'camera'] as const;
 /** The pictures on the camera, without a cable: over its own Wi-Fi, which the phone joins for that time. */
 export default function PhotosPlace() {
   const page = usePhotos(photosPage);
-  useFocusEffect(
-    useCallback(() => {
-      void activateKeepAwakeAsync(AWAKE);
-      return () => {
-        void deactivateKeepAwake(AWAKE);
-      };
-    }, []),
-  );
+  const connected = usePhotos((state) => state.stage !== 'closed' && state.stage !== 'resting');
   return (
     <Animated.View key={page} entering={FadeIn.duration(FADE_MS)} style={styles.page}>
+      {connected && <Awake />}
       {page === 'closed' && <Closed />}
       {page === 'way' && <OnTheWay />}
       {page === 'confirm' && <Confirm />}
@@ -42,6 +35,12 @@ export default function PhotosPlace() {
       {page === 'grid' && <PhotoGrid />}
     </Animated.View>
   );
+}
+
+/** The screen stays on as long as the phone is with the camera, also under a picture on top of this page. */
+function Awake() {
+  useKeepAwake('photos');
+  return null;
 }
 
 function Closed() {
@@ -130,11 +129,12 @@ function None() {
 function OnTheWay() {
   const p = useStrings().photos;
   const stage = usePhotos((state) => state.stage);
+  const again = stage === 'again' || stage === 'resting';
   // The question about the local network belongs to joining the camera's Wi-Fi.
-  const now = stage === 'permit' ? 'network' : (WAY.find((step) => step === stage) ?? 'camera');
+  const now = again || stage === 'permit' ? 'network' : (WAY.find((step) => step === stage) ?? 'camera');
   const at = WAY.indexOf(now);
   return (
-    <Screen title={p.opening} foot={<Stop />}>
+    <Screen title={again ? p.again : p.opening} foot={<Stop />}>
       <StepLines
         steps={WAY.map((step, index) => ({
           key: step,

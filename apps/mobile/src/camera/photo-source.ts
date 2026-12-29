@@ -9,15 +9,19 @@ export interface PhotoProblem {
 
 export type PhotoResult<T> = Promise<Result<T, PhotoProblem>>;
 
+/** The steps of the way there, and on the phone two more: the connection has ended but the list is still there, and it is
+ * being opened anew. */
+export type PhotoStage = WirelessStage | 'resting' | 'again';
+
 /** News can come after an answer that was given later: iOS hands answers over first. */
 export interface PhotoNews {
-  stage: (stage: WirelessStage) => void;
+  stage: (stage: PhotoStage) => void;
   progress: (handle: number, received: number, size: number) => void;
 }
 
 /** The pictures on the camera, read-only. Files are named by where they lie on the phone. */
 export interface PhotoSource {
-  /** The number of files on the card. */
+  /** The number of files on the card. After a rest the session goes on: files keep their numbers. */
   open(): PhotoResult<number>;
   close(): Promise<void>;
   /** `from` counts from the newest one. */
@@ -63,7 +67,7 @@ class NativePhotos implements PhotoSource {
   listen({ stage, progress }: PhotoNews): () => void {
     const both = [
       this.native.addListener('stage', (event) => {
-        stage(event.stage as WirelessStage);
+        stage(event.stage as PhotoStage);
       }),
       this.native.addListener('progress', ({ handle, received, size }) => {
         progress(handle, received, size);

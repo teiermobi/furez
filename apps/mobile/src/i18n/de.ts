@@ -129,6 +129,8 @@ export const de = {
     openHint: 'Zeigt das Bild groß.',
     keep: 'In Fotos sichern',
     share: 'Teilen',
+    again: 'Verbinde neu …',
+    reopen: 'Neu verbinden',
     fetching: 'Wird geladen …',
     ending: 'Endet nach dieser Datei …',
     fetchingOf: (at: number, count: number) => `${at} von ${count} wird geladen …`,
@@ -151,8 +153,6 @@ export const de = {
       TIMEOUT:
         'An der Kamera wurde die Verbindung nicht bestätigt. Verbinde noch einmal und drücke dort MENU/OK.',
       DISCONNECTED: 'Die Kamera ist nicht mehr erreichbar. Vielleicht hat sie sich ausgeschaltet.',
-      RESTED:
-        'FUREZ war eine Weile im Hintergrund. Damit das Telefon wieder ins Internet kommt, hat die App getrennt.',
       TRANSFER_FAILED: 'Das Bild kam nicht vollständig an. Versuche es noch einmal.',
       MEDIA_NOT_FOUND: 'Dieses Bild ist nicht mehr auf der Karte.',
     },

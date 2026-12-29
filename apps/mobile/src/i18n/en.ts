@@ -169,6 +169,8 @@ export const en: Strings = {
     openHint: 'Shows the picture large.',
     keep: 'Save to Photos',
     share: 'Share',
+    again: 'Reconnecting …',
+    reopen: 'Reconnect',
     fetching: 'Loading …',
     ending: 'Stops after this file …',
     fetchingOf: (at, count) => `Loading ${at} of ${count} …`,
@@ -190,8 +192,6 @@ export const en: Strings = {
         'FUREZ may not reach devices on the local network. Allow it in the settings of the phone.',
       TIMEOUT: 'The connection was not confirmed on the camera. Connect once more and press MENU/OK there.',
       DISCONNECTED: 'The camera can’t be reached any more. It may have switched itself off.',
-      RESTED:
-        'FUREZ was in the background for a while. The app disconnected so the phone gets back on the internet.',
       TRANSFER_FAILED: 'The picture didn’t arrive complete. Please try again.',
       MEDIA_NOT_FOUND: 'This picture is no longer on the card.',
     },

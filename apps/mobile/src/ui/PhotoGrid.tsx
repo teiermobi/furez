@@ -113,7 +113,7 @@ export function PhotoGrid() {
           )
         }
         onEndReached={() => void readMore()}
-        onEndReachedThreshold={2}
+        onEndReachedThreshold={1}
         initialNumToRender={12}
         windowSize={5}
         contentContainerStyle={{ paddingBottom: insets.bottom + 96 }}
