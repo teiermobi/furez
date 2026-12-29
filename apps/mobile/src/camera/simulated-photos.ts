@@ -18,6 +18,8 @@ const HOUR_MS = 3_600_000;
 /** Pauses of the camera, in milliseconds. */
 const PACE = { stage: 900, confirm: 3000, ask: 25, piece: 60 };
 const PIECES = 12;
+/** So much later than answers do news arrive, as on the phone. */
+const LATE = 60;
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -82,7 +84,10 @@ export class SimulatedPhotos implements PhotoSource {
   async original({ handle, name, size }: ShotFile): PhotoResult<string> {
     for (let piece = 1; piece <= PIECES; piece += 1) {
       await pause(PACE.piece);
-      this.news?.progress((size * piece) / PIECES, size);
+      const received = (size * piece) / PIECES;
+      this.tell((news) => {
+        news.progress(handle, received, size);
+      });
     }
     const place = new Directory(this.folder, String(handle));
     place.create({ intermediates: true, idempotent: true });
@@ -101,7 +106,15 @@ export class SimulatedPhotos implements PhotoSource {
   private enter(stage: WirelessStage): void {
     if (stage === this.stage) return;
     this.stage = stage;
-    this.news?.stage(stage);
+    this.tell((news) => {
+      news.stage(stage);
+    });
+  }
+
+  private tell(say: (news: PhotoNews) => void): void {
+    setTimeout(() => {
+      if (this.news) say(this.news);
+    }, LATE);
   }
 
   private whileOpen<T>(value: T): Result<T, PhotoProblem> {

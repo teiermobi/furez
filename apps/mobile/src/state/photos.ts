@@ -11,6 +11,7 @@ import { tell, useApp } from './library';
 
 /** What is being fetched: which picture of how many, and how far it is (0 to 1). */
 export interface Fetching {
+  handle: number;
   at: number;
   count: number;
   part: number;
@@ -92,7 +93,8 @@ export function takePhotos(next: PhotoSource | undefined): void {
 
 function enter(stage: WirelessStage): void {
   if (stage !== 'closed') {
-    set({ stage });
+    // What was on the way there comes too late once it is open.
+    if (photos().stage !== 'open') set({ stage });
     return;
   }
   const lost = photos().stage === 'open' && !closing;
@@ -115,7 +117,8 @@ export async function openPhotos(): Promise<void> {
     set({ ...EMPTY, ...(leaving() ? {} : { problem: total.error.kind }) });
     return;
   }
-  set({ total: total.value });
+  // Not only through the news: they may still be on their way.
+  set({ stage: 'open', total: total.value });
   await readMore();
 }
 
@@ -192,9 +195,10 @@ export const useSmall = (handle: number | undefined): string | undefined => useF
 export const useLarge = (handle: number | undefined, wanted: boolean): string | undefined =>
   useFetched('large', handle, wanted);
 
-function progress(received: number, size: number): void {
+function progress(handle: number, received: number, size: number): void {
   const { fetching } = photos();
-  if (fetching && size > 0) set({ fetching: { ...fetching, part: Math.min(1, received / size) } });
+  if (fetching?.handle === handle && size > 0)
+    set({ fetching: { ...fetching, part: Math.min(1, received / size) } });
 }
 
 export function stopFetching(): void {
@@ -227,7 +231,7 @@ async function fetchEach(
       for (const file of own) {
         if (stopped()) return false;
         at += 1;
-        set({ fetching: { at, count, part: 0, ending: false } });
+        set({ fetching: { handle: file.handle, at, count, part: 0, ending: false } });
         const uri = await fetchOne(file);
         if (uri === undefined) return false;
         uris.push(uri);

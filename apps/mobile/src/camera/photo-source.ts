@@ -9,9 +9,10 @@ export interface PhotoProblem {
 
 export type PhotoResult<T> = Promise<Result<T, PhotoProblem>>;
 
+/** News can come after an answer that was given later: iOS hands answers over first. */
 export interface PhotoNews {
   stage: (stage: WirelessStage) => void;
-  progress: (received: number, size: number) => void;
+  progress: (handle: number, received: number, size: number) => void;
 }
 
 /** The pictures on the camera, read-only. Files are named by where they lie on the phone. */
@@ -64,8 +65,8 @@ class NativePhotos implements PhotoSource {
       this.native.addListener('stage', (event) => {
         stage(event.stage as WirelessStage);
       }),
-      this.native.addListener('progress', ({ received, size }) => {
-        progress(received, size);
+      this.native.addListener('progress', ({ handle, received, size }) => {
+        progress(handle, received, size);
       }),
     ];
     return () => {
