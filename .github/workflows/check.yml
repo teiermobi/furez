@@ -3,10 +3,15 @@ name: Check
 on:
   push:
     branches: [main]
+    paths-ignore: ['docs/images/**']
   pull_request:
 
 permissions:
   contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   app:
@@ -21,20 +26,16 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+      - run: npm run bridge:test
       - run: npm run app:build
 
-  helper:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v5
-      - run: npm run bridge:test
-
   interface:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
-      - run: brew install lld
-      - run: PATH="$(brew --prefix lld)/bin:$PATH" npm run camera:test
+      - run: sudo apt-get update && sudo apt-get install -y clang lld
+      - run: python camera/x-e5/test_interface.py
+      - run: python camera/x-e5/install/test_install.py
