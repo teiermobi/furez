@@ -6,6 +6,8 @@ interface DialTouch {
   /** A finger is coming: the first tick shall not be late. */
   prepare(): void;
   tick(): void;
+  /** Where nothing is changed: a little more than a tick. */
+  firmTick(): void;
 }
 
 interface Edges {
@@ -25,6 +27,7 @@ const NativeEdges = native && requireNativeView<Edges>('DialTouch');
 
 export const prepareTicks = (): void => native?.prepare();
 export const tick = (): void => native?.tick();
+export const firmTick = (): void => native?.firmTick();
 
 /** Lets its content fade towards top and bottom. */
 export function SoftEdges({ children, ...edges }: Edges) {

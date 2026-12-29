@@ -11,7 +11,7 @@ import {
   type RecipeSettings,
 } from '@frs/domain';
 import type { Strings } from '../i18n/strings';
-import { FIRST_KELVIN, grain, neutral, rowsOf, type RowId } from './describe';
+import { FIRST_KELVIN, grain, kelvin, neutral, rowsOf, shift, signed, tint, type RowId } from './describe';
 import { stepsOf, toValue, type Range } from './scale';
 
 /*
@@ -131,7 +131,8 @@ const BANDS: Readonly<Record<BandId, Named>> = {
   },
 };
 
-function wordsOf(id: BandId, t: Strings): string[] | undefined {
+/** What stands on a band of words; a band of ticks has none. */
+export function wordsOf(id: BandId, t: Strings): string[] | undefined {
   const { films, dynamicRange, priority, effects, whiteBalance } = t.values;
   switch (id) {
     case 'film':
@@ -174,7 +175,7 @@ export interface Ticks extends Setting {
 export interface Words extends Setting {
   kind: 'words';
   id: BandId;
-  words: string[];
+  count: number;
   place: number;
   zero: number;
 }
@@ -227,8 +228,9 @@ export function controlsOf(settings: RecipeSettings, t: Strings): Control[] {
     const place = band.of(settings);
     const zero = band.of({ ...settings, ...neutral(id, settings) });
     const common = { id, label, value, place, zero, touched: place !== zero };
-    const words = wordsOf(id, t);
-    return words ? { ...common, kind: 'words', words } : { ...common, kind: 'ticks', count: band.count };
+    return isScale(id)
+      ? { ...common, kind: 'ticks', count: band.count }
+      : { ...common, kind: 'words', count: band.count };
   });
 }
 
@@ -241,9 +243,21 @@ export function atPoint(settings: RecipeSettings, id: PlaneId, x: number, y: num
   return normalizeSettings({ ...settings, ...PLANES[id].with(settings, x, y) });
 }
 
-/** Every recipe along a band: what the photo shows while it turns. */
-export function along(settings: RecipeSettings, id: BandId): RecipeSettings[] {
-  return Array.from({ length: BANDS[id].count }, (_, stop) => atStop(settings, id, stop));
+/** Recipes along a band, every `stride`-th: what the photo shows while it turns. */
+export function along(settings: RecipeSettings, id: BandId, stride = 1): RecipeSettings[] {
+  const length = Math.floor((BANDS[id].count - 1) / stride) + 1;
+  return Array.from({ length }, (_, at) => atStop(settings, id, at * stride));
+}
+
+/** What a stop of a scale is called. */
+export function stopText(id: BandId, stop: number, t: Strings): string {
+  if (!isScale(id)) return wordsOf(id, t)?.[stop] ?? '';
+  const value = toValue(SCALES[id].range, stop);
+  return id === 'kelvin' ? kelvin(value, t) : signed(value, t);
+}
+/** What a point of a plane is called. */
+export function pointText(id: PlaneId, x: number, y: number, t: Strings): string {
+  return id === 'shift' ? shift({ shiftRed: x, shiftBlue: y }, t) : tint({ warmCool: x, magentaGreen: y }, t);
 }
 
 /** How much longer than the others a tick is: 0 is none, 1 a little, 2 the longest. */
@@ -280,6 +294,22 @@ export function offsetAt(stops: readonly number[], place: number): number {
   const from = Math.min(last - 1, Math.max(0, Math.floor(place)));
   const here = stops[from] ?? 0;
   return here + (place - from) * ((stops[from + 1] ?? here) - here);
+}
+
+/** What lies at a place in a row of numbers, straight from one to the next. */
+export function between(values: readonly number[], place: number): number {
+  'worklet';
+  const inside = Math.min(values.length - 1, Math.max(0, place));
+  const from = Math.floor(inside);
+  const here = values[from] ?? 0;
+  return here + ((values[from + 1] ?? here) - here) * (inside - from);
+}
+
+/** From the middle of one stop to the next the one before is chosen for the first half, the other for the second. */
+export function chosenness(stop: number, place: number): number {
+  'worklet';
+  // Quick, but not a switch: both share the moment right between them, so that one is always lit.
+  return Math.min(1, Math.max(0, 0.5 + (0.5 - Math.abs(place - stop)) / 0.16));
 }
 
 /** Stops of words `gap` apart from each other: from the middle of the first word to the middle of each. */

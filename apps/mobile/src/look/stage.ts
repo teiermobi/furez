@@ -119,13 +119,13 @@ function useGoOver({ ids, centre, turn, told, come }: Stage) {
 const TAP_MS = 520;
 
 /** A tap beside the middle of the dots, as on every row of dots of the system. */
-export function useDotsTap(stage: Stage, width: number, top: number) {
+export function useDotsTap(stage: Stage, width: number, { from, to }: { from: number; to: number }) {
   const { turn, told } = stage;
   const goOver = useGoOver(stage);
   return useTapGesture({
     onActivate: ({ x, y }) => {
       'worklet';
-      if (y < top || Math.abs(x - width / 2) > DOTS_REACH || turn.value !== 0) return;
+      if (y < from || y > to || Math.abs(x - width / 2) > DOTS_REACH || turn.value !== 0) return;
       told.value = withTiming(1, { duration: SHOW_MS, reduceMotion: ReduceMotion.Never });
       scheduleOnRN(tick);
       goOver(x < width / 2 ? -1 : 1, TAP_MS);
@@ -137,7 +137,7 @@ export function useDotsTap(stage: Stage, width: number, top: number) {
  * Sideways to the next scene. Nothing moves sideways: how far the finger has gone is how much of the next photo shines
  * through. The first few points decide between this and whatever goes up and down on the same page.
  */
-export function useSceneSwipe(stage: Stage, width: number, onSwipe: () => void) {
+export function useSceneSwipe(stage: Stage, width: number, onSwipe: () => void, enabled = true) {
   const { ids, centre, turn, told } = stage;
   const count = ids.length;
   const goOver = useGoOver(stage);
@@ -145,6 +145,7 @@ export function useSceneSwipe(stage: Stage, width: number, onSwipe: () => void) 
   const grabbedAt = useSharedValue(0);
   const felt = useSharedValue(0);
   return usePanGesture({
+    enabled,
     activeOffsetX: [-10, 10],
     failOffsetY: [-12, 12],
     hitSlop: { left: -EDGE },

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { learn, useApp } from '../state/library';
 
-export type HintId = 'swipe' | 'hold' | 'reset';
+export type HintId = 'swipe' | 'hold';
 
 /** The page comes to rest first. */
 const WAIT_MS = 1200;

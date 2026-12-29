@@ -21,6 +21,8 @@ export interface DialName {
   name: string;
   /** Stands before the name in the accent: the slot of the camera. */
   prefix?: string | undefined;
+  /** The slot holds an older state of it: its sign steps back. */
+  faded?: boolean | undefined;
   /** Said by VoiceOver after the name. */
   detail?: string | undefined;
 }
@@ -39,8 +41,7 @@ interface Measures {
   distances: number[];
   strengths: number[];
 }
-/** On the whole screen, over the photo. */
-const LARGE: Measures = {
+const SIZE: Measures = {
   spacing: 66,
   name: 34,
   line: 44,
@@ -51,20 +52,6 @@ const LARGE: Measures = {
   distances: [0, 20, 44, 88, 150, 210],
   strengths: [1, 1, 0.66, 0.6, 0.36, 0],
 };
-/** Under a row of a recipe: the chosen one and its two neighbours. */
-const SMALL: Measures = {
-  spacing: 52,
-  name: 26,
-  line: 34,
-  smallest: 19,
-  mark: 26,
-  // The same lines as those of the row above it.
-  markLeft: MARGIN - 14,
-  nameLeft: MARGIN,
-  distances: [0, 15, 34, 58, 78],
-  strengths: [1, 1, 0.55, 0.45, 0],
-};
-export const SMALL_DIAL = 3 * SMALL.spacing;
 /** A name this long still fits at full size. */
 const FULL_SIZE_LETTERS = 17;
 /** Closer than this to a detent (in names) the dial stands on it. */
@@ -93,12 +80,9 @@ export function Dial({
   height,
   onRest,
   onOpen,
-  onGrab,
-  onTurn,
   actions,
   label,
   hint,
-  small = false,
 }: {
   names: readonly DialName[];
   position: SharedValue<number>;
@@ -108,18 +92,12 @@ export function Dial({
   height: number;
   onRest: (index: number) => void;
   onOpen?: (index: number) => void;
-  /** Someone is about to turn it. */
-  onGrab?: () => void;
-  /** Every new name on the way. */
-  onTurn?: (index: number) => void;
   /** What VoiceOver offers beside turning. */
   actions?: readonly { name: string; label: string; run: () => void }[];
   label: string;
   hint?: string;
-  small?: boolean;
 }) {
-  const size = small ? SMALL : LARGE;
-  const { spacing } = size;
+  const { spacing } = SIZE;
   const count = names.length;
   const list = useAnimatedRef<Animated.ScrollView>();
   const [start] = useState(() => ({ x: 0, y: at * spacing }));
@@ -146,9 +124,8 @@ export function Dial({
     if (at === stood.current) return;
     stood.current = at;
     setRested(at);
-    // Beside its row it can be seen turning back.
-    turnTo(at, small);
-  }, [at, turnTo, small]);
+    turnTo(at, false);
+  }, [at, turnTo]);
 
   const rest = useCallback(
     (index: number): void => {
@@ -207,19 +184,17 @@ export function Dial({
     () => clampIndex(Math.round(position.value), count),
     (now, before) => {
       if (before === null || now === before) return;
-      if (onTurn) scheduleOnRN(onTurn, now);
       const time = Date.now();
       if (time - ticked.value < TICK_PAUSE) return;
       ticked.value = time;
       scheduleOnRN(tick);
     },
-    [count, onTurn],
+    [count],
   );
 
   const step = (by: number): void => {
     const next = clampIndex(rested + by, count);
     if (next === rested) return;
-    onGrab?.();
     turnTo(next, true);
   };
   const said = names[clampIndex(rested, count)];
@@ -245,15 +220,12 @@ export function Dial({
         else actions?.find(({ name }) => name === actionName)?.run();
       }}
     >
-      <SoftEdges distances={size.distances} strengths={size.strengths} style={styles.whole}>
+      <SoftEdges distances={SIZE.distances} strengths={SIZE.strengths} style={styles.whole}>
         <Animated.ScrollView
           ref={list}
           onScroll={scroll}
           scrollEventThrottle={1}
-          onTouchStart={() => {
-            prepareTicks();
-            onGrab?.();
-          }}
+          onTouchStart={prepareTicks}
           contentOffset={start}
           contentContainerStyle={{ paddingVertical: room }}
           contentInsetAdjustmentBehavior="never"
@@ -267,7 +239,6 @@ export function Dial({
             <Name
               key={name.key}
               name={name}
-              size={size}
               onPress={() => {
                 if (Math.abs(position.value - index) > STANDING) {
                   turnTo(index, true);
@@ -281,37 +252,31 @@ export function Dial({
         </Animated.ScrollView>
       </SoftEdges>
       <View
-        style={[styles.mark, { left: size.markLeft, top: (height - size.mark) / 2 }]}
+        style={[styles.mark, { left: SIZE.markLeft, top: (height - SIZE.mark) / 2 }]}
         pointerEvents="none"
       >
-        <Mark height={size.mark} />
+        <Mark height={SIZE.mark} />
       </View>
     </View>
   );
 }
 
-function Name({
-  name: { name, prefix },
-  size,
-  onPress,
-}: {
-  name: DialName;
-  size: Measures;
-  onPress: () => void;
-}) {
+function Name({ name: { name, prefix, faded }, onPress }: { name: DialName; onPress: () => void }) {
   const accent = useAccent();
   const letters = name.length + (prefix === undefined ? 0 : prefix.length + 1);
-  const fontSize = Math.max(size.smallest, Math.min(size.name, (size.name * FULL_SIZE_LETTERS) / letters));
+  const fontSize = Math.max(SIZE.smallest, Math.min(SIZE.name, (SIZE.name * FULL_SIZE_LETTERS) / letters));
   // Without its own height the line keeps the one of small text and cuts the letters off.
-  const lineHeight = size.line;
+  const lineHeight = SIZE.line;
   return (
-    <Pressable onPress={onPress} style={[styles.name, { height: size.spacing, paddingLeft: size.nameLeft }]}>
+    <Pressable onPress={onPress} style={[styles.name, { height: SIZE.spacing, paddingLeft: SIZE.nameLeft }]}>
       <Txt
         numberOfLines={1}
         style={[styles.text, { fontSize, lineHeight }]}
         maxFontSizeMultiplier={LARGEST_DIAL_TEXT}
       >
-        {prefix !== undefined && <Txt style={{ fontSize, lineHeight, color: accent }}>{`${prefix}  `}</Txt>}
+        {prefix !== undefined && (
+          <Txt style={{ fontSize, lineHeight, color: faded ? COLOR.dim : accent }}>{`${prefix}  `}</Txt>
+        )}
         {name}
       </Txt>
     </Pressable>

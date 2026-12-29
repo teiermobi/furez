@@ -59,7 +59,7 @@ function Transfer({ slot, recipe }: { slot: string; recipe: Recipe }) {
   const failure = running ? undefined : (error ?? problem);
   const nothingToDo = plan?.changes.length === 0 && !plan.nameChanges && !plan.turnsOn;
   const start = async (): Promise<void> => {
-    if (plan && (await transfer(plan))) setDone(true);
+    if (plan && (await transfer(plan, recipe))) setDone(true);
   };
   const foot = running ? undefined : failure !== undefined ? (
     <>

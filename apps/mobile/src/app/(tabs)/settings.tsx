@@ -20,7 +20,7 @@ export default function Settings() {
   const { accent: chosen, simulated } = useApp((state) => state.preferences);
   const simulate = async (on: boolean): Promise<void> => {
     // What is known of the simulated camera does not hold for the real one.
-    await prefer({ simulated: on, onCamera: {}, paired: false });
+    await prefer({ simulated: on, onCamera: {}, sent: {}, paired: false });
     await takeCamera(on);
   };
   return (

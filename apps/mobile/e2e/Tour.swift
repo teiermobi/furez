@@ -158,11 +158,11 @@ final class Tour: XCTestCase {
     settle(1)
     XCTAssertEqual(scene, chosen)
     // The same without swiping: a tap beside the middle of the dots.
-    let dots = CGVector(dx: 0.5, dy: 1)
-    scenePhoto.coordinate(withNormalizedOffset: dots).withOffset(CGVector(dx: 40, dy: -20)).tap()
+    let dots = find(say("Zurück", "Back")).frame.midY
+    app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: scenePhoto.frame.midX + 40, dy: dots)).tap()
     settle(1.2)
     XCTAssertNotEqual(scene, chosen)
-    scenePhoto.coordinate(withNormalizedOffset: dots).withOffset(CGVector(dx: -40, dy: -20)).tap()
+    app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: scenePhoto.frame.midX - 40, dy: dots)).tap()
     settle(1.2)
     XCTAssertEqual(scene, chosen)
     settle(2)
@@ -170,68 +170,19 @@ final class Tour: XCTestCase {
     shot("rezept-gehalten", after: 1.6) { scenePhoto.press(forDuration: 2.2) }
     XCTAssertEqual(scene, chosen)
 
-    // A value is tapped and opens below itself. The photo stays.
-    let highlights = row(say("Lichter", "Highlights"))
-    scrollTo(highlights)
-    highlights.tap()
-    settle()
-    let scale = find(say("Lichter", "Highlights"))
-    let before = "\(scale.value ?? "")"
-    // The sign at the end of the scale.
-    scale.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-    settle(0.4)
-    XCTAssertNotEqual("\(scale.value ?? "")", before)
-    settle(1.5)
-    shot("rezept-lichter")
-    XCTAssertTrue(app.buttons[say("Fertig", "Done")].exists && scenePhoto.isHittable)
-    // Two taps on the value take it back to where it was made.
-    highlights.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).doubleTap()
-    settle()
-    XCTAssertEqual(highlights.label, say("Lichter, 0", "Highlights, 0"))
-    highlights.tap()
-    settle()
-
-    for (name, picture) in [
-      (say("Filmsimulation", "Film simulation"), "rezept-film"),
-      (say("Weißabgleich", "White balance"), "rezept-weissabgleich"),
-    ] {
-      let entry = row(name)
-      for _ in 0..<4 where !entry.isHittable { app.swipeUp(velocity: .slow) }
-      for _ in 0..<4 where !entry.isHittable { find(say("Notizen", "Notes")).swipeDown(velocity: .slow) }
-      entry.tap()
-      settle()
-      let wheel = find(name)
-      let before = "\(wheel.value ?? "")"
-      drag(wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6)), 0, -60, .slow)
-      settle(1)
-      XCTAssertNotEqual("\(wheel.value ?? "")", before)
-      shot(picture)
-      entry.tap()
-      settle()
-    }
-    let shift = row(say("WB-Verschiebung", "White balance shift"))
-    scrollTo(shift)
-    shift.tap()
-    settle()
-    find(say("Rot", "Red")).coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)).tap()
-    settle()
-    shot("rezept-verschiebung")
-
-    // Nothing gets lost: thrown away, brought back, left in the middle, brought back again.
-    find(say("Verwerfen", "Discard")).tap()
-    settle()
-    shot("rezept-verworfen")
-    XCTAssertTrue(find(say("Auf die Kamera", "Send to camera")).exists)
-    find(say("Rückgängig", "Undo")).tap()
-    _ = find(say("Fertig", "Done"))
-    settle()
+    // Whoever changes something and leaves is told so, with the way back.
+    turnTo(say("Lichter", "Highlights"))
+    let made = "\(highlights.value ?? "")"
+    drag(band, -78, 0, .slow)
+    settle(1.2)
+    XCTAssertNotEqual("\(highlights.value ?? "")", made)
     find(say("Zurück", "Back")).tap()
     settle()
     shot("rezept-verlassen")
     find(say("Rückgängig", "Undo")).tap()
     settle()
     openRecipe()
-    XCTAssertTrue(find(say("Auf die Kamera", "Send to camera")).exists)
+    XCTAssertEqual("\(highlights.value ?? "")", made)
 
     find(say("Mehr", "More")).tap()
     settle()
@@ -248,6 +199,151 @@ final class Tour: XCTestCase {
     XCTAssertTrue("\(dial.value ?? "")".contains(say("Kopie", "copy")), "\(dial.value ?? "")")
   }
 
+  /// The setting at the mark. Every one of them says its name and its value.
+  private var chosen: XCUIElement {
+    app.descendants(matching: .any)
+      .matching(NSPredicate(format: "elementType == %d AND selected == true", XCUIElement.ElementType.slider.rawValue))
+      .firstMatch
+  }
+  private var highlights: XCUIElement { find(say("Lichter", "Highlights")) }
+
+  /// On the line of the chosen setting: here a finger always turns the wheel.
+  private var line: XCUICoordinate { place(chosen, 0.45, 0.2) }
+  /// On its value.
+  private var band: XCUICoordinate { place(chosen, 0.5, 0.7) }
+
+  /// Turns the wheel until a setting stands at the mark.
+  private func turnTo(_ name: String, line at: UInt = #line) {
+    let wanted = find(name)
+    for _ in 0..<16 where !wanted.isSelected {
+      let down = wanted.frame.midY > chosen.frame.midY
+      drag(line, 0, down ? -52 : 52, .fast)
+      settle(0.7)
+    }
+    XCTAssertTrue(wanted.isSelected, "nicht an der Marke: \(name)", line: at)
+  }
+
+  /// One instrument for a whole recipe: up and down goes from setting to setting, sideways turns the value.
+  func testInstrument() {
+    begin()
+    openRecipe()
+    settle(2.6)
+    let film = find(say("Filmsimulation", "Film simulation"))
+    XCTAssertTrue(film.isSelected)
+    var before = "\(film.value ?? "")"
+    shot("instrument-film", after: 1.5) { drag(band, -96, 0, .slow, hold: 1.6) }
+    settle(1.2)
+    XCTAssertNotEqual("\(film.value ?? "")", before)
+    XCTAssertTrue(film.isSelected)
+    // A tap on the word beside it brings it to the mark.
+    before = "\(film.value ?? "")"
+    place(film, 0.88, 0.7).tap()
+    settle(1)
+    XCTAssertNotEqual("\(film.value ?? "")", before)
+    shot("instrument-getippt")
+
+    // The setting below is tapped and comes up.
+    place(film, 0.3, 1.2).tap()
+    settle(1)
+    XCTAssertFalse(film.isSelected)
+    turnTo(say("Weißabgleich", "White balance"))
+    shot("instrument-weissabgleich")
+
+    // Two values at once: the point follows the finger, wherever that is.
+    turnTo(say("WB-Verschiebung", "White balance shift"))
+    let shift = find(say("WB-Verschiebung", "White balance shift"))
+    settle()
+    let field = app.coordinate(withNormalizedOffset: .zero)
+      .withOffset(CGVector(dx: shift.frame.width * 0.3, dy: shift.frame.midY + 50))
+    before = "\(shift.value ?? "")"
+    shot("instrument-verschiebung", after: 1.8) { drag(field, 60, -44, .slow, hold: 1.8, wait: 0.2) }
+    settle(1)
+    XCTAssertNotEqual("\(shift.value ?? "")", before)
+    XCTAssertTrue(shift.isSelected)
+    field.doubleTap()
+    settle(1)
+    XCTAssertEqual("\(shift.value ?? "")", "0")
+    // Quickly up or down it still is the wheel.
+    drag(field, 0, -70, .fast)
+    settle(1)
+    XCTAssertFalse(shift.isSelected)
+
+    turnTo(say("Lichter", "Highlights"))
+    before = "\(highlights.value ?? "")"
+    shot("instrument-lichter", after: 1.4) { drag(band, -60, 0, .slow, hold: 1.6) }
+    settle(1)
+    shot("instrument-lichter-danach")
+    XCTAssertNotEqual("\(highlights.value ?? "")", before)
+    place(highlights, 0.8, 0.7).tap()
+    settle(1)
+    // Two taps on its line: back to where nothing is changed.
+    place(highlights, 0.85, 0.2).doubleTap()
+    settle(1.2)
+    XCTAssertEqual("\(highlights.value ?? "")", "0")
+
+    // One step back, and then all of them.
+    find(say("Rückgängig", "Undo")).tap()
+    settle()
+    XCTAssertNotEqual("\(highlights.value ?? "")", "0")
+    find(say("Mehr", "More")).tap()
+    settle()
+    find(say("Zurück zum Stand beim Öffnen", "Undo all changes")).tap()
+    settle()
+    shot("instrument-zurueck")
+    find(say("Mehr", "More")).tap()
+    settle()
+    XCTAssertFalse(find(say("Zurück zum Stand beim Öffnen", "Undo all changes")).isEnabled)
+    find(say("Notizen und Belichtung", "Notes and exposure")).tap()
+    settle()
+    shot("notizen")
+    find(say("Zurück", "Back")).tap()
+    settle()
+
+    // The name is written where it stands.
+    nameField.tap()
+    dismissExplanation()
+    settle()
+    nameField.typeText(" 2")
+    settle(1.2)
+    shot("name")
+    nameField.typeText("\n")
+    settle()
+    XCTAssertTrue("\(nameField.value ?? "")".hasSuffix(" 2"), "\(nameField.value ?? "")")
+    find(say("Rückgängig", "Undo")).tap()
+    settle()
+    XCTAssertFalse("\(nameField.value ?? "")".hasSuffix(" 2"), "\(nameField.value ?? "")")
+    turnTo(say("Klarheit", "Clarity"))
+    shot("instrument-letzte")
+  }
+
+  /// A finger never goes straight. Whatever it does, it turns the value or the wheel, never both.
+  func testDiagonals() {
+    begin()
+    openRecipe()
+    settle(1)
+    turnTo(say("Farbe", "Color"))
+    var lines: [String] = []
+    for (dx, dy) in [
+      (80.0, 20.0), (-80, 30), (80, -40), (-80, -52), (90, 62), (-90, 70), (70, 70), (-70, 70),
+      (40, 70), (-30, -70), (20, 80), (-16, -80),
+    ] {
+      for speed in [XCUIGestureVelocity.slow, .fast] {
+        let one = chosen
+        let (name, value) = (one.label, "\(one.value ?? "")")
+        drag(band, dx, dy, speed)
+        settle(1)
+        let turned = "\(find(name).value ?? "")" != value
+        let moved = !find(name).isSelected
+        lines.append("\(dx)/\(dy) \(speed == .fast ? "schnell" : "langsam"): Wert \(turned) Zeile \(moved)")
+        XCTAssertFalse(turned && moved, lines.last ?? "")
+        if abs(dx) > 1.25 * abs(dy) { XCTAssertFalse(moved, lines.last ?? "") }
+        if abs(dy) > 1.25 * abs(dx) { XCTAssertFalse(turned, lines.last ?? "") }
+        turnTo(say("Farbe", "Color"))
+      }
+    }
+    print(lines.joined(separator: "\n"))
+  }
+
   /// A new recipe from the first page on, and an edit from the dial. Leaving a new one untouched leaves nothing behind.
   func testNew() {
     tapWord(say("Neues Rezept", "New recipe"))
@@ -257,24 +353,16 @@ final class Tour: XCTestCase {
     find(say("Zurück", "Back")).tap()
     _ = find(say("Mit drei Beispielen beginnen", "Begin with three examples"))
     settle()
-    // Thrown away before it was ever done, it is gone as well.
-    tapWord(say("Neues Rezept", "New recipe"))
-    row(say("Lichter", "Highlights")).tap()
-    settle()
-    find(say("Lichter", "Highlights")).coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-    find(say("Verwerfen", "Discard")).tap()
-    _ = find(say("Mit drei Beispielen beginnen", "Begin with three examples"))
-    settle(1.5)
     tapWord(say("Neues Rezept", "New recipe"))
     XCTAssertTrue(nameField.waitForExistence(timeout: 8))
     settle()
-    nameField.tap()
+    // It opens with its name ready to be written.
     dismissExplanation()
     nameField.typeText("Harbour Light\n")
     settle()
     shot("neu-benannt")
-    tapWord(say("Fertig", "Done"))
-    settle()
+    drag(band, -200, 0, .default)
+    settle(1.2)
     find(say("Zurück", "Back")).tap()
     settle(1.2)
     XCTAssertTrue("\(dial.value ?? "")".contains("Harbour Light"), "\(dial.value ?? "")")
@@ -347,9 +435,11 @@ final class Tour: XCTestCase {
     }
     settle()
     photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-    _ = find(say("Anderes Foto wählen", "Choose another photo"), 30)
+    XCTAssertTrue(find(say("Eigenes Foto wählen", "Choose your own photo")).waitForNonExistence(timeout: 30))
     settle(1.2)
     shot("eigenes-foto")
+    find(say("Mehr", "More")).tap()
+    _ = find(say("Anderes Foto wählen", "Choose another photo"))
   }
 
   /// The app starts with the real camera. Nothing touches Bluetooth, and so nothing asks for it, before someone looks for
@@ -686,9 +776,12 @@ final class Tour: XCTestCase {
     print("FRAMES \(name) \(Int(from.timeIntervalSince1970 * 1000)) \(Int(Date().timeIntervalSince1970 * 1000))")
   }
 
-  private func drag(_ from: XCUICoordinate, _ dx: Double, _ dy: Double, _ speed: XCUIGestureVelocity, hold: TimeInterval = 0) {
+  private func drag(
+    _ from: XCUICoordinate, _ dx: Double, _ dy: Double, _ speed: XCUIGestureVelocity, hold: TimeInterval = 0,
+    wait: TimeInterval = 0.05
+  ) {
     from.press(
-      forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: dx, dy: dy)), withVelocity: speed,
+      forDuration: wait, thenDragTo: from.withOffset(CGVector(dx: dx, dy: dy)), withVelocity: speed,
       thenHoldForDuration: hold)
   }
 
@@ -733,37 +826,38 @@ final class Tour: XCTestCase {
         settle()
       }
     }
-    let film = row(say("Filmsimulation", "Film simulation"))
-    film.tap()
-    settle()
-    let wheel = place(find(say("Filmsimulation", "Film simulation")), 0.4, 0.5)
-    timed("film-dial") {
+    let (onLine, onBand) = (line, band)
+    timed("words") {
       for _ in 0..<3 {
-        drag(wheel, 0, -200, .fast)
-        settle(1)
-        drag(wheel, 0, 200, .fast)
+        drag(onBand, -200, 0, .slow)
+        drag(onBand, 200, 0, .fast)
         settle(1)
       }
     }
-    film.tap()
-    settle()
-    let highlights = row(say("Lichter", "Highlights"))
-    scrollTo(highlights)
-    timed("rows") {
+    timed("wheel") {
       for _ in 0..<3 {
-        highlights.tap()
-        settle()
-        highlights.tap()
-        settle()
+        drag(onLine, 0, -150, .slow)
+        drag(onLine, 0, -100, .fast)
+        settle(1)
+        drag(onLine, 0, 100, .fast)
+        drag(onLine, 0, 150, .fast)
+        settle(1)
       }
     }
-    highlights.tap()
-    settle()
-    let scale = place(find(say("Lichter", "Highlights")), 0.45, 0.5)
-    timed("value-scale") {
+    turnTo(say("WB-Verschiebung", "White balance shift"))
+    let field = band
+    timed("plane") {
       for _ in 0..<3 {
-        drag(scale, 130, 0, .slow)
-        drag(scale, -130, 0, .slow)
+        drag(field, 90, -50, .slow, wait: 0.2)
+        drag(field, -90, 50, .slow, wait: 0.2)
+      }
+    }
+    turnTo(say("Lichter", "Highlights"))
+    timed("ticks") {
+      for _ in 0..<3 {
+        drag(onBand, 130, 0, .slow)
+        drag(onBand, -130, 0, .fast)
+        settle(1)
       }
     }
     find(say("Zurück", "Back")).tap()
@@ -783,18 +877,17 @@ final class Tour: XCTestCase {
     settle(3)
   }
 
-  /// Nothing but the dial, long enough to look at the app from outside with `sample`. Not part of the walk.
+  /// Nothing but the words of the film simulations, long enough to look at the app from outside with `sample`. Not part
+  /// of the walk.
   func testSpin() {
     if app.buttons[say("Mit drei Beispielen beginnen", "Begin with three examples")].waitForExistence(timeout: 3) { begin() }
     openRecipe()
-    row(say("Filmsimulation", "Film simulation")).tap()
     settle(2)
-    let wheel = find(say("Filmsimulation", "Film simulation"))
-      .coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
+    let words = band
     try? "now".write(toFile: "\(shots ?? NSTemporaryDirectory())/spinning", atomically: true, encoding: .utf8)
     for _ in 0..<5 {
-      drag(wheel, 0, -200, .default)
-      drag(wheel, 0, 200, .default)
+      drag(words, -200, 0, .default)
+      drag(words, 200, 0, .default)
     }
   }
 
@@ -814,15 +907,14 @@ final class Tour: XCTestCase {
     settle(1)
     scenePhoto.press(forDuration: 1.4)
     settle(0.8)
-    let highlights = row(say("Lichter", "Highlights"))
-    scrollTo(highlights)
-    highlights.tap()
-    settle()
-    let scale = find(say("Lichter", "Highlights")).coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5))
-    drag(scale, 120, 0, .slow, hold: 0.4)
-    settle(0.8)
-    tapWord(say("Fertig", "Done"))
-    settle(1)
+    drag(band, -150, 0, .slow, hold: 0.3)
+    settle(1.2)
+    turnTo(say("WB-Verschiebung", "White balance shift"))
+    drag(band, 70, 30, .slow, hold: 0.3, wait: 0.2)
+    settle(1.2)
+    turnTo(say("Schatten", "Shadows"))
+    drag(band, -80, 0, .slow, hold: 0.3)
+    settle(1.4)
   }
 
   /// The places of the bar, for the same kind of film.

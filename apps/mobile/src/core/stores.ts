@@ -206,6 +206,13 @@ const preferencesSchema = z.object({
   hinted: z.array(z.string()).catch([]),
   /** What FS1 to FS3 held when the camera was last read: slot → name on the camera. */
   onCamera: z.record(z.string(), z.string()).catch({}),
+  /** What this phone sent there last: slot → the recipe, its name on the camera and its values at that time. */
+  sent: z
+    .record(
+      z.string(),
+      z.object({ recipe: z.string(), name: z.string(), settings: recipeSchema.shape.settings }),
+    )
+    .catch({}),
 });
 export type Preferences = z.infer<typeof preferencesSchema>;
 export const DEFAULT_PREFERENCES: Preferences = preferencesSchema.parse({});

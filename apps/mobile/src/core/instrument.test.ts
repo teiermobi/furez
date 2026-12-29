@@ -7,11 +7,14 @@ import {
   along,
   atPoint,
   atStop,
+  between,
+  chosenness,
   controlsOf,
   lengthOf,
   offsetAt,
   placeAt,
   stopsOf,
+  wordsOf,
   type Control,
 } from './instrument';
 
@@ -79,11 +82,12 @@ describe('the two dials of a recipe', () => {
       for (const control of controlsOf(settings(), t)) {
         if (control.kind !== 'words') continue;
         const recipes = along(settings(), control.id);
-        expect(control.words).toHaveLength(recipes.length);
-        expect(new Set(control.words).size).toBe(control.words.length);
+        const words = wordsOf(control.id, t) ?? [];
+        expect(words).toHaveLength(recipes.length);
+        expect(new Set(words).size).toBe(words.length);
         // The word under the mark is the one the wheel says beside the setting.
         recipes.forEach((recipe, stop) => {
-          expect(find(control.id, recipe, t).value).toBe(control.words[stop]);
+          expect(find(control.id, recipe, t).value).toBe(words[stop]);
         });
       }
   });
@@ -96,9 +100,7 @@ describe('the two dials of a recipe', () => {
   });
 
   it('has the priority behind the plain ranges, and leads back from it', () => {
-    const range = find('range', settings());
-    if (range.kind !== 'words') throw new Error('words');
-    expect(range.words).toEqual([
+    expect(wordsOf('range', de)).toEqual([
       'Auto',
       'DR100',
       'DR200',
@@ -145,5 +147,18 @@ describe('a band of words', () => {
     for (const place of [-0.3, 0, 0.4, 1, 1.7, 2, 2.4])
       expect(placeAt(stops, offsetAt(stops, place))).toBeCloseTo(place, 10);
     expect([placeAt([], 10), offsetAt([], 1), placeAt([0], 10), offsetAt([0], 1)]).toEqual([0, 0, 0, 0]);
+  });
+
+  it('always has one lit, and hands over in the middle between two', () => {
+    for (let place = 0; place <= 2; place += 0.01) {
+      const lit = [0, 1, 2].map((stop) => chosenness(stop, place));
+      expect(lit.reduce((sum, one) => sum + one)).toBeCloseTo(1, 10);
+    }
+    expect([chosenness(1, 1.4), chosenness(1, 1.5), chosenness(1, 1.6)]).toEqual([1, 0.5, 0]);
+  });
+
+  it('goes straight from one number to the next', () => {
+    expect([-1, 0, 0.5, 1, 5].map((place) => between([10, 20], place))).toEqual([10, 10, 15, 20, 20]);
+    expect(between([], 0)).toBe(0);
   });
 });

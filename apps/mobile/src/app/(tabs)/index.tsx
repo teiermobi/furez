@@ -4,12 +4,13 @@ import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { clampIndex } from '../../core/dial';
+import { placeOf } from '../../core/slots';
 import { PHOTO_IDS } from '../../core/stores';
 import { LookPhoto } from '../../look/LookPhoto';
 import { showLooks, useLooks } from '../../look/looks';
 import { getReady } from '../../look/photos';
 import { useSceneStep, useSceneSwipe, useStage } from '../../look/stage';
-import { addStarters, begin, prefer, slotOf, useApp, useStrings } from '../../state/library';
+import { addStarters, begin, prefer, useApp, useStrings } from '../../state/library';
 import { Dial, type DialName } from '../../ui/Dial';
 import { GlassButton } from '../../ui/Glass';
 import { GLASS_EDGE, useEdges } from '../../ui/Head';
@@ -38,7 +39,7 @@ export default function Recipes() {
   const window = useWindowDimensions();
   const size = useMemo(() => ({ width: window.width, height: window.height }), [window.width, window.height]);
   const recipes = useApp((state) => state.recipes);
-  const { lastRecipe, onCamera } = useApp((state) => state.preferences);
+  const { lastRecipe, onCamera, sent } = useApp((state) => state.preferences);
   const notice = useApp((state) => state.notice !== undefined);
 
   const settings = useMemo(() => recipes.map((recipe) => recipe.settings), [recipes]);
@@ -70,13 +71,18 @@ export default function Recipes() {
 
   const names = useMemo(
     () =>
-      recipes.map((recipe): DialName => ({
-        key: recipe.id,
-        name: recipe.name,
-        prefix: slotOf(recipe, onCamera),
-        detail: t.values.films[recipe.settings.filmSimulation],
-      })),
-    [recipes, onCamera, t],
+      recipes.map((recipe): DialName => {
+        const place = placeOf(recipe, { onCamera, sent });
+        const film = t.values.films[recipe.settings.filmSimulation];
+        return {
+          key: recipe.id,
+          name: recipe.name,
+          prefix: place?.slot,
+          faded: place?.changed,
+          detail: place?.changed ? `${film}, ${t.home.changedSince}` : film,
+        };
+      }),
+    [recipes, onCamera, sent, t],
   );
   const come = useCallback(
     (index: number) => {

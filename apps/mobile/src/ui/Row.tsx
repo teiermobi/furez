@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Icon } from './Icon';
 import { Mark, Press } from './Press';
 import { COLOR, MARGIN, useAccent } from './theme';
@@ -11,29 +11,21 @@ export function Row({
   value,
   open = false,
   leads = false,
-  opens = false,
   disabled = false,
   onPress,
-  onReset,
   hint,
 }: {
   label: string;
   value?: string | undefined;
-  /** Being changed right now: gets the mark and the accent. */
+  /** Shows more below itself: gets the mark and the accent. */
   open?: boolean;
   /** Leads to another page. */
   leads?: boolean;
-  /** Opens right below the line. */
-  opens?: boolean;
   disabled?: boolean;
-  /** Told whether the finger was on the value. */
-  onPress?: ((onValue: boolean) => void) | undefined;
-  /** Two taps on the value; VoiceOver offers it by name. */
-  onReset?: { label: string; run: () => void } | undefined;
+  onPress?: (() => void) | undefined;
   hint?: string;
 }) {
   const accent = useAccent();
-  const { width } = useWindowDimensions();
   const content = (
     <>
       <View style={styles.mark}>
@@ -47,13 +39,9 @@ export function Row({
           {value}
         </Txt>
       )}
-      {(leads || opens) && (
+      {leads && (
         <View style={styles.next}>
-          <Icon
-            name={leads ? 'next' : open ? 'up' : 'down'}
-            size={18}
-            color={leads ? COLOR.faint : COLOR.lineStrong}
-          />
+          <Icon name="next" size={18} color={COLOR.faint} />
         </View>
       )}
     </>
@@ -67,14 +55,7 @@ export function Row({
     );
   return (
     <Press
-      onPress={({ nativeEvent: { pageX } }) => {
-        onPress(pageX > width / 2);
-      }}
-      accessibilityActions={onReset && [{ name: 'activate' }, { name: 'reset', label: onReset.label }]}
-      onAccessibilityAction={({ nativeEvent: { actionName } }) => {
-        if (actionName === 'reset') onReset?.run();
-        else onPress(false);
-      }}
+      onPress={onPress}
       disabled={disabled}
       accessibilityLabel={said}
       accessibilityHint={hint}

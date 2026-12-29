@@ -9,7 +9,7 @@ import {
 } from '@frs/domain';
 import type { Strings } from '../i18n/strings';
 
-/** The rows of a recipe, in the order of the camera's menu. Each opens an editor of its own. */
+/** The settings of a recipe, in the order of the camera's menu. */
 export type RowId =
   | 'film'
   | 'range'
@@ -55,8 +55,16 @@ export function grain(value: RecipeSettings['grain'], t: Strings): string {
 }
 
 /** What moves the white balance from its light, on both of its scales. */
-export function shift({ shiftRed, shiftBlue }: RecipeSettings['whiteBalance'], t: Strings): string {
+export function shift(
+  { shiftRed, shiftBlue }: Pick<RecipeSettings['whiteBalance'], 'shiftRed' | 'shiftBlue'>,
+  t: Strings,
+): string {
   return shiftRed === 0 && shiftBlue === 0 ? '0' : t.values.shift(signed(shiftRed, t), signed(shiftBlue, t));
+}
+
+/** The colour of a black-and-white film, on both of its scales. */
+export function tint({ warmCool, magentaGreen }: RecipeSettings['monochromaticColor'], t: Strings): string {
+  return warmCool === 0 && magentaGreen === 0 ? '0' : `${signed(warmCool, t)} / ${signed(magentaGreen, t)}`;
 }
 
 /** Fields that do not apply to a film are left out, as on the camera. */
@@ -67,7 +75,6 @@ export function rowsOf(settings: RecipeSettings, t: Strings): Row[] {
   const byKelvin = settings.whiteBalance.mode === 'kelvin';
   const row = (id: RowId, path: SettingsPath, value: string): Row => ({ id, label: names[path], value });
   const level = (id: RowId & SettingsPath): Row => row(id, id, signed(settings[id] as number, t));
-  const { warmCool, magentaGreen } = settings.monochromaticColor;
   return [
     row('film', 'filmSimulation', t.values.films[settings.filmSimulation]),
     row(
@@ -100,10 +107,7 @@ export function rowsOf(settings: RecipeSettings, t: Strings): Row[] {
           {
             id: 'tint' as const,
             label: t.values.tint,
-            value:
-              warmCool === 0 && magentaGreen === 0
-                ? '0'
-                : `${signed(warmCool, t)} / ${signed(magentaGreen, t)}`,
+            value: tint(settings.monochromaticColor, t),
           },
         ]
       : []),
@@ -111,23 +115,6 @@ export function rowsOf(settings: RecipeSettings, t: Strings): Row[] {
     level('noiseReduction'),
     level('clarity'),
   ];
-}
-
-export type SectionId = 'film' | 'light' | 'colour';
-
-/** Three groups in plain words, each in the order of the camera's menu. */
-const SECTIONS: Readonly<Record<SectionId, readonly RowId[]>> = {
-  film: ['film', 'tint', 'grain', 'sharpness', 'noiseReduction', 'clarity'],
-  light: ['range', 'highlight', 'shadow'],
-  colour: ['whiteBalance', 'kelvin', 'shift', 'color', 'colorChrome', 'colorChromeBlue'],
-};
-
-export function sectionsOf(settings: RecipeSettings, t: Strings): { id: SectionId; rows: Row[] }[] {
-  const rows = rowsOf(settings, t);
-  return (Object.keys(SECTIONS) as SectionId[]).map((id) => ({
-    id,
-    rows: SECTIONS[id].flatMap((wanted) => rows.filter((row) => row.id === wanted)),
-  }));
 }
 
 /** What a value is when nobody has touched it. */

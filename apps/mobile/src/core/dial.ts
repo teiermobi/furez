@@ -11,14 +11,6 @@ export function clampIndex(value: number, count: number): number {
 /** A spring without any swing: it arrives, and that is that. */
 export const DETENT = { mass: 1, stiffness: 225, damping: 30 } as const;
 
-/** A place that lingers on every tick and moves quickly between two of them. */
-export function magnetic(position: number): number {
-  'worklet';
-  const tick = Math.round(position);
-  const beside = position - tick;
-  return tick + 4 * beside * beside * beside;
-}
-
 /** What lies at a position in a row of number lists: one of them, or the mixture of the two around it. */
 export function mixedAt(rows: readonly number[][], position: number): number[] {
   'worklet';

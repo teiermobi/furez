@@ -1,9 +1,8 @@
-import type { RecipeSettings } from '@frs/domain';
 import { create } from 'zustand';
 
-/** What a scale points to while a finger is on it. Only the line that says the value listens, not the whole page. */
-export const useLive = create<{ settings: RecipeSettings | undefined }>(() => ({ settings: undefined }));
+/** What a value is while a finger turns it. Only the line that says it listens, not the whole page. */
+export const useLive = create<{ text: string | undefined }>(() => ({ text: undefined }));
 
-export function showLive(settings: RecipeSettings | undefined): void {
-  useLive.setState({ settings });
+export function showLive(text: string | undefined): void {
+  if (useLive.getState().text !== text) useLive.setState({ text });
 }
