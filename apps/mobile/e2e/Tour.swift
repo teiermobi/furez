@@ -412,6 +412,8 @@ final class Tour: XCTestCase {
     find(say("Verbinden", "Connect")).tap()
     settle(0.6)
     shot("fotos-weg")
+    settle(1.6)
+    shot("fotos-netzwerk")
     _ = find(say("Drücke MENU/OK an der Kamera", "Press MENU/OK on the camera"))
     shot("fotos-ok")
     XCTAssertTrue(picture(1074).waitForExistence(timeout: 15))

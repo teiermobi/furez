@@ -151,6 +151,7 @@ export const en: Strings = {
       bluetooth: 'Keep the camera on.',
       network:
         'The camera opens its Wi-Fi and the phone moves there. iOS asks you first. This takes a few seconds.',
+      permit: 'iOS asks whether FUREZ may find devices on your local network. Choose “Allow” there.',
       camera: 'The camera is gathering its photos.',
     },
     confirmTitle: 'Press MENU/OK on the camera',
@@ -169,6 +170,7 @@ export const en: Strings = {
     keep: 'Save to Photos',
     share: 'Share',
     fetching: 'Loading …',
+    ending: 'Stops after this file …',
     fetchingOf: (at, count) => `Loading ${at} of ${count} …`,
     kept: (count) => (count === 1 ? 'Saved to Photos' : `${count} files saved to Photos`),
     notTaken: (count) =>

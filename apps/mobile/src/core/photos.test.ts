@@ -30,6 +30,7 @@ describe('the page with the photos', () => {
   it('shows the way until there is a picture', () => {
     expect(photosPage({ ...open, stage: 'closed' })).toBe('closed');
     expect(photosPage({ ...open, stage: 'network' })).toBe('way');
+    expect(photosPage({ ...open, stage: 'permit' })).toBe('way');
     expect(photosPage({ ...open, stage: 'confirm' })).toBe('confirm');
     expect(photosPage(open)).toBe('way');
     expect(photosPage({ ...open, total: 9, reading: true })).toBe('way');
@@ -123,6 +124,24 @@ describe('small pictures', () => {
     }
     expect(fetched).toEqual([1, 4, 6, 2, 3]);
     expect(got).toEqual(['1', '4', '6', '2', '3']);
+  });
+
+  it('rest while files are fetched, and none is forgotten', async () => {
+    const fetched: number[] = [];
+    const queue = new LatestFirst<string>((key) => {
+      fetched.push(key);
+      return Promise.resolve('there');
+    });
+    const got: (string | undefined)[] = [];
+    queue.hold();
+    queue.want(1, (value) => got.push(value));
+    queue.want(2, (value) => got.push(value));
+    await later();
+    expect(fetched).toEqual([]);
+    queue.release();
+    await later();
+    expect(fetched).toEqual([1, 2]);
+    expect(got).toEqual(['there', 'there']);
   });
 
   it('go on after one that cannot be had', async () => {

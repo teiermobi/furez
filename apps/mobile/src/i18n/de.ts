@@ -110,6 +110,7 @@ export const de = {
       bluetooth: 'Lass die Kamera eingeschaltet.',
       network:
         'Die Kamera öffnet ihr WLAN, und das Telefon wechselt dorthin. iOS fragt dich vorher. Das dauert ein paar Sekunden.',
+      permit: 'iOS fragt, ob FUREZ Geräte in deinem lokalen Netzwerk finden darf. Wähle dort „Erlauben“.',
       camera: 'Die Kamera sucht ihre Fotos zusammen.',
     },
     confirmTitle: 'Drücke MENU/OK an der Kamera',
@@ -129,6 +130,7 @@ export const de = {
     keep: 'In Fotos sichern',
     share: 'Teilen',
     fetching: 'Wird geladen …',
+    ending: 'Endet nach dieser Datei …',
     fetchingOf: (at: number, count: number) => `${at} von ${count} wird geladen …`,
     kept: (count: number) => (count === 1 ? 'In Fotos gesichert' : `${count} Dateien in Fotos gesichert`),
     notTaken: (count: number) =>

@@ -14,6 +14,8 @@ export interface Fetching {
   at: number;
   count: number;
   part: number;
+  /** Somebody has stopped it. The camera still hands out the file it has begun: nothing may come between its pieces. */
+  ending: boolean;
 }
 
 interface PhotosState {
@@ -57,6 +59,8 @@ let files: CameraFile[] = [];
 let closing = false;
 let away = false;
 let cancelled = false;
+/** The grid has asked for more while files were fetched. */
+let later = false;
 
 AppState.addEventListener('change', (state) => {
   if (state === 'background') away = true;
@@ -127,6 +131,11 @@ export async function closePhotos(): Promise<void> {
 export async function readMore(): Promise<void> {
   const { stage, reading, read, total } = photos();
   if (!source || stage !== 'open' || reading || total === undefined || read >= total) return;
+  // The camera does one thing at a time, and somebody waits for these files.
+  if (photos().fetching) {
+    later = true;
+    return;
+  }
   set({ reading: true });
   const page = await source.files(read, PAGE);
   if (photos().stage !== 'open') return;
@@ -190,9 +199,11 @@ function progress(received: number, size: number): void {
 
 export function stopFetching(): void {
   cancelled = true;
+  const { fetching } = photos();
+  if (fetching) set({ fetching: { ...fetching, ending: true } });
 }
 
-/** Fetches one picture after the other and hands each over as soon as it is whole. */
+/** Fetches one picture after the other and hands each over as soon as it is whole. True if all of it was wanted to the end. */
 async function fetchEach(
   shots: readonly Shot[],
   part: Part,
@@ -208,23 +219,28 @@ async function fetchEach(
   const wanted = shots.map((shot) => partOf(shot, part));
   const count = wanted.flat().length;
   let at = 0;
+  small.hold();
+  large.hold();
   try {
     for (const own of wanted) {
       const uris: string[] = [];
       for (const file of own) {
         if (stopped()) return false;
         at += 1;
-        set({ fetching: { at, count, part: 0 } });
+        set({ fetching: { at, count, part: 0, ending: false } });
         const uri = await fetchOne(file);
         if (uri === undefined) return false;
         uris.push(uri);
       }
-      if (stopped()) return false;
       await take(uris);
     }
-    return true;
+    return !stopped();
   } finally {
     set({ fetching: undefined });
+    small.release();
+    large.release();
+    if (later) void readMore();
+    later = false;
   }
 }
 

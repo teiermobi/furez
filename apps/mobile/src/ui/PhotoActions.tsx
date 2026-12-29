@@ -78,8 +78,8 @@ function FetchBar() {
   const accent = useAccent();
   const fetching = usePhotos((state) => state.fetching);
   if (!fetching) return null;
-  const { at, count, part } = fetching;
-  const text = count > 1 ? t.photos.fetchingOf(at, count) : t.photos.fetching;
+  const { at, count, part, ending } = fetching;
+  const text = ending ? t.photos.ending : count > 1 ? t.photos.fetchingOf(at, count) : t.photos.fetching;
   return (
     <Animated.View
       entering={FadeIn.duration(FADE_MS)}
@@ -88,9 +88,11 @@ function FetchBar() {
       accessibilityLiveRegion="polite"
     >
       <Txt style={styles.text}>{text}</Txt>
-      <Press accessibilityLabel={t.common.cancel} onPress={stopFetching} style={styles.stop}>
-        <Txt color={accent}>{t.common.cancel}</Txt>
-      </Press>
+      {!ending && (
+        <Press accessibilityLabel={t.common.cancel} onPress={stopFetching} style={styles.stop}>
+          <Txt color={accent}>{t.common.cancel}</Txt>
+        </Press>
+      )}
       <View
         style={[styles.line, { width: `${((at - 1 + part) / count) * 100}%`, backgroundColor: accent }]}
         accessible={false}

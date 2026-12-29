@@ -142,6 +142,7 @@ export class LatestFirst<T> {
   private working = 0;
   private moment = 0;
   private called = false;
+  private held = false;
 
   constructor(
     private readonly fetch: (key: number) => Promise<T | undefined>,
@@ -165,8 +166,18 @@ export class LatestFirst<T> {
     };
   }
 
+  /** Nothing new is fetched until `release`. Wishes stay. */
+  hold(): void {
+    this.held = true;
+  }
+
+  release(): void {
+    this.held = false;
+    this.next();
+  }
+
   private next(): void {
-    while (this.working < this.atOnce && this.waiting.length > 0) {
+    while (!this.held && this.working < this.atOnce && this.waiting.length > 0) {
       const latest = Math.max(...this.waiting.map(({ moment }) => moment));
       const at = this.waiting.findIndex(({ moment }) => moment === latest);
       const [wish] = this.waiting.splice(at, 1);

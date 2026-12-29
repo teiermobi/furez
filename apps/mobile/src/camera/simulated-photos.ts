@@ -49,7 +49,7 @@ export class SimulatedPhotos implements PhotoSource {
 
   async open(): PhotoResult<number> {
     if (!(await this.paired())) return err({ kind: 'NOT_PAIRED' });
-    for (const stage of ['bluetooth', 'network', 'confirm', 'camera'] as const) {
+    for (const stage of ['bluetooth', 'network', 'permit', 'camera', 'confirm'] as const) {
       this.enter(stage);
       await pause(PACE.stage);
       // Somebody has closed it in the meantime.

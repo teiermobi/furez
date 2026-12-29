@@ -130,8 +130,9 @@ function None() {
 function OnTheWay() {
   const p = useStrings().photos;
   const stage = usePhotos((state) => state.stage);
-  const at = stage === 'open' ? WAY.length - 1 : WAY.findIndex((step) => step === stage);
-  const now = WAY[at] ?? 'bluetooth';
+  // The question about the local network belongs to joining the camera's Wi-Fi.
+  const now = stage === 'permit' ? 'network' : (WAY.find((step) => step === stage) ?? 'camera');
+  const at = WAY.indexOf(now);
   return (
     <Screen title={p.opening} foot={<Stop />}>
       <StepLines
@@ -140,7 +141,7 @@ function OnTheWay() {
           text: p.stages[step],
           state: index < at ? 'done' : index === at ? 'now' : 'next',
         }))}
-        note={p.stageNotes[now]}
+        note={p.stageNotes[stage === 'permit' ? stage : now]}
       />
     </Screen>
   );
