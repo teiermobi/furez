@@ -18,14 +18,14 @@ public actor BluetoothSession {
         public init() {}
     }
 
-    /// Shown on the camera as the connected device.
-    static let clientName = "FUREZ"
     /// Right after pairing the camera drops the link once and waits for the Mac to come back.
     static let attempts = 4
     static let powerLooks = 15
 
     private let radio: any BluetoothRadio
     private let timing: Timing
+    /// Shown on the camera as the connected device: a Mac and a phone have to be told apart there.
+    private let clientName: String
     /// One line for the log. Never a name, an id or a value of the camera.
     private let note: @Sendable (String) -> Void
     private let lock = AsyncLock()
@@ -36,9 +36,15 @@ public actor BluetoothSession {
     /// What the camera called this client the last time, to say in the log whether that changed.
     private var lastStatus: Data?
 
-    public init(radio: any BluetoothRadio, timing: Timing = Timing(), note: @escaping @Sendable (String) -> Void = { _ in }) {
+    public init(
+        radio: any BluetoothRadio,
+        timing: Timing = Timing(),
+        clientName: String = "FUREZ",
+        note: @escaping @Sendable (String) -> Void = { _ in }
+    ) {
         self.radio = radio
         self.timing = timing
+        self.clientName = clientName
         self.note = note
     }
 
@@ -143,7 +149,7 @@ public actor BluetoothSession {
         step = "greeting"
         try await link.write(status, to: .pairingStatus)
         step = "name"
-        try await link.write(Data(Self.clientName.utf8) + Data([0]), to: .clientName)
+        try await link.write(Data(clientName.utf8) + Data([0]), to: .clientName)
         step = "checking"
         try await require([.backupRequest, .backupState, .restoreRequest, .restoreState, .chunkSize, .fileIndex,
                            .fileInformation, .chunk, .transferState, .transferResult], on: link)

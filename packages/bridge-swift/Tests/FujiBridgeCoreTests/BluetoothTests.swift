@@ -14,6 +14,7 @@ final class BluetoothTests: XCTestCase {
         _ camera: FakeBluetoothCamera?,
         power: BluetoothPower = .on,
         pause: Duration = .zero,
+        clientName: String = "FUREZ",
         note: @escaping @Sendable (String) -> Void = { _ in }
     ) -> BluetoothSession {
         var timing = BluetoothSession.Timing()
@@ -22,7 +23,7 @@ final class BluetoothTests: XCTestCase {
         timing.scan = .zero
         timing.pairing = .milliseconds(200)
         timing.pause = pause
-        return BluetoothSession(radio: FakeRadio(state: power, camera: camera), timing: timing, note: note)
+        return BluetoothSession(radio: FakeRadio(state: power, camera: camera), timing: timing, clientName: clientName, note: note)
     }
 
     private func kind(_ work: () async throws -> some Any) async -> String {
@@ -107,6 +108,13 @@ final class BluetoothTests: XCTestCase {
         await subject.disconnect()
         let after = await subject.state()
         XCTAssertNil(after.camera)
+    }
+
+    func testTheCameraCanTellClientsApart() async throws {
+        let camera = FakeBluetoothCamera(file: Self.wire(300))
+        _ = try await session(camera, clientName: "FUREZ iPhone").connect(to: Self.id)
+        let name = await camera.clientName
+        XCTAssertEqual(name, Data("FUREZ iPhone\0".utf8))
     }
 
     func testConnectingFailsWithAReason() async throws {
