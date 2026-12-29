@@ -13,7 +13,7 @@ public final class BluetoothCentral: NSObject, BluetoothRadio {
     /// A camera that knows this Mac can be connected without being heard first.
     private static let forKnown: Duration = .seconds(10)
     /// The number macOS made up for the camera that was connected last. It says nothing about the camera.
-    private static let lastCamera = "lastCamera"
+    private nonisolated static let lastCamera = "lastCamera"
 
     private lazy var manager = CBCentralManager(delegate: self, queue: nil, options: [CBCentralManagerOptionShowPowerAlertKey: false])
     private var links: [UUID: BluetoothLink] = [:]
@@ -62,8 +62,11 @@ public final class BluetoothCentral: NSObject, BluetoothRadio {
 
     public func remember(_ id: String) { UserDefaults.standard.set(id, forKey: Self.lastCamera) }
 
+    /// Whoever goes straight to this camera is there within seconds: in live view a search often does not hear it.
+    public nonisolated static var remembered: String? { UserDefaults.standard.string(forKey: lastCamera) }
+
     private func lastPeripheral() -> CBPeripheral? {
-        guard let id = UserDefaults.standard.string(forKey: Self.lastCamera).flatMap(UUID.init(uuidString:)) else { return nil }
+        guard let id = Self.remembered.flatMap(UUID.init(uuidString:)) else { return nil }
         return manager.retrievePeripherals(withIdentifiers: [id]).first
     }
 

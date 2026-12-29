@@ -131,7 +131,7 @@ export const de = {
     waitingTitle: 'Tippe den Auslöser an',
     waitingText:
       'Die Kamera gibt ihre Einstellungen erst heraus, wenn kein Menü mehr offen ist. Tippe, bis das Livebild zu sehen ist. FUREZ macht dann von selbst weiter.',
-    onlyFor: 'Nur für die X-E5 mit Firmware 1.12. Noch ein Test.',
+    onlyFor: 'Für die X-E5 mit Firmware 1.12.',
     trialTitle: 'Zuerst eine Probe',
     trialText:
       'FUREZ sichert die Einstellungen der Kamera, schickt sie unverändert zurück und vergleicht. An deinen Rezepten ändert sich nichts.',

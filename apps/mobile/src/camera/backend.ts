@@ -36,6 +36,8 @@ export interface Backend {
   backups: BackupStore;
   journal: Journal;
   trust: BluetoothMemory;
+  /** The camera connected last: it is asked directly before anything is searched. */
+  remembered: () => string | undefined;
   /** Switches the simulated camera off and on. */
   powerCycle?: () => void;
 }
@@ -44,9 +46,17 @@ interface Deps {
   clock: Clock;
   ids: IdSource;
   step: (step: BluetoothStep) => void;
+  /** For the log a person can copy: lengths and places in the file, never a value. */
+  note: (line: string) => void;
 }
 
-function backend(folder: Folder, bluetooth: BluetoothPort, available: boolean, deps: Deps): Backend {
+function backend(
+  folder: Folder,
+  bluetooth: BluetoothPort,
+  available: boolean,
+  remembered: () => string | undefined,
+  deps: Deps,
+): Backend {
   const backups = new FolderBackupStore(folder);
   const journal = new FolderJournal(folder);
   const trust = new FolderTrust(folder);
@@ -62,12 +72,18 @@ function backend(folder: Folder, bluetooth: BluetoothPort, available: boolean, d
     withoutUsb: { hasher: webCryptoHasher },
     reasons: REASON_CODES,
   });
-  return { available, service, backups, journal, trust };
+  return { available, service, backups, journal, trust, remembered };
 }
 
 export function realCamera(deps: Deps): Backend {
   const folder = cameraLink ? new DeviceFolder(cameraLink.privateFolder()) : new MemoryFolder();
-  return backend(folder, nativeBluetooth(cameraLink), cameraLink !== null, deps);
+  return backend(
+    folder,
+    nativeBluetooth(cameraLink),
+    cameraLink !== null,
+    () => cameraLink?.remembered() ?? undefined,
+    deps,
+  );
 }
 
 export function simulatedCamera(deps: Deps): Backend {
@@ -77,7 +93,7 @@ export function simulatedCamera(deps: Deps): Backend {
   // As after the pairing, when the camera still shows its Bluetooth menu.
   bluetooth.faults.menuOpen = MENU_ASKS;
   return {
-    ...backend(new MemoryFolder(), bluetooth, true, deps),
+    ...backend(new MemoryFolder(), bluetooth, true, () => undefined, deps),
     powerCycle: () => {
       bluetooth.powerCycle();
     },

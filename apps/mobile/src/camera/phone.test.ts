@@ -18,6 +18,7 @@ import { REASON_CODES } from '../core/reasons';
 import { FolderBackupStore, FolderJournal, FolderTrust } from '../core/stores';
 import { zlib } from '../core/zlib';
 import { nativeBluetooth } from './native-bluetooth';
+import { direct, heard } from './reach';
 
 /*
  * The phone's own parts together: its storage, its zlib, its way over the native bridge, and the service of the Mac
@@ -52,7 +53,9 @@ function linkTo(port: BluetoothPort): CameraLink {
     disconnect: () => port.disconnect(),
     backup: () => answer(port.backup(), ({ size, wire }) => ({ size, wire: toBase64(wire) })),
     restore: (wire) => answer(port.restore(fromBase64(wire)), () => true as const),
+    remembered: () => null,
     notes: () => [],
+    note: () => undefined,
     copy: () => undefined,
     privateFolder: () => '',
   };
@@ -186,5 +189,27 @@ describe('the phone and the camera', () => {
     expect(await none.state()).toEqual({ ok: true, value: { power: 'unsupported', camera: null } });
     for (const call of [none.scan(), none.connect('x'), none.backup(), none.restore(new Uint8Array())])
       expect((await call).ok).toBe(false);
+  });
+});
+
+describe('the way to a camera this phone knows', () => {
+  it('goes straight there, without a search', async () => {
+    const { service } = phone();
+    expect(await direct(service, 'sim-0001')).toEqual({ ok: true, value: 'none' });
+  });
+
+  it('says when it is away, so that a search follows, and does not find the same silent one again', async () => {
+    const { service, radio } = phone();
+    expect(await direct(service, 'another phone')).toEqual({ ok: true, value: 'away' });
+    const found = await radio.scan();
+    expect(found.ok && heard(found.value, 'sim-0001')).toHaveLength(1);
+    expect(heard([{ id: 'sim-0001', model: 'X-E5', signal: 0 }], 'sim-0001')).toEqual([]);
+    expect(heard([{ id: 'sim-0001', model: 'X-E5', signal: 0 }], undefined)).toHaveLength(1);
+  });
+
+  it('tells the person when the camera turned the phone away', async () => {
+    const { service, radio } = phone();
+    radio.faults.refusePairing = true;
+    expect(await direct(service, 'sim-0001')).toMatchObject({ ok: false, error: { kind: 'PAIRING_FAILED' } });
   });
 });
