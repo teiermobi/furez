@@ -10,13 +10,19 @@ final class BluetoothTests: XCTestCase {
         Data([0x78, 0x9C] + (2..<count).map { UInt8(truncatingIfNeeded: $0 * seed + $0 / 256) })
     }
 
-    private func session(_ camera: FakeBluetoothCamera?, power: BluetoothPower = .on) -> BluetoothSession {
+    private func session(
+        _ camera: FakeBluetoothCamera?,
+        power: BluetoothPower = .on,
+        pause: Duration = .zero,
+        note: @escaping @Sendable (String) -> Void = { _ in }
+    ) -> BluetoothSession {
         var timing = BluetoothSession.Timing()
         timing.retry = .zero
         timing.settle = .zero
         timing.scan = .zero
         timing.pairing = .milliseconds(200)
-        return BluetoothSession(radio: FakeRadio(state: power, camera: camera), timing: timing)
+        timing.pause = pause
+        return BluetoothSession(radio: FakeRadio(state: power, camera: camera), timing: timing, note: note)
     }
 
     private func kind(_ work: () async throws -> some Any) async -> String {
@@ -147,6 +153,58 @@ final class BluetoothTests: XCTestCase {
             let result = await camera.result
             XCTAssertEqual(result, Data([3, 0]))
         }
+    }
+
+    /// Without the subscription an X-T50 starts no backup at all.
+    func testListensForTheLocationRequestBeforeAnyTransfer() async throws {
+        let camera = FakeBluetoothCamera(file: Self.wire(300))
+        let subject = session(camera)
+        _ = try await subject.connect(to: Self.id)
+        _ = try await subject.backup()
+        // A camera without this characteristic may do without.
+        let plain = FakeBluetoothCamera(file: Self.wire(300))
+        await plain.configure { $0.missing = [.locationRequest]; $0.wantsLocationListener = false }
+        let other = session(plain)
+        _ = try await other.connect(to: Self.id)
+        _ = try await other.backup()
+    }
+
+    /// An X-T50 stopped answering its buttons when a client read the status twice.
+    func testReadsTheStatusOnceOnAConnection() async throws {
+        let camera = FakeBluetoothCamera(file: Self.wire(300))
+        let subject = session(camera)
+        _ = try await subject.connect(to: Self.id)
+        _ = try await subject.backup()
+        let reads = await camera.reads
+        XCTAssertEqual(reads.filter { $0 == .pairingStatus }.count, 1)
+    }
+
+    /// Asked again in the same second, the camera answers "busy".
+    func testGivesTheCameraABreakBetweenTransfers() async throws {
+        let camera = FakeBluetoothCamera(file: Self.wire(300))
+        await camera.configure { $0.isBusyAfterTransfer = true }
+        let subject = session(camera, pause: .milliseconds(150))
+        _ = try await subject.connect(to: Self.id)
+        for _ in 0..<3 { _ = try await subject.backup() }
+    }
+
+    // MARK: - Notes for the log
+
+    func testNotesSayWhereAConnectionEnded() async throws {
+        let camera = FakeBluetoothCamera(file: Self.wire(300))
+        await camera.configure { $0.dropsAfterPairing = 1 }
+        let (stream, sink) = AsyncStream.makeStream(of: String.self)
+        let subject = session(camera) { sink.yield($0) }
+        _ = try await subject.connect(to: Self.id)
+        _ = try await subject.backup()
+        sink.finish()
+        let notes = await stream.reduce(into: [String]()) { $0.append($1) }.joined(separator: "\n")
+        XCTAssertTrue(notes.contains("attempt 1: closed at greeting"), notes)
+        XCTAssertTrue(notes.contains("attempt 2: connected"), notes)
+        XCTAssertTrue(notes.contains("backup: whole"), notes)
+        // The status is a number the camera gives out for this client, so only its last byte is named.
+        XCTAssertFalse(notes.contains("0796"), notes)
+        XCTAssertFalse(notes.contains(Self.id), notes)
     }
 
     func testADamagedBackupIsRefusedAndTheCameraToldSo() async throws {

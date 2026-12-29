@@ -28,6 +28,8 @@ public enum FujiCharacteristic: String, CaseIterable, Sendable {
     case restoreRequest = "F1897EB9-A9AA-40F0-8CE6-2FA7915BC459"
     case backupState = "11438C83-CFB0-4511-841B-759E0D2321C8"
     case restoreState = "4B3A413C-230F-42BC-B3ED-B1DB2EADEE82"
+    /// Here the camera asks its phone for a location. It hands over settings only to a client that listens.
+    case locationRequest = "AD06C7B7-F41A-46F4-A29A-712055319122"
     case chunkSize = "7F3400FE-17E7-4B80-8A0E-81B0343C1B49"
     case fileIndex = "051DD980-DF9D-4472-A2E1-35811DD24EE1"
     case fileInformation = "C922AC69-9480-4348-8F4B-9EE29BC30D1D"
