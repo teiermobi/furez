@@ -33,12 +33,19 @@ public enum FujiCharacteristic: String, CaseIterable, Sendable {
     case transferState = "2E27ED9F-5506-41CD-BA48-DAC06669AD95"
     case transferResult = "68052E8A-FB91-404F-8847-0EB4BE24308C"
 
-    // Only listened to, never read or written, and what they report is thrown away.
+    // The camera's own Wi-Fi, which it opens to hand out its photos.
+    case networkName = "BF6DC9CF-3606-4EC9-A4C8-D77576E93EA4"
+    case networkPassphrase = "E809256A-915C-4967-92E8-53B7D4CAD213"
+    /// Starts something on the camera, by a number; the photos are number 3.
+    case launch = "600655E6-3637-42F1-8FB2-44EFC5C63B13"
     case accessPointState = "A68E3F66-0FCC-4395-8D4C-AA980B5877FA"
+    /// Whether the camera also offers its RAW files over Wi-Fi.
+    case rawOverNetwork = "98934B2C-756C-4632-AA2F-DCBA1BFEC824"
+
+    // Only listened to, never read or written, and what they report is thrown away.
     case imageState = "BD17BA04-B76B-4892-A545-B73BA1F74DAE"
     case timeRequest = "F9150137-5D40-4801-A8DC-F7FC5B01DA50"
     case remoteStart = "7170FD5A-56D9-4C19-B043-7A7047D8E1A0"
-    case networkName = "BF6DC9CF-3606-4EC9-A4C8-D77576E93EA4"
     case networkUse = "75823784-FBB7-4B71-ABAE-CD9A34072E3C"
     case unnamed1 = "E6692C5C-B7CD-44F4-95FC-EDA07CE32560"
     case unnamed2 = "AAB609C4-94DD-4D89-BC60-665D5090B828"
@@ -150,4 +157,6 @@ public protocol BluetoothRadio: Sendable {
     func link(to id: String) async -> (any GattLink)?
     /// This camera took the Mac in. A later search names it even when it was not heard: connecting waits for it.
     func remember(_ id: String) async
+    /// The camera remembered last, if the system still knows it.
+    func remembered() async -> String?
 }

@@ -70,6 +70,28 @@ public actor BluetoothSession {
         try await lock.withLock { try await self.establish(id) }
     }
 
+    /// The camera from last time, connected now unless it still is.
+    public func reconnect() async throws -> BluetoothIdentity {
+        try await lock.withLock {
+            if let link = await self.link, await link.isOpen, let identity = await self.identity { return identity }
+            try await self.requirePower()
+            guard let id = await self.radio.remembered() else { throw BridgeError.notPaired }
+            return try await self.establish(id)
+        }
+    }
+
+    /// Has the camera open its Wi-Fi for photos.
+    public func openNetwork(within patience: Duration, retry: Duration) async throws -> CameraNetwork {
+        try await lock.withLock {
+            guard let link = await self.link, await link.isOpen else { throw BridgeError.bluetoothLost }
+            do {
+                return try await NetworkLaunch(link: link, patience: patience, retry: retry, note: self.note).run()
+            } catch {
+                throw Self.readable(error, whileConnecting: false)
+            }
+        }
+    }
+
     public func disconnect() async {
         try? await lock.withLock { await self.drop() }
     }

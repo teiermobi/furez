@@ -62,6 +62,8 @@ public final class BluetoothCentral: NSObject, BluetoothRadio {
 
     public func remember(_ id: String) { UserDefaults.standard.set(id, forKey: Self.lastCamera) }
 
+    public func remembered() -> String? { lastPeripheral()?.identifier.uuidString }
+
     private func lastPeripheral() -> CBPeripheral? {
         guard let id = UserDefaults.standard.string(forKey: Self.lastCamera).flatMap(UUID.init(uuidString:)) else { return nil }
         return manager.retrievePeripherals(withIdentifiers: [id]).first

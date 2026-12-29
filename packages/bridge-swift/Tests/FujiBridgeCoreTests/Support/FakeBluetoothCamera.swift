@@ -45,6 +45,12 @@ actor FakeBluetoothCamera: GattLink {
     var closesAtFrame: Int?
 
     var remembered: String?
+    var networkName = "FAKE-NETWORK"
+    var passphrase = "not-a-real-passphrase"
+    /// What the camera reports about its Wi-Fi after each request, in turn; the last one stays.
+    var networkReports: [[UInt16]] = [[0x8002, 0x8001]]
+    var rawOverNetwork: UInt8 = 0
+    var refusesRaw = false
 
     private(set) var isOpen = false
     private(set) var opens = 0
@@ -108,6 +114,9 @@ actor FakeBluetoothCamera: GattLink {
         case .firmware: return Data(firmware.utf8)
         case .pairingStatus: return status
         case .chunk: return nextPiece()
+        case .networkName: return Data(networkName.utf8) + Data([0, 0])
+        case .networkPassphrase: return Data(passphrase.utf8) + Data([0])
+        case .rawOverNetwork: return Data([rawOverNetwork])
         case .fileInformation:
             let size = UInt32(unpackedSize)
             return Data("backup.dat".utf8) + Data(count: 30) + Data((0..<4).map { UInt8(truncatingIfNeeded: size >> ($0 * 8)) })
@@ -126,6 +135,12 @@ actor FakeBluetoothCamera: GattLink {
                 throw LinkError.closed
             }
         case .clientName: clientName = data
+        case .rawOverNetwork:
+            if refusesRaw { throw LinkError.failed("Bluetooth-Antwort 3") }
+            rawOverNetwork = data.first ?? 0
+        case .launch:
+            let states = networkReports.count > 1 ? networkReports.removeFirst() : networkReports.first ?? []
+            for state in states { reports[.accessPointState]?.append(Data([UInt8(state & 0xFF), UInt8(state >> 8)])) }
         case .backupRequest: request(.backupState, uploading: false)
         case .restoreRequest: request(.restoreState, uploading: true)
         case .fileIndex where !isUploading:
@@ -237,4 +252,5 @@ struct FakeRadio: BluetoothRadio {
     func link(to id: String) async -> (any GattLink)? { id == self.id ? camera : nil }
 
     func remember(_ id: String) async { await camera?.configure { $0.remembered = id } }
+    func remembered() async -> String? { await camera?.remembered }
 }
