@@ -23,6 +23,17 @@ final class Tour: XCTestCase {
     try? XCUIScreen.main.screenshot().pngRepresentation.write(to: file)
   }
 
+  /// A picture of what is seen while a finger is down.
+  private func shot(_ name: String, after seconds: TimeInterval, during action: () -> Void) {
+    let taken = expectation(description: name)
+    DispatchQueue.global().asyncAfter(deadline: .now() + seconds) {
+      self.shot(name)
+      taken.fulfill()
+    }
+    action()
+    wait(for: [taken], timeout: 10)
+  }
+
   private func settle(_ seconds: TimeInterval = 0.8) { Thread.sleep(forTimeInterval: seconds) }
 
   private func find(_ label: String, _ timeout: TimeInterval = 8, line: UInt = #line) -> XCUIElement {
@@ -52,6 +63,18 @@ final class Tour: XCTestCase {
     dial.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).tap()
     _ = find(say("Zurück", "Back"))
     settle()
+  }
+
+  private var scenePhoto: XCUIElement {
+    let start = say("Vorschau von ", "Preview of ")
+    return app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
+  }
+  private var scene: String { "\(scenePhoto.value ?? "")" }
+
+  /// Sideways over the photo, to the next scene (left) or the one before it (right).
+  private func turnScene(left: Bool, hold: TimeInterval = 0) {
+    let from = scenePhoto.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.8 : 0.2, dy: 0.45))
+    drag(from, left ? -190 : 190, 0, .default, hold: hold)
   }
 
   private var nameField: XCUIElement { app.textFields[say("Name des Rezepts", "Name of the recipe")].firstMatch }
@@ -114,50 +137,93 @@ final class Tour: XCTestCase {
     dial.swipeDown(velocity: .fast)
     settle()
 
+    // Sideways the light changes, and the recipe stays.
+    settle(1.5)
+    shot("rad-hinweis")
+    let recipe = "\(dial.value ?? "")"
+    shot("rad-motiv-dazwischen", after: 1.4) { drag(middle, -150, 0, .slow, hold: 1.6) }
+    settle(0.7)
+    shot("rad-motiv")
+    XCTAssertEqual("\(dial.value ?? "")", recipe)
+
     openRecipe()
+    let chosen = scene
+    settle(1.6)
     shot("rezept")
-    find(say("Landschaft", "Landscape")).tap()
-    settle()
-    edit()
-    shot("rezept-bearbeiten")
+    turnScene(left: true)
+    settle(0.7)
+    shot("rezept-motiv")
+    XCTAssertNotEqual(scene, chosen)
+    turnScene(left: false)
+    settle(1)
+    XCTAssertEqual(scene, chosen)
+    settle(2)
+    shot("rezept-hinweis-halten")
+    shot("rezept-gehalten", after: 1.6) { scenePhoto.press(forDuration: 2.2) }
+    XCTAssertEqual(scene, chosen)
+
+    // A value is tapped and opens below itself. The photo stays.
     let highlights = row(say("Lichter", "Highlights"))
     scrollTo(highlights)
     highlights.tap()
-    // The sign at the end of the scale.
+    settle()
     let scale = find(say("Lichter", "Highlights"))
     let before = "\(scale.value ?? "")"
+    // The sign at the end of the scale.
     scale.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
     settle(0.4)
     XCTAssertNotEqual("\(scale.value ?? "")", before)
-    settle()
+    settle(1.5)
     shot("rezept-lichter")
+    XCTAssertTrue(app.buttons[say("Fertig", "Done")].exists && scenePhoto.isHittable)
+    // Two taps on the value take it back to where it was made.
+    highlights.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).doubleTap()
+    settle()
+    XCTAssertEqual(highlights.label, say("Lichter, 0", "Highlights, 0"))
     highlights.tap()
+    settle()
+
+    for (name, picture) in [
+      (say("Filmsimulation", "Film simulation"), "rezept-film"),
+      (say("Weißabgleich", "White balance"), "rezept-weissabgleich"),
+    ] {
+      let entry = row(name)
+      for _ in 0..<4 where !entry.isHittable { app.swipeUp(velocity: .slow) }
+      for _ in 0..<4 where !entry.isHittable { find(say("Notizen", "Notes")).swipeDown(velocity: .slow) }
+      entry.tap()
+      settle()
+      let wheel = find(name)
+      let before = "\(wheel.value ?? "")"
+      drag(wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6)), 0, -60, .slow)
+      settle(1)
+      XCTAssertNotEqual("\(wheel.value ?? "")", before)
+      shot(picture)
+      entry.tap()
+      settle()
+    }
     let shift = row(say("WB-Verschiebung", "White balance shift"))
+    scrollTo(shift)
     shift.tap()
+    settle()
     find(say("Rot", "Red")).coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)).tap()
     settle()
     shot("rezept-verschiebung")
-    shift.tap()
 
-    for (name, picture) in [
-      (say("Weißabgleich", "White balance"), "weissabgleich"), (say("Filmsimulation", "Film simulation"), "film"),
-    ] {
-      let entry = row(name)
-      for _ in 0..<4 where !entry.isHittable { app.swipeDown(velocity: .slow) }
-      entry.tap()
-      _ = find(name)
-      settle()
-      app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.58)).tap()
-      settle(1)
-      shot(picture)
-      find(say("Zurück", "Back")).tap()
-      settle()
-    }
-    find(say("Änderungen zurücknehmen", "Undo changes")).tap()
+    // Nothing gets lost: thrown away, brought back, left in the middle, brought back again.
+    find(say("Verwerfen", "Discard")).tap()
     settle()
-    XCTAssertFalse(app.buttons[say("Änderungen zurücknehmen", "Undo changes")].exists)
-    tapWord(say("Fertig", "Done"))
+    shot("rezept-verworfen")
+    XCTAssertTrue(find(say("Auf die Kamera", "Send to camera")).exists)
+    find(say("Rückgängig", "Undo")).tap()
+    _ = find(say("Fertig", "Done"))
     settle()
+    find(say("Zurück", "Back")).tap()
+    settle()
+    shot("rezept-verlassen")
+    find(say("Rückgängig", "Undo")).tap()
+    settle()
+    openRecipe()
+    XCTAssertTrue(find(say("Auf die Kamera", "Send to camera")).exists)
 
     find(say("Mehr", "More")).tap()
     settle()
@@ -183,6 +249,14 @@ final class Tour: XCTestCase {
     find(say("Zurück", "Back")).tap()
     _ = find(say("Mit drei Beispielen beginnen", "Begin with three examples"))
     settle()
+    // Thrown away before it was ever done, it is gone as well.
+    tapWord(say("Neues Rezept", "New recipe"))
+    row(say("Lichter", "Highlights")).tap()
+    settle()
+    find(say("Lichter", "Highlights")).coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+    find(say("Verwerfen", "Discard")).tap()
+    _ = find(say("Mit drei Beispielen beginnen", "Begin with three examples"))
+    settle(1.5)
     tapWord(say("Neues Rezept", "New recipe"))
     XCTAssertTrue(nameField.waitForExistence(timeout: 8))
     settle()
@@ -190,8 +264,7 @@ final class Tour: XCTestCase {
     dismissExplanation()
     nameField.typeText("Harbour Light\n")
     settle()
-    row(say("Lichter", "Highlights")).tap()
-    settle()
+    shot("neu-benannt")
     tapWord(say("Fertig", "Done"))
     settle()
     find(say("Zurück", "Back")).tap()
@@ -223,9 +296,14 @@ final class Tour: XCTestCase {
     app.swipeUp(velocity: .slow)
     settle()
     find(say("Übernehmen", "Add")).tap()
+    // It opens at once, to look at and to change.
+    XCTAssertTrue(nameField.waitForExistence(timeout: 8))
     settle(1.2)
-    XCTAssertTrue("\(dial.value ?? "")".contains("Harbour Light"), "\(dial.value ?? "")")
+    XCTAssertEqual("\(nameField.value ?? "")", "Harbour Light")
     shot("uebernommen")
+    find(say("Zurück", "Back")).tap()
+    settle()
+    XCTAssertTrue("\(dial.value ?? "")".contains("Harbour Light"), "\(dial.value ?? "")")
   }
 
   /// A recipe file as the Mac app writes it. run.sh opens it from outside once the app is running.
@@ -236,15 +314,24 @@ final class Tour: XCTestCase {
     settle()
     shot("datei")
     find(say("Übernehmen", "Add")).tap()
-    settle(1.2)
-    XCTAssertTrue("\(dial.value ?? "")".contains("Morning Walk"), "\(dial.value ?? "")")
+    XCTAssertTrue(nameField.waitForExistence(timeout: 8))
+    settle()
+    XCTAssertEqual("\(nameField.value ?? "")", "Morning Walk")
   }
 
   /// The preview on a photo from the library. run.sh puts a sample there.
   func testOwnPhoto() {
     begin()
     openRecipe()
-    find(say("Eigenes", "Your own")).tap()
+    let own = say("Eigenes Foto", "Your own photo")
+    for _ in 0..<7 where scene != own {
+      turnScene(left: false)
+      settle(1)
+    }
+    XCTAssertEqual(scene, own)
+    settle()
+    shot("eigenes-foto-leer")
+    find(say("Eigenes Foto wählen", "Choose your own photo")).tap()
     let photo = app.images.matching(NSPredicate(format: "identifier BEGINSWITH 'PXG'")).firstMatch
     if !photo.waitForExistence(timeout: 20) {
       print(app.debugDescription)
@@ -252,9 +339,7 @@ final class Tour: XCTestCase {
     }
     settle()
     photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-    let own = find(say("Eigenes", "Your own"), 20)
-    for _ in 0..<40 where !own.isSelected { settle(0.3) }
-    XCTAssertTrue(own.isSelected)
+    _ = find(say("Anderes Foto wählen", "Choose another photo"), 30)
     settle(1.2)
     shot("eigenes-foto")
   }
@@ -612,6 +697,12 @@ final class Tour: XCTestCase {
         drag(middle, 0, 260, .slow)
       }
     }
+    timed("dial-scenes") {
+      for _ in 0..<4 {
+        drag(middle, -220, 0, .default)
+        settle()
+      }
+    }
     timed("open-and-close") {
       for _ in 0..<3 {
         openRecipe()
@@ -620,16 +711,27 @@ final class Tour: XCTestCase {
       }
     }
     openRecipe()
-    row(say("Filmsimulation", "Film simulation")).tap()
+    timed("recipe-scenes") {
+      for _ in 0..<4 {
+        turnScene(left: true)
+        settle()
+      }
+    }
+    let film = row(say("Filmsimulation", "Film simulation"))
+    film.tap()
+    settle()
+    let wheel = find(say("Filmsimulation", "Film simulation"))
+      .coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
     timed("film-dial") {
       for _ in 0..<3 {
-        drag(middle, 0, -420, .fast)
+        drag(wheel, 0, -200, .fast)
         settle(1)
-        drag(middle, 0, 420, .fast)
+        drag(wheel, 0, 200, .fast)
         settle(1)
       }
     }
-    find(say("Zurück", "Back")).tap()
+    film.tap()
+    settle()
     let highlights = row(say("Lichter", "Highlights"))
     scrollTo(highlights)
     timed("rows") {
@@ -672,10 +774,12 @@ final class Tour: XCTestCase {
     openRecipe()
     row(say("Filmsimulation", "Film simulation")).tap()
     settle(2)
+    let wheel = find(say("Filmsimulation", "Film simulation"))
+      .coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
     try? "now".write(toFile: "\(shots ?? NSTemporaryDirectory())/spinning", atomically: true, encoding: .utf8)
     for _ in 0..<5 {
-      drag(middle, 0, -420, .default)
-      drag(middle, 0, 420, .default)
+      drag(wheel, 0, -200, .default)
+      drag(wheel, 0, 200, .default)
     }
   }
 
@@ -684,24 +788,32 @@ final class Tour: XCTestCase {
     begin()
     settle(1.5)
     drag(middle, 0, -78, .slow)
-    settle(1.1)
-    drag(middle, 0, -78, .slow)
-    settle(1.1)
-    drag(middle, 0, 170, .default)
-    settle(1.3)
+    settle(0.9)
+    drag(middle, -210, 0, .slow)
+    settle(1.2)
+    drag(middle, -210, 0, .slow)
+    settle(1.2)
     openRecipe()
-    settle(0.6)
+    settle(0.4)
+    turnScene(left: true, hold: 0.3)
+    settle(1)
+    scenePhoto.press(forDuration: 1.4)
+    settle(0.8)
     let highlights = row(say("Lichter", "Highlights"))
     scrollTo(highlights)
     highlights.tap()
     settle()
     let scale = find(say("Lichter", "Highlights")).coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5))
     drag(scale, 120, 0, .slow, hold: 0.4)
-    settle(0.4)
-    drag(scale, -160, 0, .slow, hold: 0.4)
     settle(0.8)
-    find(say("Zurück", "Back")).tap()
-    settle(1.2)
+    tapWord(say("Fertig", "Done"))
+    settle(1)
+  }
+
+  /// The places of the bar, for the same kind of film.
+  func testFilmPlaces() {
+    begin()
+    settle(1.5)
     find(say("Kamera", "Camera")).tap()
     settle(1.6)
     find(say("Einstellungen", "Settings")).tap()

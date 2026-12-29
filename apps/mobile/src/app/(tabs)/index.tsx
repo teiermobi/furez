@@ -1,12 +1,14 @@
-import { router } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import Animated, { FadeIn, useSharedValue, withTiming } from 'react-native-reanimated';
+import { GestureDetector } from 'react-native-gesture-handler';
+import Animated, { FadeIn } from 'react-native-reanimated';
 import { clampIndex } from '../../core/dial';
 import { PHOTO_IDS } from '../../core/stores';
 import { LookPhoto } from '../../look/LookPhoto';
 import { showLooks, useLooks } from '../../look/looks';
-import { getReady, lightBehindNames, usePhoto } from '../../look/photos';
+import { getReady } from '../../look/photos';
+import { useSceneStep, useSceneSwipe, useStage } from '../../look/stage';
 import { addStarters, begin, prefer, slotOf, useApp, useStrings } from '../../state/library';
 import { Dial, type DialName } from '../../ui/Dial';
 import { GlassButton } from '../../ui/Glass';
@@ -14,10 +16,11 @@ import { GLASS_EDGE, useEdges } from '../../ui/Head';
 import { FurezMark } from '../../ui/Icon';
 import { recipePhotoSize } from '../../ui/layout';
 import { Button } from '../../ui/Press';
+import { SceneSign } from '../../ui/SceneSign';
 import { COLOR, FADE_MS, MARGIN, ON_PHOTO, TARGET } from '../../ui/theme';
 import { Txt } from '../../ui/Txt';
+import { useHint } from '../../ui/useHint';
 
-const LIGHT_MS = 420;
 /** The other pages get their photos once this one has come to rest. */
 const GET_READY_MS = 1200;
 
@@ -25,7 +28,7 @@ const importRecipe = (): void => {
   router.push('/add');
 };
 const newRecipe = (): void => {
-  router.push(`/recipe/${begin().id}?edit=1`);
+  router.push(`/recipe/${begin().id}`);
 };
 
 /** The recipes, on the film dial of the camera: the photo shows what the name at the mark does. */
@@ -52,11 +55,11 @@ export default function Recipes() {
     showLooks(looks, settings, wanted);
   }, [settings, lastRecipe, wanted, looks]);
 
-  const photo = usePhoto();
-  const light = useSharedValue(lightBehindNames(photo));
-  useEffect(() => {
-    light.value = withTiming(lightBehindNames(photo), { duration: LIGHT_MS });
-  }, [photo, light]);
+  const stage = useStage();
+  const step = useSceneStep(stage);
+  const focused = useIsFocused();
+  const hint = useHint('swipe', focused && recipes.length > 0);
+  const swipe = useSceneSwipe(stage, size.width, hint.done);
 
   useEffect(() => {
     const later = setTimeout(() => void getReady(PHOTO_IDS, [recipePhotoSize(size), size]), GET_READY_MS);
@@ -90,26 +93,40 @@ export default function Recipes() {
     },
     [recipes],
   );
-  const edit = (): void => {
-    const recipe = recipes[wanted];
-    if (recipe) router.push(`/recipe/${recipe.id}?edit=1`);
-  };
+  const actions = [
+    {
+      name: 'scene',
+      label: t.home.nextScene,
+      run: () => {
+        step(1);
+      },
+    },
+  ];
 
   return (
     <View style={styles.page}>
-      <LookPhoto looks={looks} size={size} light={light} style={StyleSheet.absoluteFill} />
+      <LookPhoto looks={looks} size={size} stage={stage} behindNames style={StyleSheet.absoluteFill} />
       {recipes.length > 0 ? (
         <Animated.View key="dial" entering={FadeIn.duration(FADE_MS)} style={StyleSheet.absoluteFill}>
-          <Dial
-            names={names}
-            position={looks.position}
-            at={wanted}
-            height={size.height}
-            label={t.home.dial}
-            hint={t.home.dialHint}
-            onRest={come}
-            onOpen={open}
-          />
+          {/* Up and down turns the dial, sideways changes the photo behind it. */}
+          <GestureDetector gesture={swipe}>
+            <View style={StyleSheet.absoluteFill} collapsable={false}>
+              <Dial
+                names={names}
+                position={looks.position}
+                at={wanted}
+                height={size.height}
+                label={t.home.dial}
+                hint={t.home.dialHint}
+                actions={actions}
+                onRest={come}
+                onOpen={open}
+              />
+            </View>
+          </GestureDetector>
+          <View style={[styles.sign, { top: head + TARGET + 14 }]} pointerEvents="none">
+            <SceneSign stage={stage} hint={hint.shown ? t.recipe.swipe : undefined} />
+          </View>
           {/* A message stands in the same place. */}
           {!notice && (
             <Animated.View
@@ -117,7 +134,13 @@ export default function Recipes() {
               style={[styles.foot, { bottom: foot }]}
               pointerEvents="box-none"
             >
-              <GlassButton words={t.home.edit} label={t.home.edit} onPress={edit} />
+              <GlassButton
+                words={t.home.edit}
+                label={t.home.edit}
+                onPress={() => {
+                  open(wanted);
+                }}
+              />
             </Animated.View>
           )}
         </Animated.View>
@@ -159,6 +182,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
+  sign: { position: 'absolute', left: MARGIN, right: MARGIN },
   foot: { position: 'absolute', left: GLASS_EDGE, right: GLASS_EDGE, alignItems: 'center' },
   empty: { flexGrow: 1, justifyContent: 'flex-end', paddingHorizontal: MARGIN },
   emptyText: { marginTop: 8, marginBottom: 28 },

@@ -10,7 +10,7 @@ import { languageOf } from '../i18n/strings';
 import { cover } from '../look/cover';
 import { BRIGHTEST, brightnessOf, lightFor } from '../look/legible';
 import { fromBase64, toBase64 } from './base64';
-import { changeRows, kelvin, moment, rowsOf, signed, valueText } from './describe';
+import { changeRows, kelvin, moment, neutral, rowsOf, sectionsOf, signed, valueText } from './describe';
 import { approach, clampIndex, DETENT, magnetic, mixedAt } from './dial';
 import { cameraErrorText } from './errors';
 import { cameraPage, stepStates, type FlowInput } from './flow';
@@ -18,6 +18,7 @@ import { MemoryFolder } from './folder';
 import { fileNameOf, readIncoming } from './importing';
 import { reasonText, REASON_CODES, targetText } from './reasons';
 import { stepped, stepsOf, ticksOf, toIndex, toValue } from './scale';
+import { landing, nearestFirst, nearness, wrap } from './scenes';
 import { inDialOrder, starterRecipes } from './starters';
 import {
   DEFAULT_PREFERENCES,
@@ -85,6 +86,28 @@ describe('the dial', () => {
       expect(magnetic(at)).toBeGreaterThanOrEqual(before - 1e-9);
       before = magnetic(at);
     }
+  });
+});
+
+describe('the scenes', () => {
+  it('lie in a circle', () => {
+    expect([wrap(-1, 7), wrap(0, 7), wrap(7, 7)]).toEqual([6, 0, 0]);
+    expect(nearestFirst(['a', 'b', 'c', 'd', 'e'], 0)).toEqual(['a', 'b', 'e', 'c', 'd']);
+  });
+
+  it('fade into each other as far as the finger has gone', () => {
+    const seen = (centre: number, turn: number) => [0, 1, 2, 3].map((at) => nearness(at, centre, turn, 4));
+    expect(seen(1, 0)).toEqual([0, 1, 0, 0]);
+    expect(seen(1, 0.25)).toEqual([0, 0.75, 0.25, 0]);
+    expect(seen(0, -0.25)).toEqual([0.75, 0, 0, 0.25]);
+    expect(seen(3, 1)).toEqual([1, 0, 0, 0]);
+  });
+
+  it('come to rest where the finger was going', () => {
+    expect([landing(0.1, 0), landing(0.5, 0), landing(-0.5, 0)]).toEqual([0, 1, -1]);
+    // A short flick is enough, and one back takes everything back.
+    expect([landing(0.1, 3), landing(-0.1, -3)]).toEqual([1, -1]);
+    expect([landing(0.7, -3), landing(-0.7, 3)]).toEqual([0, 0]);
   });
 });
 
@@ -304,6 +327,38 @@ describe('a recipe in words', () => {
     expect(idsOf({ filmSimulation: 'acros' })).not.toContain('colorChrome');
     expect(idsOf({ filmSimulation: 'sepia' })).not.toContain('tint');
     expect(idsOf({ dynamicRangePriority: 'weak' })).not.toContain('highlight');
+  });
+
+  it('puts every row into one of three groups', () => {
+    for (const change of [
+      {},
+      { filmSimulation: 'acros' as const },
+      { dynamicRangePriority: 'strong' as const },
+      { whiteBalance: { mode: 'kelvin' as const, kelvin: 5600, shiftRed: 1, shiftBlue: 0 } },
+    ]) {
+      const ids = (rows: { id: string }[]) => rows.map(({ id }) => id).sort();
+      const sections = sectionsOf(settings(change), de);
+      expect(sections.map(({ id }) => id)).toEqual(['film', 'light', 'colour']);
+      expect(ids(sections.flatMap(({ rows }) => rows))).toEqual(ids(rowsOf(settings(change), de)));
+    }
+  });
+
+  it('takes one value back to where it was made, and leaves the others', () => {
+    const changed = settings({
+      filmSimulation: 'velvia',
+      highlight: 2,
+      grain: { strength: 'strong', size: 'large' },
+      whiteBalance: { mode: 'shade', shiftRed: 3, shiftBlue: -2 },
+    });
+    expect(neutral('highlight', changed)).toEqual({ highlight: DEFAULT_SETTINGS.highlight });
+    expect(neutral('film', changed)).toEqual({ filmSimulation: DEFAULT_SETTINGS.filmSimulation });
+    expect(neutral('grain', changed)).toEqual({ grain: DEFAULT_SETTINGS.grain });
+    expect(neutral('shift', changed).whiteBalance).toMatchObject({
+      mode: 'shade',
+      shiftRed: 0,
+      shiftBlue: 0,
+    });
+    expect(neutral('whiteBalance', changed).whiteBalance).toMatchObject({ mode: 'auto', shiftRed: 3 });
   });
 
   it('names values in both languages', () => {

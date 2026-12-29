@@ -1,5 +1,6 @@
 import {
   acceptsMonochromaticColor,
+  DEFAULT_SETTINGS,
   isMonochrome,
   type RecipeSettings,
   type SettingChange,
@@ -106,6 +107,44 @@ export function rowsOf(settings: RecipeSettings, t: Strings): Row[] {
     level('noiseReduction'),
     level('clarity'),
   ];
+}
+
+export type SectionId = 'film' | 'light' | 'colour';
+
+/** Three groups in plain words, each in the order of the camera's menu. */
+const SECTIONS: Readonly<Record<SectionId, readonly RowId[]>> = {
+  film: ['film', 'tint', 'grain', 'sharpness', 'noiseReduction', 'clarity'],
+  light: ['range', 'highlight', 'shadow'],
+  colour: ['whiteBalance', 'kelvin', 'shift', 'color', 'colorChrome', 'colorChromeBlue'],
+};
+
+export function sectionsOf(settings: RecipeSettings, t: Strings): { id: SectionId; rows: Row[] }[] {
+  const rows = rowsOf(settings, t);
+  return (Object.keys(SECTIONS) as SectionId[]).map((id) => ({
+    id,
+    rows: SECTIONS[id].flatMap((wanted) => rows.filter((row) => row.id === wanted)),
+  }));
+}
+
+/** What a value is when nobody has touched it. */
+export function neutral(row: RowId, { whiteBalance }: RecipeSettings): Partial<RecipeSettings> {
+  const plain = DEFAULT_SETTINGS;
+  switch (row) {
+    case 'film':
+      return { filmSimulation: plain.filmSimulation };
+    case 'range':
+      return { dynamicRange: plain.dynamicRange, dynamicRangePriority: plain.dynamicRangePriority };
+    case 'whiteBalance':
+      return { whiteBalance: { ...whiteBalance, mode: plain.whiteBalance.mode } };
+    case 'kelvin':
+      return { whiteBalance: { ...whiteBalance, kelvin: FIRST_KELVIN } };
+    case 'shift':
+      return { whiteBalance: { ...whiteBalance, shiftRed: 0, shiftBlue: 0 } };
+    case 'tint':
+      return { monochromaticColor: plain.monochromaticColor };
+    default:
+      return { [row]: plain[row] };
+  }
 }
 
 /** One value in words, for the list of what a transfer changes. */

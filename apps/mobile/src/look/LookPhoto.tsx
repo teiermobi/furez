@@ -1,34 +1,46 @@
-import { Canvas, Fill, ImageShader, Shader, Skia } from '@shopify/react-native-skia';
+import { Canvas, Fill, ImageShader, Shader, Skia, type SkImage } from '@shopify/react-native-skia';
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { FadeIn, FadeOut, useDerivedValue, type SharedValue } from 'react-native-reanimated';
+import { wrap } from '../core/scenes';
+import { useApp } from '../state/library';
 import { COLOR } from '../ui/theme';
 import type { Looks } from './looks';
-import { printOf, usePhoto, type Print, type Size } from './photos';
+import { usePictures, type Pictures, type Size } from './photos';
 import { LOOK_SHADER } from './shader';
+import { useStage, type Stage } from './stage';
 
 const EFFECT = Skia.RuntimeEffect.Make(LOOK_SHADER);
 const PHOTO_FADE_MS = 420;
 
-/** The sample photo as the recipes would show it, `size` points large. */
+/** The chosen scene as the recipes would show it, `size` points large. */
 export function LookPhoto({
   looks,
   size,
-  light,
+  stage,
+  plain,
+  behindNames = false,
   style,
   label,
 }: {
   looks: Looks;
   size: Size;
-  /** 1 is the photo as it is; less keeps writing on it readable. */
-  light?: SharedValue<number>;
+  /** Where the scene can be changed. */
+  stage?: Stage;
+  /** 1 is the photo without the recipe. */
+  plain?: SharedValue<number>;
+  /** Steps back as far as the writing on it needs. */
+  behindNames?: boolean;
   style?: StyleProp<ViewStyle>;
   label?: string;
 }) {
-  const photo = usePhoto();
-  const print = photo && printOf(photo, size);
+  const still = useStage();
+  const { ids, centre, turn, at } = stage ?? still;
+  const own = useApp((state) => state.preferences.ownPhoto);
+  const pictures = usePictures(ids, size, at);
   // Only a photo that takes the place of another one fades in. The first is there with the page.
-  const [first] = useState(print?.key);
+  const key = pictures.ready[at] ? (own ?? '') : undefined;
+  const [first] = useState(key);
   return (
     <View
       style={[styles.frame, size, style]}
@@ -36,44 +48,71 @@ export function LookPhoto({
       accessibilityRole={label === undefined ? undefined : 'image'}
       accessibilityLabel={label}
     >
-      {print && (
+      {key !== undefined && (
         <Animated.View
-          key={print.key}
-          entering={print.key === first ? undefined : FadeIn.duration(PHOTO_FADE_MS)}
+          key={key}
+          entering={key === first ? undefined : FadeIn.duration(PHOTO_FADE_MS)}
           exiting={FadeOut.duration(PHOTO_FADE_MS).delay(PHOTO_FADE_MS / 2)}
           style={StyleSheet.absoluteFill}
         >
-          <Developed print={print} size={size} looks={looks} light={light} />
+          <Developed
+            pictures={pictures}
+            size={size}
+            looks={looks}
+            centre={centre}
+            turn={turn}
+            plain={plain}
+            behindNames={behindNames}
+          />
         </Animated.View>
       )}
     </View>
   );
 }
 
+const FULL = [1, 1, 1];
+
 function Developed({
-  print,
+  pictures: { images, lights },
   size: { width, height },
   looks: { shown },
-  light,
+  centre,
+  turn,
+  plain,
+  behindNames,
 }: {
-  print: Print;
+  pictures: Pictures;
   size: Size;
   looks: Looks;
-  light: SharedValue<number> | undefined;
+  centre: SharedValue<number>;
+  turn: SharedValue<number>;
+  plain: SharedValue<number> | undefined;
+  behindNames: boolean;
 }) {
-  const uniforms = useDerivedValue(() => ({ look: shown.value, light: light?.value ?? 1 }));
+  // All three are in the canvas at any time: the neighbours wait on the graphics chip before a finger asks for them.
+  const before = useDerivedValue(() => images[wrap(centre.value - 1, images.length)] ?? null);
+  const photo = useDerivedValue(() => images[centre.value] ?? null);
+  const after = useDerivedValue(() => images[wrap(centre.value + 1, images.length)] ?? null);
+  const uniforms = useDerivedValue(() => {
+    const at = centre.value;
+    return {
+      look: shown.value,
+      light: behindNames ? [at - 1, at, at + 1].map((one) => lights[wrap(one, lights.length)] ?? 1) : FULL,
+      turn: turn.value,
+      plain: plain?.value ?? 0,
+    };
+  });
+  const scene = (image: SharedValue<SkImage | null>) => (
+    <ImageShader image={image} rect={{ x: 0, y: 0, width, height }} fit="fill" tx="clamp" ty="clamp" />
+  );
   if (!EFFECT) return null;
   return (
     <Canvas style={StyleSheet.absoluteFill}>
       <Fill>
         <Shader source={EFFECT} uniforms={uniforms}>
-          <ImageShader
-            image={print.image}
-            rect={{ x: 0, y: 0, width, height }}
-            fit="fill"
-            tx="clamp"
-            ty="clamp"
-          />
+          {scene(before)}
+          {scene(photo)}
+          {scene(after)}
         </Shader>
       </Fill>
     </Canvas>

@@ -19,4 +19,11 @@ export const FINDINGS: readonly Thanked[] = [
   { name: 'grawji', note: 'GPL-3.0' },
 ];
 
-export const PHOTOGRAPHERS = ['Jérémie Crémer', 'Christopher Campbell', 'Fons Heijnsbroek'] as const;
+export const PHOTOGRAPHERS = [
+  'Jérémie Crémer',
+  'Christopher Campbell',
+  'Fons Heijnsbroek',
+  'Arthur Poulin',
+  'Kevin Lee',
+  'Bench Accounting',
+] as const;

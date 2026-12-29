@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Icon } from './Icon';
 import { Mark, Press } from './Press';
 import { COLOR, MARGIN, useAccent } from './theme';
@@ -14,6 +14,7 @@ export function Row({
   opens = false,
   disabled = false,
   onPress,
+  onReset,
   hint,
 }: {
   label: string;
@@ -25,10 +26,14 @@ export function Row({
   /** Opens right below the line. */
   opens?: boolean;
   disabled?: boolean;
-  onPress?: (() => void) | undefined;
+  /** Told whether the finger was on the value. */
+  onPress?: ((onValue: boolean) => void) | undefined;
+  /** Two taps on the value; VoiceOver offers it by name. */
+  onReset?: { label: string; run: () => void } | undefined;
   hint?: string;
 }) {
   const accent = useAccent();
+  const { width } = useWindowDimensions();
   const content = (
     <>
       <View style={styles.mark}>
@@ -44,7 +49,11 @@ export function Row({
       )}
       {(leads || opens) && (
         <View style={styles.next}>
-          <Icon name={leads ? 'next' : open ? 'up' : 'down'} size={18} color={COLOR.faint} />
+          <Icon
+            name={leads ? 'next' : open ? 'up' : 'down'}
+            size={18}
+            color={leads ? COLOR.faint : COLOR.lineStrong}
+          />
         </View>
       )}
     </>
@@ -58,7 +67,14 @@ export function Row({
     );
   return (
     <Press
-      onPress={onPress}
+      onPress={({ nativeEvent: { pageX } }) => {
+        onPress(pageX > width / 2);
+      }}
+      accessibilityActions={onReset && [{ name: 'activate' }, { name: 'reset', label: onReset.label }]}
+      onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+        if (actionName === 'reset') onReset?.run();
+        else onPress(false);
+      }}
       disabled={disabled}
       accessibilityLabel={said}
       accessibilityHint={hint}

@@ -1,24 +1,29 @@
 import { normalizeSettings, sameSettings, type Recipe, type RecipeSettings } from '@frs/domain';
 import { File, Paths } from 'expo-file-system';
-import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
-import { launchImageLibraryAsync } from 'expo-image-picker';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { shareAsync } from 'expo-sharing';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, ScrollView, Share, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Keyboard,
+  ScrollView,
+  Share,
+  StyleSheet,
+  TextInput,
+  useWindowDimensions,
+  View,
+  type ScrollViewInstance,
+  type TextInputInstance,
+} from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { rowsOf, type Row as RowData, type RowId } from '../../core/describe';
-import type { PhotoId } from '../../core/stores';
-import { LookPhoto } from '../../look/LookPhoto';
+import { SoftEdges, tick } from '../../../modules/dial-touch';
+import { neutral, rowsOf, sectionsOf, type Row as RowData, type RowId } from '../../core/describe';
 import { fadeToLook, useLooks } from '../../look/looks';
 import { carry } from '../../state/camera';
 import {
   add,
   keep,
   library,
-  ownPhoto,
-  prefer,
+  recipeOf,
   remove,
   tell,
   useApp,
@@ -26,56 +31,80 @@ import {
   useStrings,
 } from '../../state/library';
 import { Field } from '../../ui/Field';
-import { GlassButton } from '../../ui/Glass';
+import { Head, HeadIcon, useEdges } from '../../ui/Head';
+import { Icon } from '../../ui/Icon';
 import { recipePhotoSize } from '../../ui/layout';
 import { useLive } from '../../ui/live';
 import { Button, Press } from '../../ui/Press';
 import { RowEditor } from '../../ui/RecipeEditor';
 import { Passage, Row } from '../../ui/Row';
+import { ScenePhoto } from '../../ui/ScenePhoto';
 import { goBack } from '../../ui/Screen';
 import { Sheet } from '../../ui/Sheet';
-import { COLOR, FADE_MS, FONT, LARGEST_TEXT, MARGIN, TARGET, useAccent } from '../../ui/theme';
+import { COLOR, FADE_MS, FONT, LARGEST_DIAL_TEXT, MARGIN, SOFT, TARGET } from '../../ui/theme';
 import { Txt } from '../../ui/Txt';
+import { useHint } from '../../ui/useHint';
 
 /** The type under which iOS knows a recipe file (app.config.ts). */
 const RECIPE_TYPE = 'io.github.teiermobi.furez.recipe';
 const LONGEST_NAME = 60;
-/** Enough for every phone, and quick to draw. */
-const OWN_PHOTO_WIDTH = 2400;
+/** Two taps within this time (ms) are one: the value goes back to where it was made. */
+const DOUBLE_MS = 280;
+/** The lines run out softly under the photo and over the button. */
+const ENDS: [number, number] = [SOFT, SOFT];
+/** The rows with a scale of ticks. */
+const SCALES: readonly RowId[] = [
+  'kelvin',
+  'shift',
+  'highlight',
+  'shadow',
+  'color',
+  'tint',
+  'sharpness',
+  'noiseReduction',
+  'clarity',
+];
+
+const same = (a: Recipe, b: Recipe): boolean =>
+  sameSettings(a.settings, b.settings) &&
+  a.name === b.name &&
+  a.notes === b.notes &&
+  JSON.stringify(a.advice) === JSON.stringify(b.advice);
 
 export default function RecipePage() {
-  const { id, edit } = useLocalSearchParams<{ id: string; edit?: string }>();
+  const { id } = useLocalSearchParams<{ id: string }>();
   const recipe = useRecipe(id);
-  return recipe ? <Editor key={id} recipe={recipe} begin={edit === '1'} /> : <Redirect href="/" />;
+  return recipe ? <Editor key={id} recipe={recipe} /> : <Redirect href="/" />;
 }
 
-/** What a recipe does, to look at; and with one tap the same page to change it. */
-function Editor({ recipe, begin }: { recipe: Recipe; begin: boolean }) {
+/**
+ * A recipe, to look at and to change in one: a value is tapped and opens right below itself. Every change is kept at
+ * once, so nothing can get lost; what stands here from the beginning can be brought back.
+ */
+function Editor({ recipe }: { recipe: Recipe }) {
   const t = useStrings();
-  const insets = useSafeAreaInsets();
-  const { width, height } = useWindowDimensions();
+  const window = useWindowDimensions();
+  const { foot } = useEdges(true);
   const [before, setBefore] = useState(recipe);
-  const [editing, setEditing] = useState(begin);
+  /** Nobody has seen it yet: throwing its changes away takes it away. */
+  const [fresh, setFresh] = useState(() => useApp.getState().draft?.id === recipe.id);
   const [open, setOpen] = useState<RowId>();
   const [sheet, setSheet] = useState(false);
-  const size = useMemo(() => recipePhotoSize({ width, height }), [width, height]);
+  const [room, setRoom] = useState(0);
+  const size = useMemo(() => recipePhotoSize(window), [window]);
 
   const { settings } = recipe;
   const { iso = '', exposureCompensation: exposure = '' } = recipe.advice;
+  const changed = !same(before, recipe);
   const looks = useLooks([settings], 0);
-  // A scale has moved the photo already when it hands over its value. Everything else fades over: words, the dials on
-  // their own pages, and taking the changes back.
+  // A scale and a wheel have moved the photo already when they hand over their value. Everything else fades over: words,
+  // and taking changes back.
   const developed = useRef(settings);
   useEffect(() => {
     if (sameSettings(developed.current, settings)) return;
     developed.current = settings;
     fadeToLook(looks, settings);
   }, [settings, looks]);
-  const changed =
-    !sameSettings(before.settings, settings) ||
-    before.name !== recipe.name ||
-    before.notes !== recipe.notes ||
-    JSON.stringify(before.advice) !== JSON.stringify(recipe.advice);
   const choose = (part: Partial<RecipeSettings>): void => {
     void keep({ ...recipe, settings: normalizeSettings({ ...settings, ...part }) });
   };
@@ -83,23 +112,76 @@ function Editor({ recipe, begin }: { recipe: Recipe; begin: boolean }) {
     developed.current = normalizeSettings({ ...settings, ...part });
     void keep({ ...recipe, settings: developed.current });
   };
-  const tap = useCallback(
-    (row: RowId): void => {
-      setEditing(true);
-      if (row === 'film') router.push(`/film?id=${recipe.id}`);
-      else if (row === 'whiteBalance') router.push(`/white-balance?id=${recipe.id}`);
-      else setOpen((before) => (before === row ? undefined : row));
+  const advise = (part: Recipe['advice']): void => {
+    void keep({ ...recipe, advice: { ...recipe.advice, ...part } });
+  };
+
+  // Whoever leaves in the middle keeps the changes, and is told so with the way back.
+  const left = useRef({ before, changed: false });
+  useEffect(() => {
+    left.current = { before, changed: changed && !fresh };
+  }, [before, changed, fresh]);
+  useEffect(
+    () => () => {
+      const { before: old, changed: open } = left.current;
+      const now = recipeOf(old.id);
+      if (!open || !now) return;
+      const { t: words } = useApp.getState();
+      tell(words.recipe.saved(now.name), { label: words.common.undo, run: () => void keep(old) });
     },
-    [recipe.id],
+    [],
   );
   const done = (): void => {
     Keyboard.dismiss();
     setOpen(undefined);
-    setEditing(false);
+    setFresh(false);
     setBefore(recipe);
   };
-  const advise = (part: Recipe['advice']): void => {
-    void keep({ ...recipe, advice: { ...recipe.advice, ...part } });
+  const discard = (): void => {
+    Keyboard.dismiss();
+    setOpen(undefined);
+    if (fresh) {
+      goBack();
+      void remove(recipe);
+      return;
+    }
+    void keep(before);
+    tell(t.recipe.discarded, { label: t.common.undo, run: () => void keep(recipe) });
+  };
+
+  const list = useRef<ScrollViewInstance>(null);
+  const scrolled = useRef(0);
+  /** An opened row comes into sight with everything below it. */
+  const show = (y: number, height: number): void => {
+    const end = y + height + SOFT - room;
+    if (y < scrolled.current) list.current?.scrollTo({ y: Math.max(0, y - SOFT) });
+    else if (end > scrolled.current) list.current?.scrollTo({ y: Math.min(end, y - SOFT) });
+  };
+  const tapped = useRef<{ row?: RowId; at: number; closing?: ReturnType<typeof setTimeout> }>({ at: 0 });
+  const resetHint = useHint('reset', open !== undefined && SCALES.includes(open));
+  const reset = (row: RowId): void => {
+    tick();
+    resetHint.done();
+    choose(neutral(row, settings));
+  };
+  const tap = (row: RowId, onValue: boolean): void => {
+    const { row: last, at, closing } = tapped.current;
+    clearTimeout(closing);
+    const now = Date.now();
+    if (last === row && now - at < DOUBLE_MS) {
+      tapped.current = { at: 0 };
+      setOpen(row);
+      reset(row);
+      return;
+    }
+    tapped.current = { row, at: now };
+    if (open !== row) setOpen(row);
+    // On the value of an open row a second tap may follow.
+    else if (onValue)
+      tapped.current.closing = setTimeout(() => {
+        setOpen(undefined);
+      }, DOUBLE_MS);
+    else setOpen(undefined);
   };
 
   const duplicate = async (): Promise<void> => {
@@ -130,99 +212,76 @@ function Editor({ recipe, begin }: { recipe: Recipe; begin: boolean }) {
 
   return (
     <View style={styles.page}>
-      {/* Nothing is written on this picture: it shows what the recipe does. */}
-      <View style={{ marginTop: insets.top }}>
-        <LookPhoto looks={looks} size={size} label={t.recipe.preview(recipe.name)} />
-        <View style={styles.head} pointerEvents="box-none">
-          <GlassButton icon="back" label={t.common.back} onPress={goBack} />
-          <View style={styles.space} pointerEvents="none" />
-          {editing ? (
-            changed && (
-              <GlassButton
-                icon="undo"
-                label={t.recipe.revert}
-                onPress={() => {
-                  void keep(before);
-                }}
-              />
-            )
-          ) : (
-            <>
-              <GlassButton
-                words={t.home.edit}
-                label={t.home.edit}
-                onPress={() => {
-                  setEditing(true);
-                }}
-              />
-              <GlassButton
-                icon="more"
-                label={t.common.more}
-                onPress={() => {
-                  setSheet(true);
-                }}
-              />
-            </>
-          )}
-        </View>
-      </View>
-      <Samples />
-
-      <ScrollView
-        style={styles.space}
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="interactive"
-        automaticallyAdjustKeyboardInsets
-        indicatorStyle="white"
-      >
-        {editing ? (
-          <TextInput
-            value={recipe.name}
-            onChangeText={(name) => {
-              void keep({ ...recipe, name });
+      <Head
+        left={<HeadIcon icon="back" label={t.common.back} onPress={goBack} />}
+        middle={<Name recipe={recipe} />}
+        right={
+          <HeadIcon
+            icon="more"
+            label={t.common.more}
+            onPress={() => {
+              setSheet(true);
             }}
-            onBlur={() => {
-              if (recipe.name.trim() === '') void keep({ ...recipe, name: t.recipe.untitled });
-            }}
-            accessibilityLabel={t.recipe.name}
-            placeholder={t.recipe.untitled}
-            placeholderTextColor={COLOR.faint}
-            maxLength={LONGEST_NAME}
-            maxFontSizeMultiplier={LARGEST_TEXT}
-            returnKeyType="done"
-            autoCorrect={false}
-            selectTextOnFocus={recipe.name === t.recipe.untitled}
-            selectionColor={COLOR.chalk}
-            keyboardAppearance="dark"
-            style={[styles.name, styles.field]}
           />
-        ) : (
-          <Txt kind="title" style={styles.name}>
-            {recipe.name}
-          </Txt>
-        )}
-        {rowsOf(settings, t).map((row) => (
-          <Animated.View
-            key={row.id}
-            layout={LinearTransition.duration(FADE_MS)}
-            entering={FadeIn.duration(FADE_MS)}
-            exiting={FadeOut.duration(FADE_MS)}
+        }
+      />
+      <ScenePhoto looks={looks} size={size} label={t.recipe.preview(recipe.name)} />
+
+      <View
+        style={styles.space}
+        onLayout={({ nativeEvent }) => {
+          setRoom(nativeEvent.layout.height);
+        }}
+      >
+        <SoftEdges ends={ENDS} style={styles.space}>
+          <ScrollView
+            ref={list}
+            style={styles.space}
+            contentContainerStyle={styles.content}
+            onScroll={({ nativeEvent }) => {
+              scrolled.current = nativeEvent.contentOffset.y;
+            }}
+            scrollEventThrottle={50}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
+            automaticallyAdjustKeyboardInsets
+            showsVerticalScrollIndicator={false}
           >
-            <Line row={row} open={open === row.id} editing={editing} onPress={tap} />
-            {open === row.id && row.id !== 'film' && row.id !== 'whiteBalance' && (
-              <Animated.View entering={FadeIn.duration(FADE_MS)} exiting={FadeOut.duration(FADE_MS / 2)}>
-                <RowEditor row={row.id} settings={settings} looks={looks} onChoose={choose} onSet={set} />
-              </Animated.View>
-            )}
-          </Animated.View>
-        ))}
-        <Animated.View layout={LinearTransition.duration(FADE_MS)}>
-          {editing ? (
-            <>
-              <Txt kind="row" style={styles.part} accessibilityRole="header">
-                {t.recipe.whenShooting}
-              </Txt>
+            {sectionsOf(settings, t).flatMap(({ id, rows }) => [
+              <Animated.View key={id} layout={LinearTransition.duration(FADE_MS)}>
+                <Section>{t.recipe.sections[id]}</Section>
+              </Animated.View>,
+              ...rows.map((row) => (
+                <Animated.View
+                  key={row.id}
+                  layout={LinearTransition.duration(FADE_MS)}
+                  entering={FadeIn.duration(FADE_MS)}
+                  exiting={FadeOut.duration(FADE_MS)}
+                  onLayout={({ nativeEvent: { layout } }) => {
+                    if (open === row.id) show(layout.y, layout.height);
+                  }}
+                >
+                  <Line row={row} open={open === row.id} onPress={tap} onReset={reset} />
+                  {open === row.id && (
+                    <Animated.View
+                      entering={FadeIn.duration(FADE_MS)}
+                      exiting={FadeOut.duration(FADE_MS / 2)}
+                    >
+                      <RowEditor
+                        row={row.id}
+                        settings={settings}
+                        looks={looks}
+                        onChoose={choose}
+                        onSet={set}
+                      />
+                      {resetHint.shown && <Passage>{t.recipe.resetHint}</Passage>}
+                    </Animated.View>
+                  )}
+                </Animated.View>
+              )),
+            ])}
+            <Animated.View layout={LinearTransition.duration(FADE_MS)}>
+              <Section>{t.recipe.whenShooting}</Section>
               <Field
                 label={t.recipe.iso}
                 value={iso}
@@ -248,29 +307,44 @@ function Editor({ recipe, begin }: { recipe: Recipe; begin: boolean }) {
                   void keep({ ...recipe, notes });
                 }}
               />
-            </>
-          ) : (
-            <>
-              {iso !== '' && <Row label={t.recipe.iso} value={iso} />}
-              {exposure !== '' && <Row label={t.recipe.exposure} value={exposure} />}
-              {recipe.notes !== '' && <Txt style={styles.notes}>{recipe.notes}</Txt>}
               <Passage>{t.recipe.previewNote}</Passage>
-            </>
-          )}
-        </Animated.View>
-      </ScrollView>
+            </Animated.View>
+          </ScrollView>
+        </SoftEdges>
+      </View>
 
-      <View style={[styles.foot, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-        {editing ? (
-          <Button label={t.common.done} onPress={done} />
+      <View style={[styles.foot, { marginBottom: foot }]}>
+        {changed ? (
+          <Animated.View
+            key="changed"
+            entering={FadeIn.duration(FADE_MS)}
+            exiting={FadeOut.duration(FADE_MS)}
+            style={styles.choices}
+          >
+            <View style={styles.discard}>
+              <Button quiet label={t.recipe.discard} onPress={discard} />
+            </View>
+            <View style={styles.done}>
+              <Button label={t.common.done} onPress={done} />
+            </View>
+          </Animated.View>
         ) : (
-          <Button
-            label={t.recipe.toCamera}
-            onPress={() => {
-              carry(recipe.id);
-              router.dismissTo('/camera');
-            }}
-          />
+          !fresh && (
+            <Animated.View
+              key="camera"
+              entering={FadeIn.duration(FADE_MS)}
+              exiting={FadeOut.duration(FADE_MS)}
+              style={styles.choice}
+            >
+              <Button
+                label={t.recipe.toCamera}
+                onPress={() => {
+                  carry(recipe.id);
+                  router.dismissTo('/camera');
+                }}
+              />
+            </Animated.View>
+          )
         )}
       </View>
 
@@ -297,17 +371,73 @@ function Editor({ recipe, begin }: { recipe: Recipe; begin: boolean }) {
   );
 }
 
+/** The name in the head of the page. The pen says that it can be changed. */
+function Name({ recipe }: { recipe: Recipe }) {
+  const t = useStrings();
+  const input = useRef<TextInputInstance>(null);
+  const [writing, setWriting] = useState(false);
+  return (
+    <View style={styles.name}>
+      <TextInput
+        ref={input}
+        value={recipe.name}
+        onChangeText={(name) => {
+          void keep({ ...recipe, name });
+        }}
+        onFocus={() => {
+          setWriting(true);
+        }}
+        onBlur={() => {
+          setWriting(false);
+          if (recipe.name.trim() === '') void keep({ ...recipe, name: t.recipe.untitled });
+        }}
+        accessibilityLabel={t.recipe.name}
+        placeholder={t.recipe.untitled}
+        placeholderTextColor={COLOR.faint}
+        maxLength={LONGEST_NAME}
+        maxFontSizeMultiplier={LARGEST_DIAL_TEXT}
+        returnKeyType="done"
+        autoCorrect={false}
+        selectTextOnFocus={recipe.name === t.recipe.untitled}
+        selectionColor={COLOR.chalk}
+        keyboardAppearance="dark"
+        style={styles.input}
+      />
+      {!writing && (
+        <Press
+          accessible={false}
+          onPress={() => {
+            input.current?.focus();
+          }}
+          hitSlop={8}
+          style={styles.pen}
+        >
+          <Icon name="pen" size={17} color={COLOR.faint} />
+        </Press>
+      )}
+    </View>
+  );
+}
+
+function Section({ children }: { children: string }) {
+  return (
+    <Txt style={styles.section} accessibilityRole="header">
+      {children}
+    </Txt>
+  );
+}
+
 /** One value. While a finger is on its scale it says what the finger points to. */
 function Line({
   row,
   open,
-  editing,
   onPress,
+  onReset,
 }: {
   row: RowData;
   open: boolean;
-  editing: boolean;
-  onPress: (row: RowId) => void;
+  onPress: (row: RowId, onValue: boolean) => void;
+  onReset: (row: RowId) => void;
 }) {
   const t = useStrings();
   const live = useLive((state) => (open ? state.settings : undefined));
@@ -317,83 +447,49 @@ function Line({
       label={row.label}
       value={value ?? row.value}
       open={open}
-      leads={editing && (row.id === 'film' || row.id === 'whiteBalance')}
-      opens={editing && row.id !== 'film' && row.id !== 'whiteBalance'}
-      onPress={() => {
-        onPress(row.id);
+      opens
+      onPress={(onValue) => {
+        onPress(row.id, onValue);
+      }}
+      onReset={{
+        label: t.recipe.reset,
+        run: () => {
+          onReset(row.id);
+        },
       }}
     />
-  );
-}
-
-/** On which photo the preview is shown. The own one never leaves the phone. */
-function Samples() {
-  const t = useStrings();
-  const accent = useAccent();
-  const { photo, ownPhoto: own } = useApp((state) => state.preferences);
-  const choose = async (id: PhotoId): Promise<void> => {
-    if (id !== 'own') return prefer({ photo: id });
-    // The first tap shows the photo there is, the second one looks for another.
-    if (own !== null && photo !== 'own') return prefer({ photo: 'own' });
-    try {
-      const picked = await launchImageLibraryAsync({ mediaTypes: ['images'], exif: false });
-      const [asset] = picked.assets ?? [];
-      if (!asset) return;
-      const sized = ImageManipulator.manipulate(asset.uri);
-      if (asset.width > OWN_PHOTO_WIDTH) sized.resize({ width: OWN_PHOTO_WIDTH });
-      const result = await (await sized.renderAsync()).saveAsync({ format: SaveFormat.JPEG, compress: 0.9 });
-      const file = new File(result.uri);
-      await ownPhoto.keep(await file.bytes());
-      file.delete();
-    } catch {
-      tell(t.recipe.ownFailed);
-    }
-  };
-  return (
-    <View style={styles.samples} accessibilityRole="radiogroup" accessibilityLabel={t.recipe.photo}>
-      {(['street', 'portrait', 'landscape', 'own'] as const).map((id) => {
-        const here = photo === id;
-        return (
-          <Press
-            key={id}
-            accessibilityLabel={t.recipe[id]}
-            accessibilityState={{ selected: here }}
-            onPress={() => void choose(id)}
-            style={styles.sample}
-          >
-            <Txt
-              kind="small"
-              color={here ? accent : COLOR.dim}
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.15}
-            >
-              {t.recipe[id]}
-            </Txt>
-          </Press>
-        );
-      })}
-    </View>
   );
 }
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: COLOR.black },
   space: { flex: 1 },
-  head: { position: 'absolute', left: 16, right: 16, top: 12, flexDirection: 'row', gap: 12 },
-  samples: { paddingHorizontal: MARGIN, flexDirection: 'row', justifyContent: 'space-between' },
-  sample: { minHeight: TARGET, justifyContent: 'center' },
-  content: { paddingTop: 6, paddingBottom: 28 },
-  name: {
+  name: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  input: {
+    flexShrink: 1,
+    minWidth: 40,
+    height: TARGET,
+    paddingVertical: 0,
     fontFamily: FONT.regular,
-    fontSize: 30,
-    letterSpacing: -0.3,
+    fontSize: 21,
+    letterSpacing: -0.2,
+    textAlign: 'center',
     color: COLOR.chalk,
-    marginHorizontal: MARGIN,
-    paddingVertical: 8,
-    marginBottom: 6,
   },
-  field: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: COLOR.lineStrong },
-  notes: { paddingHorizontal: MARGIN, paddingVertical: 14 },
-  part: { paddingHorizontal: MARGIN, paddingTop: 30, paddingBottom: 6 },
-  foot: { paddingHorizontal: MARGIN, paddingTop: 12 },
+  pen: { height: TARGET, justifyContent: 'center', paddingLeft: 8 },
+  content: { paddingBottom: SOFT + 8 },
+  section: {
+    fontSize: 22,
+    lineHeight: 28,
+    letterSpacing: -0.2,
+    color: COLOR.chalk,
+    paddingHorizontal: MARGIN,
+    paddingTop: SOFT,
+    paddingBottom: 2,
+  },
+  foot: { height: 56, marginTop: 4, marginHorizontal: MARGIN },
+  choice: { ...StyleSheet.absoluteFill },
+  choices: { ...StyleSheet.absoluteFill, flexDirection: 'row', gap: 8 },
+  discard: { flex: 1, justifyContent: 'center' },
+  done: { flex: 1.5 },
 });

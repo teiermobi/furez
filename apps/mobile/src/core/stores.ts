@@ -188,7 +188,8 @@ export class FolderTrust implements BluetoothMemory {
 
 export const ACCENT_IDS = ['gold', 'red', 'orange', 'green', 'blue', 'white'] as const;
 export type AccentId = (typeof ACCENT_IDS)[number];
-export const PHOTO_IDS = ['street', 'portrait', 'landscape', 'own'] as const;
+/** The scenes to look at a recipe on, in the order of a swipe: three by day, three in other light, and the own photo. */
+export const PHOTO_IDS = ['street', 'portrait', 'landscape', 'evening', 'night', 'interior', 'own'] as const;
 export type PhotoId = (typeof PHOTO_IDS)[number];
 
 const preferencesSchema = z.object({
@@ -201,6 +202,8 @@ const preferencesSchema = z.object({
   /** The camera has taken this phone in. From then on switching it on is enough. */
   paired: z.boolean().catch(false),
   simulated: z.boolean().catch(false),
+  /** Hints that were given once. */
+  hinted: z.array(z.string()).catch([]),
   /** What FS1 to FS3 held when the camera was last read: slot → name on the camera. */
   onCamera: z.record(z.string(), z.string()).catch({}),
 });

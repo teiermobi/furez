@@ -54,9 +54,12 @@ export default function Add() {
     if (asset) await readFile(asset.uri, asset.name);
   };
   const accept = async (): Promise<void> => {
-    await add(incoming?.preview.recipes ?? []);
-    // Back to the dial, which now stands on the new recipe.
-    router.dismissTo('/');
+    const [only, ...others] = incoming?.preview.recipes ?? [];
+    if (!only) return;
+    await add([only, ...others]);
+    // One recipe opens, as a new one does. Of several the dial shows the first.
+    if (others.length === 0) router.replace(`/recipe/${only.id}`);
+    else router.dismissTo('/');
   };
 
   const recipes = incoming?.preview.recipes ?? [];

@@ -2,11 +2,18 @@
  * A photo as a recipe would show it. The sums are those of `applyLook` in @frs/domain; shader.test.ts holds both
  * against each other. Every number may also lie between those of two recipes, black and white included: that is what
  * lets the picture go softly from one to the other, for the price of a single one.
+ *
+ * `turn` takes the picture over to the photo before (-1) or after it (1): the photos are mixed first and developed once.
+ * `light` belongs to the three of them, and `plain` is how much of the photo shows without the recipe.
  */
 export const LOOK_SHADER = `
+uniform shader before;
 uniform shader photo;
+uniform shader after;
 uniform float4 look[7];
-uniform float light;
+uniform float3 light;
+uniform float turn;
+uniform float plain;
 
 float hash(float2 p) {
   p = fract(p * float2(0.443897, 0.441423));
@@ -61,7 +68,17 @@ float3 grained(float3 c, float2 p, float small, float large) {
 }
 
 half4 main(float2 p) {
-  float3 c = develop(float3(photo.eval(p).rgb), look[0], look[1], look[2], look[3], look[4], look[5], look[6]);
-  return half4(half3(grained(c, p, look[3].z, look[3].w) * light), 1.0);
+  float3 raw = float3(photo.eval(p).rgb);
+  float shine = light.y;
+  if (turn > 0.0) {
+    raw = mix(raw, float3(after.eval(p).rgb), turn);
+    shine = mix(shine, light.z, turn);
+  } else if (turn < 0.0) {
+    raw = mix(raw, float3(before.eval(p).rgb), -turn);
+    shine = mix(shine, light.x, -turn);
+  }
+  float3 c = develop(raw, look[0], look[1], look[2], look[3], look[4], look[5], look[6]);
+  c = mix(grained(c, p, look[3].z, look[3].w), raw, plain);
+  return half4(half3(c * shine), 1.0);
 }
 `;

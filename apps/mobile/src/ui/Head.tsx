@@ -68,7 +68,7 @@ export function HeadIcon({
 
 const styles = StyleSheet.create({
   head: { height: TARGET, marginBottom: 4, flexDirection: 'row', alignItems: 'center' },
-  side: { flex: 1, flexDirection: 'row' },
+  side: { flex: 1, minWidth: 58, flexDirection: 'row' },
   right: { justifyContent: 'flex-end' },
   word: { minHeight: TARGET, justifyContent: 'center', paddingHorizontal: MARGIN },
   back: { marginLeft: MARGIN - 17 },

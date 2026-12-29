@@ -68,6 +68,12 @@ export async function prefer(change: Partial<Preferences>): Promise<void> {
   await preferenceStore.set(preferences);
 }
 
+/** A hint has been given, or was not needed any more. */
+export function learn(hint: string): void {
+  const { hinted } = app().preferences;
+  if (!hinted.includes(hint)) void prefer({ hinted: [...hinted, hint] });
+}
+
 const among = ({ recipes, draft }: AppState, id: string | undefined): Recipe | undefined =>
   recipes.find((recipe) => recipe.id === id) ?? (draft?.id === id ? draft : undefined);
 

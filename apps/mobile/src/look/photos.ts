@@ -1,6 +1,7 @@
 import { AlphaType, ColorType, FilterMode, MipmapMode, Skia, type SkImage } from '@shopify/react-native-skia';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useReducer } from 'react';
 import { Image, PixelRatio } from 'react-native';
+import { nearestFirst } from '../core/scenes';
 import type { PhotoId } from '../core/stores';
 import { ownPhoto, useApp } from '../state/library';
 import { cover, type Focus } from './cover';
@@ -12,22 +13,18 @@ interface Sample {
   focus: Focus;
 }
 
+/* eslint-disable @typescript-eslint/no-require-imports -- pictures come into the bundle this way */
 /** CC0, see assets/CREDITS.md. */
 const SAMPLES: Readonly<Record<Exclude<PhotoId, 'own'>, Sample>> = {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
   street: { asset: require('../../assets/samples/street.jpg') as number, focus: { x: 0.44, y: 0.5 } },
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
   portrait: { asset: require('../../assets/samples/portrait.jpg') as number, focus: { x: 0.44, y: 0.4 } },
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
   landscape: { asset: require('../../assets/samples/landscape.jpg') as number, focus: { x: 0.155, y: 0.5 } },
+  evening: { asset: require('../../assets/samples/evening.jpg') as number, focus: { x: 0.45, y: 0.5 } },
+  night: { asset: require('../../assets/samples/night.jpg') as number, focus: { x: 0.5, y: 0.5 } },
+  interior: { asset: require('../../assets/samples/interior.jpg') as number, focus: { x: 0.52, y: 0.5 } },
 };
+/* eslint-enable @typescript-eslint/no-require-imports */
 const CENTRE: Focus = { x: 0.5, y: 0.5 };
-
-export interface Photo {
-  key: string;
-  image: SkImage;
-  focus: Focus;
-}
 
 /** A size on the screen, in points. */
 export interface Size {
@@ -35,32 +32,18 @@ export interface Size {
   height: number;
 }
 
-/** A photo cut and scaled to the pixels it is shown on, so that drawing it is nothing but reading them. */
-export interface Print {
-  key: string;
-  image: SkImage;
-}
-
-/** Decoded once and kept: the same few photos stand behind every page. */
-const loaded = new Map<string, Photo>();
-const prints = new Map<string, Print>();
+/**
+ * A photo cut and scaled to the pixels it is shown on, so that drawing it is nothing but reading them. The photo itself
+ * is let go: all of them decoded would be a hundred megabytes that nobody looks at.
+ */
+const prints = new Map<string, SkImage>();
 const lights = new Map<string, number>();
-/** The home page, the recipe page and one more, for each of the four photos at most. */
-const MOST_PRINTS = 8;
+/** Two sizes of every scene, and a few for the pages that show one of their own. */
+const MOST_PRINTS = 20;
 
-async function load(key: string, uri: string, focus: Focus): Promise<Photo | undefined> {
-  const encoded = Skia.Image.MakeImageFromEncoded(await Skia.Data.fromURI(uri));
-  if (!encoded) return undefined;
-  // Decoded here and now, and not in the first frame that shows it.
-  const photo = { key, image: encoded.makeNonTextureImage() ?? encoded, focus };
-  loaded.set(key, photo);
-  return photo;
-}
-
-function drawn(photo: Photo, width: number, height: number): SkImage | undefined {
+function drawn(image: SkImage, focus: Focus, width: number, height: number): SkImage | undefined {
   const surface = Skia.Surface.Make(width, height);
   if (!surface) return undefined;
-  const { image, focus } = photo;
   const place = cover({ width: image.width(), height: image.height() }, { width, height }, focus);
   surface
     .getCanvas()
@@ -76,39 +59,19 @@ function drawn(photo: Photo, width: number, height: number): SkImage | undefined
   return surface.makeImageSnapshot();
 }
 
-export function printOf(photo: Photo, size: Size): Print | undefined {
-  const width = PixelRatio.getPixelSizeForLayoutSize(size.width);
-  const height = PixelRatio.getPixelSizeForLayoutSize(size.height);
-  const key = `${photo.key} ${width}x${height}`;
-  const known = prints.get(key);
-  if (known) return known;
-  const image = drawn(photo, width, height);
-  if (!image) return undefined;
-  const print = { key, image };
-  prints.set(key, print);
-  const [oldest] = prints.keys();
-  if (prints.size > MOST_PRINTS && oldest !== undefined) prints.delete(oldest);
-  return print;
-}
-
 const SMALL = { width: 24, height: 48 };
 /** Where the names stand on an upright screen: left, around the middle. */
 const NAMES = { x: 1, y: 16, width: 17, height: 22 };
 
 /** How far a photo has to step back behind names on the whole screen. */
-export function lightBehindNames(photo: Photo | undefined): number {
-  if (!photo) return BRIGHTEST;
-  const known = lights.get(photo.key);
-  if (known !== undefined) return known;
-  const pixels = drawn(photo, SMALL.width, SMALL.height)?.readPixels(NAMES.x, NAMES.y, {
+function lightOf(image: SkImage, focus: Focus): number {
+  const pixels = drawn(image, focus, SMALL.width, SMALL.height)?.readPixels(NAMES.x, NAMES.y, {
     width: NAMES.width,
     height: NAMES.height,
     colorType: ColorType.RGBA_8888,
     alphaType: AlphaType.Unpremul,
   });
-  const light = pixels instanceof Uint8Array ? lightFor(brightnessOf(pixels)) : BRIGHTEST;
-  lights.set(photo.key, light);
-  return light;
+  return pixels instanceof Uint8Array ? lightFor(brightnessOf(pixels)) : BRIGHTEST;
 }
 
 interface Wanted {
@@ -117,45 +80,105 @@ interface Wanted {
   focus: Focus;
 }
 
-function wantedPhoto(id: PhotoId, own: string | null): Wanted {
-  if (id === 'own' && own !== null) return { key: own, uri: () => ownPhoto.uri(own), focus: CENTRE };
-  const name = id === 'own' ? 'landscape' : id;
-  const { asset, focus } = SAMPLES[name];
-  return { key: name, uri: () => Image.resolveAssetSource(asset)?.uri ?? '', focus };
+/** Nothing where the own photo would stand. */
+function wantedPhoto(id: PhotoId, own: string | null): Wanted | undefined {
+  if (id === 'own')
+    return own === null ? undefined : { key: own, uri: () => ownPhoto.uri(own), focus: CENTRE };
+  const { asset, focus } = SAMPLES[id];
+  return { key: id, uri: () => Image.resolveAssetSource(asset)?.uri ?? '', focus };
 }
 
-/** Gets photos ready before anyone looks at them: the one in use first, at every size it will have. */
-export async function getReady(ids: readonly PhotoId[], sizes: readonly Size[]): Promise<void> {
-  const { ownPhoto: own } = useApp.getState().preferences;
-  for (const id of ids) {
-    const { key, uri, focus } = wantedPhoto(id, own);
-    const photo = loaded.get(key) ?? (await load(key, uri(), focus));
-    if (!photo) continue;
-    lightBehindNames(photo);
-    for (const size of sizes) printOf(photo, size);
+const keyOf = (photo: string, { width, height }: Size): string =>
+  `${photo} ${PixelRatio.getPixelSizeForLayoutSize(width)}x${PixelRatio.getPixelSizeForLayoutSize(height)}`;
+
+async function draw(id: PhotoId, own: string | null, sizes: readonly Size[]): Promise<void> {
+  const wanted = wantedPhoto(id, own);
+  if (!wanted) return;
+  const { key, uri, focus } = wanted;
+  const missing = sizes.filter((size) => !prints.has(keyOf(key, size)));
+  if (missing.length === 0) return;
+  const encoded = Skia.Image.MakeImageFromEncoded(await Skia.Data.fromURI(uri()));
+  if (!encoded) return;
+  // Decoded once for all the sizes.
+  const photo = encoded.makeNonTextureImage() ?? encoded;
+  if (!lights.has(key)) lights.set(key, lightOf(photo, focus));
+  for (const size of missing) {
+    const print = drawn(
+      photo,
+      focus,
+      PixelRatio.getPixelSizeForLayoutSize(size.width),
+      PixelRatio.getPixelSizeForLayoutSize(size.height),
+    );
+    if (print) prints.set(keyOf(key, size), print);
+    const [oldest] = prints.keys();
+    if (prints.size > MOST_PRINTS && oldest !== undefined) prints.delete(oldest);
   }
+  photo.dispose();
 }
 
-/** The photo the previews are shown on. Keeps the last one until the next is there. */
-export function usePhoto(): Photo | undefined {
-  const { photo: id, ownPhoto: own } = useApp((state) => state.preferences);
-  const { key } = wantedPhoto(id, own);
-  const [photo, setPhoto] = useState(() => loaded.get(key));
+/** One after the other, so that nothing is drawn twice when two pages want it. */
+let line = Promise.resolve();
 
+/** Gets photos ready before anyone looks at them, at every size they will have. */
+export function getReady(ids: readonly PhotoId[], sizes: readonly Size[]): Promise<void> {
+  for (const id of ids)
+    line = line
+      .then(() => draw(id, useApp.getState().preferences.ownPhoto, sizes))
+      .catch(() => undefined)
+      // Whatever a finger has begun meanwhile goes first.
+      .then(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  return line;
+}
+
+/** Stands in for a photo that is not there: the page behind it. */
+const nothing = ((): SkImage | undefined => {
+  const surface = Skia.Surface.Make(1, 1);
+  surface?.getCanvas().clear(Skia.Color('black'));
+  return surface?.makeImageSnapshot();
+})();
+
+/** The empty place for the own photo needs nothing drawn. */
+function isReady(id: PhotoId, own: string | null, size: Size): boolean {
+  const wanted = wantedPhoto(id, own);
+  return !wanted || prints.has(keyOf(wanted.key, size));
+}
+
+/** One for every scene. */
+export interface Pictures {
+  images: readonly (SkImage | undefined)[];
+  lights: readonly number[];
+  ready: readonly boolean[];
+}
+
+/** The scenes at one size: the one in the middle first, then its neighbours, then the others. */
+export function usePictures(ids: readonly PhotoId[], size: Size, centre: number): Pictures {
+  const own = useApp((state) => state.preferences.ownPhoto);
+  const [drawnSoFar, more] = useReducer((count: number) => count + 1, 0);
   useEffect(() => {
-    let wanted = true;
-    const known = loaded.get(key);
-    if (known) setPhoto(known);
-    else {
-      const { uri, focus } = wantedPhoto(id, own);
-      void load(key, uri(), focus).then((next) => {
-        if (wanted && next) setPhoto(next);
-      });
-    }
+    const page = { gone: false };
+    const order = nearestFirst(ids, centre);
+    void (async () => {
+      for (const part of [order.slice(0, 1), order.slice(1, 3), order.slice(3)]) {
+        if (part.every((id) => isReady(id, own, size))) continue;
+        await getReady(part, [size]);
+        if (page.gone) return;
+        more();
+      }
+    })();
     return () => {
-      wanted = false;
+      page.gone = true;
     };
-  }, [key, id, own]);
-
-  return photo;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the middle only says what comes first
+  }, [ids, size, own]);
+  return useMemo(() => {
+    const photos = ids.map((id) => wantedPhoto(id, own)?.key);
+    return {
+      images: photos.map(
+        (photo) => (photo === undefined ? undefined : prints.get(keyOf(photo, size))) ?? nothing,
+      ),
+      lights: photos.map((photo) => (photo === undefined ? undefined : lights.get(photo)) ?? BRIGHTEST),
+      ready: ids.map((id) => isReady(id, own, size)),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- counts what has been drawn since
+  }, [ids, size, own, drawnSoFar]);
 }

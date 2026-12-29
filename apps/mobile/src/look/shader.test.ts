@@ -28,16 +28,23 @@ beforeAll(async () => {
   kit = await init({ locateFile: (file: string) => path.join(folder, file) });
 });
 
-const COLOURS: Rgb[] = Array.from({ length: SIDE * SIDE }, (_, index) => {
-  const part = (step: number) => ((index * step) % 256) / 255;
-  return [part(7), part(31), part(101)];
-});
-
-function draw(look: number[], light = 1): Rgb[] {
-  const pixels = new Uint8Array(SIDE * SIDE * 4);
-  COLOURS.forEach((colour, index) => {
-    pixels.set([...colour.map((channel) => Math.round(channel * 255)), 255], index * 4);
+const coloursOf = (steps: Rgb): Rgb[] =>
+  Array.from({ length: SIDE * SIDE }, (_, index) => {
+    const part = (step: number) => ((index * step) % 256) / 255;
+    return [part(steps[0]), part(steps[1]), part(steps[2])];
   });
+const COLOURS = coloursOf([7, 31, 101]);
+/** The photos before and after it. */
+const BEFORE = coloursOf([13, 53, 5]);
+const AFTER = coloursOf([91, 3, 29]);
+
+interface Scene {
+  light?: Rgb;
+  turn?: number;
+  plain?: number;
+}
+
+function draw(look: number[], { light = [1, 1, 1], turn = 0, plain = 0 }: Scene = {}): Rgb[] {
   const info = {
     width: SIDE,
     height: SIDE,
@@ -45,17 +52,19 @@ function draw(look: number[], light = 1): Rgb[] {
     alphaType: kit.AlphaType.Unpremul,
     colorSpace: kit.ColorSpace.SRGB,
   };
-  const image = kit.MakeImage(info, pixels, SIDE * 4)!;
-  const photo = image.makeShaderOptions(
-    kit.TileMode.Clamp,
-    kit.TileMode.Clamp,
-    kit.FilterMode.Nearest,
-    kit.MipmapMode.None,
-  );
+  const photos = [BEFORE, COLOURS, AFTER].map((colours) => {
+    const pixels = new Uint8Array(SIDE * SIDE * 4);
+    colours.forEach((colour, index) => {
+      pixels.set([...colour.map((channel) => Math.round(channel * 255)), 255], index * 4);
+    });
+    return kit
+      .MakeImage(info, pixels, SIDE * 4)!
+      .makeShaderOptions(kit.TileMode.Clamp, kit.TileMode.Clamp, kit.FilterMode.Nearest, kit.MipmapMode.None);
+  });
   const effect = kit.RuntimeEffect.Make(LOOK_SHADER, (error) => {
     throw new Error(error);
   })!;
-  const shader = effect.makeShaderWithChildren([...look, light], [photo]);
+  const shader = effect.makeShaderWithChildren([...look, ...light, turn, plain], photos);
   const surface = kit.MakeSurface(SIDE, SIDE)!;
   const paint = new kit.Paint();
   paint.setShader(shader);
@@ -71,14 +80,15 @@ function draw(look: number[], light = 1): Rgb[] {
 const recipe = (change: Partial<RecipeSettings>): RecipeSettings =>
   normalizeSettings({ ...structuredClone(DEFAULT_SETTINGS), ...change });
 
-function furthest(drawn: Rgb[], wanted: (colour: Rgb) => Rgb): number {
+function furthest(drawn: Rgb[], wanted: (colour: Rgb) => Rgb, from = COLOURS): number {
   return Math.max(
     ...drawn.flatMap((colour, index) => {
-      const aim = wanted(COLOURS[index]!);
+      const aim = wanted(from[index]!);
       return colour.map((channel, at) => Math.abs(channel - aim[at as 0 | 1 | 2]));
     }),
   );
 }
+
 /** Two steps of 255: rounding of the photo, and rounding of the result. */
 const CLOSE = 2.5 / 255;
 
@@ -119,7 +129,29 @@ describe('the shader', () => {
     const settings = recipe({ filmSimulation: 'velvia' });
     const bright = lookTransform(settings);
     const dimmed = (colour: Rgb): Rgb => bright(colour).map((channel) => channel * 0.7) as unknown as Rgb;
-    expect(furthest(draw(lookUniforms(settings), 0.7), dimmed)).toBeLessThan(CLOSE);
+    expect(furthest(draw(lookUniforms(settings), { light: [1, 0.7, 1] }), dimmed)).toBeLessThan(CLOSE);
+  });
+
+  it('goes over to the photo before and after, each with its own light', () => {
+    const settings = recipe({ filmSimulation: 'classicChrome', color: 2 });
+    const look = lookUniforms(settings);
+    const lit =
+      (light: number) =>
+      (colour: Rgb): Rgb =>
+        lookTransform(settings)(colour).map((channel) => channel * light) as unknown as Rgb;
+    const light: Rgb = [0.8, 0.9, 0.6];
+    expect(furthest(draw(look, { light, turn: -1 }), lit(0.8), BEFORE)).toBeLessThan(CLOSE);
+    expect(furthest(draw(look, { light, turn: 1 }), lit(0.6), AFTER)).toBeLessThan(CLOSE);
+    // Halfway both photos are there in equal parts, developed as one.
+    const half = COLOURS.map((colour, index) =>
+      colour.map((channel, at) => (channel + AFTER[index]![at as 0 | 1 | 2]) / 2),
+    ) as unknown as Rgb[];
+    expect(furthest(draw(look, { light, turn: 0.5 }), lit(0.75), half)).toBeLessThan(CLOSE);
+  });
+
+  it('shows the photo as it was, without the recipe', () => {
+    const settings = recipe({ filmSimulation: 'acros', grain: { strength: 'strong', size: 'large' } });
+    expect(furthest(draw(lookUniforms(settings), { plain: 1 }), (colour) => colour)).toBeLessThan(CLOSE);
   });
 
   it('goes from colour to black and white without a jump', () => {

@@ -2,19 +2,22 @@ import {
   DYNAMIC_RANGES,
   DYNAMIC_RANGE_PRIORITIES,
   EFFECT_LEVELS,
+  FILM_SIMULATIONS,
   GRAIN_SIZES,
   KELVIN,
   normalizeSettings,
   RANGES,
+  WHITE_BALANCE_MODES,
   type RecipeSettings,
 } from '@frs/domain';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { FIRST_KELVIN, kelvin, signed, type RowId } from '../core/describe';
 import type { Range } from '../core/scale';
 import type { Looks } from '../look/looks';
 import { useStrings } from '../state/library';
 import { showLive } from './live';
 import { TickScale } from './TickScale';
+import { Wheel } from './Wheel';
 import { Words } from './Words';
 
 type Change = (change: Partial<RecipeSettings>) => void;
@@ -39,8 +42,7 @@ function named<T extends string>(
 }
 
 export interface EditorProps {
-  /** Film and white balance have pages of their own, with the dial. */
-  row: Exclude<RowId, 'film' | 'whiteBalance'>;
+  row: RowId;
   settings: RecipeSettings;
   /** The photo above: it follows the scales. */
   looks: Looks;
@@ -56,6 +58,10 @@ export function RowEditor({ row, settings, looks, onChoose, onSet }: EditorProps
   const names = t.values.settings;
   const scale = { settings, looks, onSet };
   switch (row) {
+    case 'film':
+      return <Films {...scale} />;
+    case 'whiteBalance':
+      return <Lights {...scale} />;
     case 'range': {
       const { dynamicRange, dynamicRangePriority } = settings;
       return (
@@ -136,6 +142,68 @@ export function RowEditor({ row, settings, looks, onChoose, onSet }: EditorProps
     default:
       return <Level {...scale} part={PARTS[row]} label={names[row]} />;
   }
+}
+
+interface Turned {
+  settings: RecipeSettings;
+  looks: Looks;
+  onSet: Change;
+}
+
+function Films({ settings, looks, onSet }: Turned) {
+  const t = useStrings();
+  // A black-and-white film drops the colour values. Turning past one must not lose them, so every film starts here.
+  const [base] = useState(settings);
+  const films = useMemo(
+    () => FILM_SIMULATIONS.map((filmSimulation) => normalizeSettings({ ...base, filmSimulation })),
+    [base],
+  );
+  const names = useMemo(() => FILM_SIMULATIONS.map((key) => ({ key, name: t.values.films[key] })), [t]);
+  return (
+    <Wheel
+      label={t.values.settings.filmSimulation}
+      names={names}
+      settings={films}
+      at={FILM_SIMULATIONS.indexOf(settings.filmSimulation)}
+      looks={looks}
+      onRest={(index) => {
+        const film = films[index];
+        if (film) onSet(film);
+      }}
+    />
+  );
+}
+
+/** The light a recipe is balanced for. How far it is shifted from there is a row of its own. */
+function Lights({ settings, looks, onSet }: Turned) {
+  const t = useStrings();
+  const [base] = useState(settings);
+  const lights = useMemo(
+    () =>
+      WHITE_BALANCE_MODES.map((mode): RecipeSettings => {
+        const { whiteBalance } = base;
+        const degrees = mode === 'kelvin' ? { kelvin: whiteBalance.kelvin ?? FIRST_KELVIN } : {};
+        return { ...base, whiteBalance: { ...whiteBalance, mode, ...degrees } };
+      }),
+    [base],
+  );
+  const names = useMemo(
+    () => WHITE_BALANCE_MODES.map((key) => ({ key, name: t.values.whiteBalance[key] })),
+    [t],
+  );
+  return (
+    <Wheel
+      label={t.values.settings['whiteBalance.mode']}
+      names={names}
+      settings={lights}
+      at={WHITE_BALANCE_MODES.indexOf(settings.whiteBalance.mode)}
+      looks={looks}
+      onRest={(index) => {
+        const light = lights[index];
+        if (light) onSet({ whiteBalance: light.whiteBalance });
+      }}
+    />
+  );
 }
 
 /** One number of a recipe: where it stands, and the recipe with another one in its place. */

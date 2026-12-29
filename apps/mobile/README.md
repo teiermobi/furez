@@ -4,8 +4,11 @@ Film recipes for the Fujifilm X-E5, written on the phone and carried to the came
 code is the same for Android, where the way to the camera is still missing.
 
 - **Recipes** on a dial like the one of the camera: turn it, and the photo shows what each recipe does.
-- **Every value** of a recipe on one page, with the photo following the finger. Share recipes as text or as the same
-  `.fujirecipe` files the Mac app writes, so one arrives by AirDrop.
+- **Another light** with a swipe to the side: street, portrait, landscape, evening, night, indoors and a photo of your
+  own. One fades into the next under the finger, and the recipe stays.
+- **One page to look and to change.** Tap a value and it opens right there, while the photo follows the finger. Hold the
+  photo to see it without the recipe, tap a value twice to reset it. Every change can be thrown away and brought back.
+- **Sharing** as text or as the same `.fujirecipe` files the Mac app writes, so one arrives by AirDrop.
 - **To the camera** over Bluetooth, into FS1 to FS3, with a backup before and a comparison of every byte after.
 - **The photos on the camera** without a cable: the app wakes the camera over Bluetooth, joins its Wi-Fi and shows what
   is on the card. Save pictures to Photos or share them with any app, as JPEG, as RAW or both. Nothing on the card is
@@ -88,7 +91,7 @@ _Settings, Copy connection log_ holds the same for the last turns of the dial, n
 | `src/camera`          | The way to the camera, the real one and the simulated one                          |
 | `src/i18n`            | Every text, German and English                                                     |
 | `modules/camera-link` | Bluetooth and the camera's photos, through the Swift package the Mac app uses      |
-| `modules/dial-touch`  | The ticks of the dial and the soft edges its names come out of                     |
+| `modules/dial-touch`  | The ticks of the dial, and the soft edges of the dial and of every list            |
 
 Recipes, formats and the safety of a transfer come from [`packages`](../../packages), unchanged. Why the app is built this
 way is in [decision 3](../../docs/adr/0003-the-phone-app.md).

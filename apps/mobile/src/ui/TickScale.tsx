@@ -255,8 +255,8 @@ export function TickScale({
 const styles = StyleSheet.create({
   whole: { paddingBottom: 14 },
   caption: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: MARGIN },
-  line: { height: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: MARGIN - 12 },
-  ticks: { flex: 1, height: 56, marginHorizontal: 12 },
+  line: { height: 64, flexDirection: 'row', alignItems: 'center', paddingHorizontal: MARGIN - 12 },
+  ticks: { flex: 1, height: 64, marginHorizontal: 12 },
   tick: {
     position: 'absolute',
     top: '50%',

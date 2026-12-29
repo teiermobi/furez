@@ -25,11 +25,38 @@ export interface DialName {
   detail?: string | undefined;
 }
 
-/** Points from one name to the next. */
-const SPACING = 66;
-const NAME_SIZE = 34;
-const NAME_LINE = 44;
-const SMALLEST_NAME = 23;
+interface Measures {
+  /** Points from one name to the next. */
+  spacing: number;
+  name: number;
+  line: number;
+  smallest: number;
+  mark: number;
+  /** How clearly a name is seen at a distance from the mark (points): full on it, a step back beside it, then gone. */
+  distances: number[];
+  strengths: number[];
+}
+/** On the whole screen, over the photo. */
+const LARGE: Measures = {
+  spacing: 66,
+  name: 34,
+  line: 44,
+  smallest: 23,
+  mark: 32,
+  distances: [0, 20, 44, 88, 150, 210],
+  strengths: [1, 1, 0.66, 0.6, 0.36, 0],
+};
+/** Under a row of a recipe: the chosen one and its two neighbours. */
+const SMALL: Measures = {
+  spacing: 52,
+  name: 26,
+  line: 34,
+  smallest: 19,
+  mark: 26,
+  distances: [0, 15, 34, 58, 78],
+  strengths: [1, 1, 0.55, 0.45, 0],
+};
+export const SMALL_DIAL = 3 * SMALL.spacing;
 /** A name this long still fits at full size. */
 const FULL_SIZE_LETTERS = 17;
 /** The mark stands this far in front of the names. */
@@ -47,10 +74,6 @@ const STILL = 100;
 /** A turn of so few frames says nothing. */
 const SHORT = 10;
 
-/** How clearly a name is seen at a distance from the mark (points): full on it, a step back beside it, then gone. */
-const DISTANCES = [0, 20, 44, 88, 150, 210];
-const STRENGTHS = [1, 1, 0.66, 0.6, 0.36, 0];
-
 /**
  * The film dial of the camera interface: the names turn behind a mark that stays. The turning is the system's own
  * scrolling, so the finger, the run-out and the soft stop on a name are one movement at the full rate of the display,
@@ -64,8 +87,12 @@ export function Dial({
   height,
   onRest,
   onOpen,
+  onGrab,
+  onTurn,
+  actions,
   label,
   hint,
+  small = false,
 }: {
   names: readonly DialName[];
   position: SharedValue<number>;
@@ -74,13 +101,22 @@ export function Dial({
   /** The mark stands in the middle of it. */
   height: number;
   onRest: (index: number) => void;
-  onOpen: (index: number) => void;
+  onOpen?: (index: number) => void;
+  /** Someone is about to turn it. */
+  onGrab?: () => void;
+  /** Every new name on the way. */
+  onTurn?: (index: number) => void;
+  /** What VoiceOver offers beside turning. */
+  actions?: readonly { name: string; label: string; run: () => void }[];
   label: string;
   hint?: string;
+  small?: boolean;
 }) {
+  const size = small ? SMALL : LARGE;
+  const { spacing } = size;
   const count = names.length;
   const list = useAnimatedRef<Animated.ScrollView>();
-  const [start] = useState(() => ({ x: 0, y: at * SPACING }));
+  const [start] = useState(() => ({ x: 0, y: at * spacing }));
   const [rested, setRested] = useState(at);
   const stood = useRef(at);
   const held = useSharedValue(false);
@@ -89,9 +125,9 @@ export function Dial({
 
   const turnTo = useCallback(
     (index: number, animated: boolean): void => {
-      list.current?.scrollTo({ y: index * SPACING, animated });
+      list.current?.scrollTo({ y: index * spacing, animated });
     },
-    [list],
+    [list, spacing],
   );
   // A recipe is new or gone: whoever comes back finds the dial on the right one.
   useLayoutEffect(() => {
@@ -104,8 +140,9 @@ export function Dial({
     if (at === stood.current) return;
     stood.current = at;
     setRested(at);
-    turnTo(at, false);
-  }, [at, turnTo]);
+    // Beside its row it can be seen turning back.
+    turnTo(at, small);
+  }, [at, turnTo, small]);
 
   const rest = useCallback(
     (index: number): void => {
@@ -119,8 +156,8 @@ export function Dial({
   /** Tells React when the dial stands on a name. */
   const arrive = (y: number): boolean => {
     'worklet';
-    const index = clampIndex(Math.round(y / SPACING), count);
-    if (Math.abs(y / SPACING - index) > STANDING) return false;
+    const index = clampIndex(Math.round(y / spacing), count);
+    if (Math.abs(y / spacing - index) > STANDING) return false;
     scheduleOnRN(rest, index);
     const { frames, time, longest } = turn.value;
     if (frames > SHORT) scheduleOnRN(noteTurn, frames, time / frames, longest);
@@ -129,8 +166,8 @@ export function Dial({
   };
   const scroll = useAnimatedScrollHandler({
     onScroll: ({ contentOffset }) => {
-      const moved = Math.abs(contentOffset.y / SPACING - position.value) * SPACING;
-      position.value = contentOffset.y / SPACING;
+      const moved = Math.abs(contentOffset.y / spacing - position.value) * spacing;
+      position.value = contentOffset.y / spacing;
       const now = Date.now();
       turn.modify((all) => {
         'worklet';
@@ -157,27 +194,30 @@ export function Dial({
     onMomentumEnd: ({ contentOffset: { y } }) => {
       if (held.value || arrive(y)) return;
       // A touch caught it between two names.
-      scrollTo(list, 0, clampIndex(Math.round(y / SPACING), count) * SPACING, true);
+      scrollTo(list, 0, clampIndex(Math.round(y / spacing), count) * spacing, true);
     },
   });
   useAnimatedReaction(
     () => clampIndex(Math.round(position.value), count),
     (now, before) => {
       if (before === null || now === before) return;
+      if (onTurn) scheduleOnRN(onTurn, now);
       const time = Date.now();
       if (time - ticked.value < TICK_PAUSE) return;
       ticked.value = time;
       scheduleOnRN(tick);
     },
-    [count],
+    [count, onTurn],
   );
 
   const step = (by: number): void => {
     const next = clampIndex(rested + by, count);
-    if (next !== rested) turnTo(next, true);
+    if (next === rested) return;
+    onGrab?.();
+    turnTo(next, true);
   };
   const said = names[clampIndex(rested, count)];
-  const room = (height - SPACING) / 2;
+  const room = (height - spacing) / 2;
   return (
     <View
       style={StyleSheet.absoluteFill}
@@ -186,23 +226,32 @@ export function Dial({
       accessibilityLabel={label}
       accessibilityHint={hint}
       accessibilityValue={{ text: [said?.prefix, said?.name, said?.detail].filter(Boolean).join(', ') }}
-      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }, { name: 'activate' }]}
+      accessibilityActions={[
+        { name: 'increment' },
+        { name: 'decrement' },
+        ...(onOpen ? [{ name: 'activate' }] : []),
+        ...(actions ?? []).map(({ name, label: said }) => ({ name, label: said })),
+      ]}
       onAccessibilityAction={({ nativeEvent: { actionName } }) => {
         if (actionName === 'increment') step(1);
         else if (actionName === 'decrement') step(-1);
-        else onOpen(rested);
+        else if (actionName === 'activate') onOpen?.(rested);
+        else actions?.find(({ name }) => name === actionName)?.run();
       }}
     >
-      <SoftEdges distances={DISTANCES} strengths={STRENGTHS} style={styles.whole}>
+      <SoftEdges distances={size.distances} strengths={size.strengths} style={styles.whole}>
         <Animated.ScrollView
           ref={list}
           onScroll={scroll}
           scrollEventThrottle={1}
-          onTouchStart={prepareTicks}
+          onTouchStart={() => {
+            prepareTicks();
+            onGrab?.();
+          }}
           contentOffset={start}
           contentContainerStyle={{ paddingVertical: room }}
           contentInsetAdjustmentBehavior="never"
-          snapToInterval={SPACING}
+          snapToInterval={spacing}
           decelerationRate={RUN_OUT}
           showsVerticalScrollIndicator={false}
           scrollsToTop={false}
@@ -212,47 +261,58 @@ export function Dial({
             <Name
               key={name.key}
               name={name}
+              size={size}
               onPress={() => {
                 if (Math.abs(position.value - index) > STANDING) {
                   turnTo(index, true);
                   return;
                 }
                 rest(index);
-                onOpen(index);
+                onOpen?.(index);
               }}
             />
           ))}
         </Animated.ScrollView>
       </SoftEdges>
-      <View style={[styles.mark, { top: height / 2 - MARK / 2 }]} pointerEvents="none">
-        <Mark height={MARK} />
+      <View style={[styles.mark, { top: (height - size.mark) / 2 }]} pointerEvents="none">
+        <Mark height={size.mark} />
       </View>
     </View>
   );
 }
 
-function Name({ name: { name, prefix }, onPress }: { name: DialName; onPress: () => void }) {
+function Name({
+  name: { name, prefix },
+  size,
+  onPress,
+}: {
+  name: DialName;
+  size: Measures;
+  onPress: () => void;
+}) {
   const accent = useAccent();
   const letters = name.length + (prefix === undefined ? 0 : prefix.length + 1);
-  const fontSize = Math.max(SMALLEST_NAME, Math.min(NAME_SIZE, (NAME_SIZE * FULL_SIZE_LETTERS) / letters));
+  const fontSize = Math.max(size.smallest, Math.min(size.name, (size.name * FULL_SIZE_LETTERS) / letters));
+  // Without its own height the line keeps the one of small text and cuts the letters off.
+  const lineHeight = size.line;
   return (
-    <Pressable onPress={onPress} style={styles.name}>
-      <Txt numberOfLines={1} style={[styles.text, { fontSize }]} maxFontSizeMultiplier={LARGEST_DIAL_TEXT}>
-        {prefix !== undefined && (
-          <Txt style={{ fontSize, lineHeight: NAME_LINE, color: accent }}>{`${prefix}  `}</Txt>
-        )}
+    <Pressable onPress={onPress} style={[styles.name, { height: size.spacing }]}>
+      <Txt
+        numberOfLines={1}
+        style={[styles.text, { fontSize, lineHeight }]}
+        maxFontSizeMultiplier={LARGEST_DIAL_TEXT}
+      >
+        {prefix !== undefined && <Txt style={{ fontSize, lineHeight, color: accent }}>{`${prefix}  `}</Txt>}
         {name}
       </Txt>
     </Pressable>
   );
 }
 
-const MARK = 32;
 const styles = StyleSheet.create({
   whole: { flex: 1 },
   mark: { position: 'absolute', left: MARGIN - 3 },
   name: {
-    height: SPACING,
     justifyContent: 'center',
     paddingLeft: MARGIN + MARK_ROOM - 3,
     paddingRight: MARGIN,
@@ -262,7 +322,5 @@ const styles = StyleSheet.create({
     fontFamily: FONT.regular,
     color: COLOR.chalk,
     letterSpacing: -0.4,
-    // Without its own height the line keeps the one of small text and cuts the letters off.
-    lineHeight: NAME_LINE,
   },
 });
