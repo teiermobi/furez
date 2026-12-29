@@ -45,6 +45,7 @@ import type {
   CameraBackup,
   CameraIdentity,
   Compressor,
+  Hasher,
   Journal,
   PendingOperation,
 } from './ports';
@@ -98,6 +99,21 @@ export interface BluetoothPlan {
 
 export type BluetoothStep = 'backup' | 'write' | 'verify';
 
+/** Why a backup was made, as it is stored with it. */
+export interface BackupReasons {
+  trial: string;
+  manual: string;
+  restore: string;
+  write: (label: string) => string;
+}
+
+const GERMAN_REASONS: BackupReasons = {
+  trial: 'Vor der Bluetooth-Probe',
+  manual: 'Von Hand über Bluetooth',
+  restore: 'Vor dem Zurückspielen über Bluetooth',
+  write: (label) => `Vor dem Schreiben von ${label} über Bluetooth`,
+};
+
 export interface BluetoothServiceDeps {
   bluetooth: BluetoothPort;
   compressor: Compressor;
@@ -110,6 +126,13 @@ export interface BluetoothServiceDeps {
   fsMap: FsMap;
   bankMap: BankMap;
   step: (step: BluetoothStep) => void;
+  /**
+   * For a device the camera cannot be connected to by cable, such as a phone. A body then counts as known without a
+   * USB backup: who it is comes from its own settings file, and later files are held against the first one stored.
+   * C1–C7 stay closed, because only USB backups prove their places.
+   */
+  withoutUsb?: { hasher: Hasher };
+  reasons?: BackupReasons;
 }
 
 /** A settings file that came over Bluetooth, with what is known about its camera. */
@@ -121,15 +144,23 @@ interface Reading {
   usb: CameraBackup[];
 }
 
+/** What a restore should leave in the camera, and the bytes that carry it. */
+interface Delivery {
+  label: string;
+  file: Uint8Array;
+  wire: Uint8Array;
+}
+
 /** More bytes than this changing by themselves is not a clock any more. */
 const MAX_LIVE = 32;
 /** Links drop after a restore; the camera is given this many chances to come back. */
 const RECONNECTS = 3;
+const SERIAL_VISIBLE_CHARACTERS = 4;
 
 /**
  * Recipes over Bluetooth. The camera only takes its whole settings file there, so the safety is stricter than over
- * USB: nothing is written before a backup over USB exists, an unchanged file has gone there and back, and the camera
- * has shown the same settings after being switched off and on. Every write makes a stored backup first, changes only
+ * USB: nothing is written before a backup over USB exists (see `withoutUsb` for the exception), an unchanged file has
+ * gone there and back, and the camera has shown the same settings after being switched off and on. Every write makes a stored backup first, changes only
  * proven places, reads everything back, and puts the very bytes of the backup back when anything differs.
  */
 export class BluetoothService {
@@ -143,8 +174,11 @@ export class BluetoothService {
   private closedHere = false;
   private stage: BluetoothStage | undefined;
   private busy = false;
+  private readonly reasons: BackupReasons;
 
-  constructor(private readonly deps: BluetoothServiceDeps) {}
+  constructor(private readonly deps: BluetoothServiceDeps) {
+    this.reasons = deps.reasons ?? GERMAN_REASONS;
+  }
 
   async overview(): Promise<Result<BluetoothOverview, CameraError>> {
     const state = await this.deps.bluetooth.state();
@@ -217,7 +251,7 @@ export class BluetoothService {
     const watched = await this.watch();
     if (!watched.ok) return watched;
     const { reading, live } = watched.value;
-    const backup = await this.store(reading, 'Vor der Bluetooth-Probe');
+    const backup = await this.store(reading, this.reasons.trial);
     if (!backup.ok) return backup;
     const operation = this.operation('Bluetooth-Probe', backup.value);
     await this.deps.journal.begin(operation);
@@ -276,8 +310,9 @@ export class BluetoothService {
   async readSlots(): Promise<Result<BluetoothSlots, CameraError>> {
     const reading = await this.read();
     if (!reading.ok) return reading;
-    const proven = this.proven(reading.value);
     const { file } = reading.value;
+    if (reading.value.usb.length === 0) return ok({ custom: [], fs: readFsSlots(this.deps.fsMap, file) });
+    const proven = this.proven(reading.value);
     const custom = readBankSlots(this.deps.bankMap, file, proven).map((slot, index): BluetoothCustomSlot => {
       const known = this.knownSettings(reading.value, index, proven);
       return {
@@ -313,7 +348,7 @@ export class BluetoothService {
     if (!reading.ok) return reading;
     const trust = await this.trustOf(reading.value);
     if (trust?.stage !== 'confirmed') return err(notTriedYet());
-    const backup = await this.store(reading.value, `Vor dem Schreiben von ${plan.label} über Bluetooth`);
+    const backup = await this.store(reading.value, this.reasons.write(plan.label));
     if (!backup.ok) return backup;
     const moved = differingOffsets(plan.base, reading.value.file).filter((at) => this.isRecipeOffset(at));
     if (moved.length > 0)
@@ -329,19 +364,77 @@ export class BluetoothService {
     const wire = await this.pack(wanted.value.file);
     if (!wire.ok) return wire;
 
-    const operation = this.operation(plan.label, backup.value);
+    return this.deliver(
+      { label: plan.label, file: wanted.value.file, wire: wire.value },
+      reading.value,
+      backup.value,
+      trust.live,
+    );
+  }
+
+  /** Stores the settings the camera has now. Writes nothing to it. */
+  backupNow(): Promise<Result<CameraBackup, CameraError>> {
+    return this.alone(async () => {
+      this.deps.step('backup');
+      const reading = await this.read();
+      return reading.ok ? this.store(reading.value, this.reasons.manual) : reading;
+    });
+  }
+
+  /** Puts a stored Bluetooth backup back, with every setting the camera had then, and stores the state before. */
+  restoreBackup(backupId: string): Promise<Result<WriteOutcome, CameraError>> {
+    return this.alone(() => this.restoreStored(backupId));
+  }
+
+  private async restoreStored(backupId: string): Promise<Result<WriteOutcome, CameraError>> {
+    const ready = await this.readyToWrite();
+    if (!ready.ok) return ready;
+    const wanted = await this.deps.backups.load(backupId);
+    if (!wanted?.wire) return err(cameraError('BACKUP_NOT_FOUND', 'Dieses Backup kam nicht über Bluetooth.'));
+    this.deps.step('backup');
+    const reading = await this.read();
+    if (!reading.ok) return reading;
+    const { identity } = reading.value;
+    if (identity.serialHash !== wanted.camera.serialHash)
+      return err(cameraError('OTHER_CAMERA', 'Dieses Backup stammt von einer anderen Kamera.'));
+    if (identity.firmware !== normalizeFirmware(wanted.camera.firmware))
+      return err(
+        cameraError('UNVERIFIED_FIRMWARE', 'Dieses Backup stammt von einer anderen Firmware der Kamera.'),
+      );
+    const trust = await this.trustOf(reading.value);
+    if (trust?.stage !== 'confirmed') return err(notTriedYet());
+    const backup = await this.store(reading.value, this.reasons.restore);
+    if (!backup.ok) return backup;
+    return this.deliver(
+      { label: 'Backup', file: wanted.settingsFile, wire: wanted.wire },
+      reading.value,
+      backup.value,
+      trust.live,
+    );
+  }
+
+  /** Sends a whole file, looks at what the camera has then, and puts `backup` back when it is anything else. */
+  private async deliver(
+    wanted: Delivery,
+    before: Reading,
+    backup: CameraBackup,
+    live: readonly number[],
+  ): Promise<Result<WriteOutcome, CameraError>> {
+    const { label } = wanted;
+    const operation = this.operation(label, backup);
     await this.deps.journal.begin(operation);
     this.deps.step('write');
-    const sent = await this.deps.bluetooth.restore(wire.value);
+    const sent = await this.deps.bluetooth.restore(wanted.wire);
     this.deps.step('verify');
     const after = await this.readAgain();
     // Without a look at the camera nothing is certain: the journal stays open and the view offers the way back.
-    if (!after.ok) return err(unverified(plan.label, after.error));
-    if (this.unexpected(wanted.value.file, after.value.file, trust.live).length === 0) {
+    if (!after.ok) return err(unverified(label, after.error));
+    const differences = this.unexpected(wanted.file, after.value.file, live);
+    if (differences.length === 0) {
       await this.deps.journal.finish(operation.id);
-      return ok({ label: plan.label, backupId: backup.value.id });
+      return ok({ label, backupId: backup.id });
     }
-    if (!sent.ok && this.unexpected(reading.value.file, after.value.file, trust.live).length === 0) {
+    if (!sent.ok && this.unexpected(before.file, after.value.file, live).length === 0) {
       await this.deps.journal.finish(operation.id);
       return err(
         cameraError(
@@ -351,13 +444,13 @@ export class BluetoothService {
         ),
       );
     }
-    const reason = offsetText(this.unexpected(wanted.value.file, after.value.file, trust.live));
-    const back = await this.putBack(backup.value, trust.live);
+    const reason = offsetText(differences);
+    const back = await this.putBack(backup, live);
     if (!back.ok)
       return err(
         cameraError(
           'ROLLBACK_FAILED',
-          `${plan.label} konnte nicht geprüft geschrieben und nicht zurückgesetzt werden. Das Backup liegt bereit: Bitte „Zurückspielen“ wählen.`,
+          `${label} konnte nicht geprüft geschrieben und nicht zurückgesetzt werden. Das Backup liegt bereit: Bitte „Zurückspielen“ wählen.`,
           `${reason} · ${back.error.message}`,
         ),
       );
@@ -365,7 +458,7 @@ export class BluetoothService {
     return err(
       cameraError(
         'VERIFY_FAILED_ROLLED_BACK',
-        `${plan.label} wurde nicht wie geplant übernommen. Der vorherige Zustand ist wiederhergestellt.`,
+        `${label} wurde nicht wie geplant übernommen. Der vorherige Zustand ist wiederhergestellt.`,
         reason,
       ),
     );
@@ -464,6 +557,8 @@ export class BluetoothService {
     if (fsIndex >= 0) return ok(patchFsSlot(this.deps.fsMap, reading.file, fsIndex, target, { name }));
     const index = this.deps.bankMap.slots.indexOf(label);
     if (index < 0) return err(cameraError('INVALID_PARAMS', `${label} gibt es nicht.`));
+    if (reading.usb.length === 0)
+      return err(cameraError('NEEDS_USB_BACKUP', 'C1 bis C7 gehen nur mit Backups über das Kabel.'));
     const proven = this.proven(reading);
     const current = this.knownSettings(reading, index, proven);
     const patch = patchBankSlot(this.deps.bankMap, reading.file, index, target, {
@@ -568,19 +663,46 @@ export class BluetoothService {
         ),
       );
     const usb = await this.usbBackups(file);
-    const [newest] = usb;
-    if (!newest)
+    const known = usb[0]?.camera ?? (await this.identityWithoutUsb(file));
+    if (!known)
       return err(
         cameraError(
           'NEEDS_USB_BACKUP',
           'Für Bluetooth braucht es zuerst ein Backup über das Kabel. Bitte die Kamera einmal per USB anschließen und „Jetzt sichern“ wählen.',
         ),
       );
-    // The part of the checksum no byte explains is the same for every file of one body.
-    const { excluded } = fsMap.checksum;
-    if (checksumRest(file, excluded) !== checksumRest(newest.settingsFile, excluded))
+    const identity = { ...known, firmware: this.firmware ?? '' };
+    const earlier = usb[0] ?? (await this.lastBluetoothBackup(identity));
+    if (earlier && !this.sameRest(file, earlier.settingsFile))
       return broken('Prüfsumme der Einstellungsdatei');
-    return ok({ file, wire, usb, identity: { ...newest.camera, firmware: this.firmware ?? '' } });
+    return ok({ file, wire, usb, identity });
+  }
+
+  /** The part of the checksum no byte explains is the same for every file of one body. */
+  private sameRest(a: Uint8Array, b: Uint8Array): boolean {
+    const { excluded } = this.deps.fsMap.checksum;
+    return checksumRest(a, excluded) === checksumRest(b, excluded);
+  }
+
+  /** Who the body is, from its own file. Only where a USB backup cannot be asked for. */
+  private async identityWithoutUsb(file: Uint8Array): Promise<CameraIdentity | undefined> {
+    const serial = settingsFileSerial(file);
+    if (!this.deps.withoutUsb || serial === '') return undefined;
+    return {
+      model: this.deps.fsMap.model,
+      firmware: this.firmware ?? '',
+      serialMasked:
+        serial.length > SERIAL_VISIBLE_CHARACTERS ? `…${serial.slice(-SERIAL_VISIBLE_CHARACTERS)}` : '…',
+      serialHash: await this.deps.withoutUsb.hasher.sha256(serial),
+    };
+  }
+
+  private async lastBluetoothBackup(identity: CameraIdentity): Promise<CameraBackup | undefined> {
+    const last = (await this.deps.backups.list()).find(
+      ({ camera }) =>
+        camera.serialHash === identity.serialHash && normalizeFirmware(camera.firmware) === identity.firmware,
+    );
+    return last && this.deps.backups.load(last.id);
   }
 
   /** Reads twice: what differs without a write is what the camera changes by itself. */
@@ -590,7 +712,11 @@ export class BluetoothService {
     const second = await this.read();
     if (!second.ok) return second;
     const live = this.unexpected(first.value.file, second.value.file, []);
-    if (live.length <= MAX_LIVE && !live.some((offset) => this.isRecipeOffset(offset)))
+    if (
+      live.length <= MAX_LIVE &&
+      !live.some((offset) => this.isRecipeOffset(offset)) &&
+      this.sameRest(first.value.file, second.value.file)
+    )
       return ok({ reading: second.value, live });
     return err(
       cameraError(

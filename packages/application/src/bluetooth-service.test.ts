@@ -5,6 +5,7 @@ import {
   normalizeSettings,
   parseBankMap,
   parseFsMap,
+  settingsFileSerial,
   type Recipe,
   type RecipeSettings,
 } from '@frs/domain';
@@ -53,8 +54,9 @@ const ids = { uuid: () => `00000000-0000-4000-8000-${String(++counter).padStart(
 let minute = 0;
 const clock = { now: () => new Date(Date.UTC(2026, 11, 29, 10, minute++)) };
 
-function setup(options: { firmware?: string } = {}) {
-  const camera = new SimulatedCamera({ map: fsMap, bankMap, ...options });
+function setup(options: { firmware?: string; withoutUsb?: boolean } = {}) {
+  const { withoutUsb, ...body } = options;
+  const camera = new SimulatedCamera({ map: fsMap, bankMap, ...body });
   const backups = new MemoryBackupStore();
   const usb = new CameraService({
     camera,
@@ -82,6 +84,7 @@ function setup(options: { firmware?: string } = {}) {
       fsMap,
       bankMap,
       step: (step) => steps.push(step),
+      ...(withoutUsb ? { withoutUsb: { hasher: webCryptoHasher } } : {}),
     });
   return { camera, usb, backups, bluetooth, journal, trust, steps, create, service: create() };
 }
@@ -413,5 +416,134 @@ describe('recipes over Bluetooth', () => {
     await all.service.disconnect();
     const overview = await all.service.overview();
     expect(overview.ok && overview.value.stage).toBeUndefined();
+  });
+});
+
+describe('putting a stored backup back', () => {
+  const bright = { filmSimulation: 'velvia', color: 3 } as const;
+
+  it('stores the state before, restores the bytes of then and checks them', async () => {
+    const all = await unlocked();
+    const before = await all.service.readSlots();
+    const kept = await all.service.backupNow();
+    if (!kept.ok) throw new Error(kept.error.message);
+    expect(kept.value.reason).toBe('Von Hand über Bluetooth');
+    await all.service.execute(await planned(all, 'FS1', recipe('Marktplatz', bright)));
+    expect(await all.service.readSlots()).not.toEqual(before);
+    all.steps.length = 0;
+    expect((await all.service.restoreBackup(kept.value.id)).ok).toBe(true);
+    expect(all.steps).toEqual(['backup', 'write', 'verify']);
+    expect(await all.service.readSlots()).toEqual(before);
+    expect(all.backups.backups.at(-1)?.reason).toBe('Vor dem Zurückspielen über Bluetooth');
+    expect(await all.journal.pending()).toEqual([]);
+  });
+
+  it('goes back to the state before when the camera shows something else', async () => {
+    const all = await unlocked();
+    const kept = await all.service.backupNow();
+    await all.service.execute(await planned(all, 'FS1', recipe('Marktplatz', bright)));
+    const before = await all.service.readSlots();
+    all.bluetooth.faults.corruptRestores = 1;
+    expect(kind(await all.service.restoreBackup(kept.ok ? kept.value.id : ''))).toBe(
+      'VERIFY_FAILED_ROLLED_BACK',
+    );
+    expect(await all.service.readSlots()).toEqual(before);
+  });
+
+  it('refuses before the trial, without a Bluetooth backup, for another body and for another firmware', async () => {
+    const fresh = await connected();
+    expect(kind(await fresh.service.restoreBackup('x'))).toBe('NOT_TRIED_YET');
+    const all = await unlocked();
+    const [usb] = all.backups.backups;
+    expect(kind(await all.service.restoreBackup(usb!.id))).toBe('BACKUP_NOT_FOUND');
+    const kept = all.backups.backups.find((backup) => backup.wire)!;
+    await all.backups.save({ ...kept, id: 'other', camera: { ...kept.camera, serialHash: 'other' } });
+    expect(kind(await all.service.restoreBackup('other'))).toBe('OTHER_CAMERA');
+    await all.backups.save({ ...kept, id: 'old', camera: { ...kept.camera, firmware: '1.10' } });
+    expect(kind(await all.service.restoreBackup('old'))).toBe('UNVERIFIED_FIRMWARE');
+    expect(all.bluetooth.calls.filter((call) => call === 'restore')).toHaveLength(1);
+  });
+});
+
+describe('on a device without a cable', () => {
+  /** Never had a cable in, and the trial passed. */
+  async function cordless(): Promise<Setup> {
+    const all = setup({ withoutUsb: true });
+    all.camera.plug(false);
+    expect(await all.service.connect('sim-0001')).toEqual({ ok: true, value: 'none' });
+    expect(await all.service.tryOut()).toEqual({ ok: true, value: 'returned' });
+    all.bluetooth.powerCycle();
+    await all.service.connect('sim-0001');
+    expect(await all.service.confirmTrial()).toEqual({ ok: true, value: 'confirmed' });
+    return all;
+  }
+
+  it('knows the body from its own file, and stores no serial number next to it', async () => {
+    const all = await cordless();
+    const [kept] = all.backups.backups;
+    const serial = settingsFileSerial(kept!.settingsFile);
+    expect(kept?.camera).toEqual({
+      model: 'X-E5',
+      firmware: '1.12',
+      serialMasked: `…${serial.slice(-4)}`,
+      serialHash: await webCryptoHasher.sha256(serial),
+    });
+    expect(JSON.stringify([all.trust.entries, kept?.camera])).not.toContain(serial);
+  });
+
+  it('still wants the whole trial before the first recipe', async () => {
+    const all = setup({ withoutUsb: true });
+    all.camera.plug(false);
+    await all.service.connect('sim-0001');
+    expect(kind(await all.service.prepare('FS1', recipe('A')))).toBe('NOT_TRIED_YET');
+    await all.service.tryOut();
+    expect(kind(await all.service.prepare('FS1', recipe('A')))).toBe('NOT_TRIED_YET');
+    expect(kind(await all.service.confirmTrial())).toBe('NOT_TRIED_YET');
+    expect(all.bluetooth.calls.filter((call) => call === 'restore')).toHaveLength(1);
+  });
+
+  it('writes FS1 to FS3 and leaves C1 to C7 closed', async () => {
+    const all = await cordless();
+    const plan = await planned(all, 'FS2', recipe('Marktplatz', { filmSimulation: 'velvia' }));
+    expect((await all.service.execute(plan)).ok).toBe(true);
+    const slots = await all.service.readSlots();
+    expect(slots.ok && slots.value.custom).toEqual([]);
+    expect(slots.ok && slots.value.fs[1]).toMatchObject({ name: 'Marktplatz' });
+    expect(kind(await all.service.prepare('C1', recipe('A')))).toBe('NEEDS_USB_BACKUP');
+  });
+
+  it('holds every later file against the first one stored', async () => {
+    const all = await cordless();
+    const file = all.camera.peekFile();
+    file[0x5000] = 1;
+    all.camera.replaceFile(file);
+    expect(kind(await all.service.readSlots())).toBe('TRANSFER_FAILED');
+  });
+
+  it('writes nothing when two files in a row do not fit together', async () => {
+    const all = setup({ withoutUsb: true });
+    all.camera.plug(false);
+    await all.service.connect('sim-0001');
+    const backup = all.bluetooth.backup.bind(all.bluetooth);
+    let reads = 0;
+    all.bluetooth.backup = () => {
+      if (++reads === 2) {
+        const file = all.camera.peekFile();
+        file[0x5000] = 1;
+        all.camera.replaceFile(file);
+      }
+      return backup();
+    };
+    expect(kind(await all.service.tryOut())).toBe('TRANSFER_FAILED');
+    expect(all.bluetooth.calls).not.toContain('restore');
+  });
+
+  it('does not take a file without a serial number', async () => {
+    const all = setup({ withoutUsb: true });
+    all.camera.plug(false);
+    const file = all.camera.peekFile();
+    file.fill(0, 0x34, 0x54);
+    all.camera.replaceFile(file);
+    expect(kind(await all.service.connect('sim-0001'))).toBe('NEEDS_USB_BACKUP');
   });
 });
