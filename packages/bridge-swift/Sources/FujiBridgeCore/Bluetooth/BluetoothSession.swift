@@ -118,7 +118,7 @@ public actor BluetoothSession {
         let firmware = try await readProtected(.firmware, over: link, until: deadline)
         try await Task.sleep(for: timing.settle)
         guard await link.isOpen else { throw LinkError.closed }
-        return BluetoothIdentity(model: Self.text(model), firmware: Self.text(firmware))
+        return BluetoothIdentity(reported: Self.text(model), firmware: Self.text(firmware))
     }
 
     private func require(_ characteristics: [FujiCharacteristic], on link: any GattLink) async throws {
