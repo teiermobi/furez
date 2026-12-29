@@ -54,8 +54,17 @@ final class Tour: XCTestCase {
     settle()
   }
 
+  /// The first start: the page that says what this is, and the three examples.
+  private func begin() {
+    find(say("Mit drei Beispielen beginnen", "Begin with three examples")).tap()
+    _ = dial
+    settle()
+  }
+
   func testRecipes() {
     settle(1.5)
+    shot("anfang")
+    begin()
     shot("rad")
     XCTAssertTrue("\(dial.value ?? "")".contains(say("Stadt am Tag", "City by Day")), "\(dial.value ?? "")")
     // Held between two names, the picture lies between their looks.
@@ -82,22 +91,27 @@ final class Tour: XCTestCase {
     settle()
     shot("rezept-lichter")
     highlights.tap()
-    let balance = row(say("Weißabgleich", "White balance"))
-    balance.tap()
+    let shift = row(say("WB-Verschiebung", "White balance shift"))
+    shift.tap()
+    find(say("Rot", "Red")).coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)).tap()
     settle()
-    shot("rezept-weissabgleich")
-    balance.tap()
+    shot("rezept-verschiebung")
+    shift.tap()
 
-    let film = row(say("Filmsimulation", "Film simulation"))
-    for _ in 0..<4 where !film.isHittable { app.swipeDown(velocity: .slow) }
-    film.tap()
-    let films = find(say("Filmsimulation", "Film simulation"))
-    settle()
-    films.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6)).tap()
-    settle()
-    shot("film")
-    find(say("Zurück", "Back")).tap()
-    settle()
+    for (name, picture) in [
+      (say("Weißabgleich", "White balance"), "weissabgleich"), (say("Filmsimulation", "Film simulation"), "film"),
+    ] {
+      let entry = row(name)
+      for _ in 0..<4 where !entry.isHittable { app.swipeDown(velocity: .slow) }
+      entry.tap()
+      _ = find(name)
+      settle()
+      app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.58)).tap()
+      settle(1)
+      shot(picture)
+      find(say("Zurück", "Back")).tap()
+      settle()
+    }
     find(say("Änderungen zurücknehmen", "Undo changes")).tap()
     settle()
     XCTAssertFalse(app.buttons[say("Änderungen zurücknehmen", "Undo changes")].exists)
@@ -118,6 +132,7 @@ final class Tour: XCTestCase {
   }
 
   func testAdd() {
+    // From the empty page, without the examples.
     find(say("Rezept hinzufügen", "Add recipe")).tap()
     settle()
     shot("hinzufuegen")
@@ -152,8 +167,9 @@ final class Tour: XCTestCase {
 
   /// The preview on a photo from the library. run.sh puts a sample there.
   func testOwnPhoto() {
+    begin()
     openRecipe()
-    find(say("Eigenes", "My photo")).tap()
+    find(say("Eigenes", "Your own")).tap()
     let photo = app.images.matching(NSPredicate(format: "identifier BEGINSWITH 'PXG'")).firstMatch
     if !photo.waitForExistence(timeout: 20) {
       print(app.debugDescription)
@@ -161,24 +177,22 @@ final class Tour: XCTestCase {
     }
     settle()
     photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-    let own = find(say("Eigenes", "My photo"), 20)
+    let own = find(say("Eigenes", "Your own"), 20)
     for _ in 0..<40 where !own.isSelected { settle(0.3) }
     XCTAssertTrue(own.isSelected)
     settle(1.2)
     shot("eigenes-foto")
   }
 
-  /// Without the simulated camera nothing touches Bluetooth, and so nothing asks for it, before someone looks for one.
+  /// The app starts with the real camera. Nothing touches Bluetooth, and so nothing asks for it, before someone looks for
+  /// a camera.
   func testNoBluetooth() {
     find(say("Einstellungen", "Settings")).tap()
     let simulated = app.switches[say("Simulierte Kamera", "Simulated camera")].firstMatch
     XCTAssertTrue(simulated.waitForExistence(timeout: 8))
-    simulated.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-    settle()
-    shot("simulation-aus")
     XCTAssertEqual("\(simulated.value ?? "")", "0")
     find(say("Kamera", "Camera")).tap()
-    let search = find(say("Kamera suchen", "Find camera"))
+    let search = find(say("Schon gekoppelt", "Already paired"))
     settle(2)
     let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     XCTAssertFalse(system.alerts.firstMatch.exists)
@@ -186,10 +200,11 @@ final class Tour: XCTestCase {
     search.tap()
     settle(3)
     shot("ohne-bluetooth")
-    XCTAssertTrue(find(say("Kamera suchen", "Find camera")).isEnabled)
+    XCTAssertTrue(search.isEnabled)
   }
 
   func testSettings() {
+    begin()
     find(say("Einstellungen", "Settings")).tap()
     settle()
     shot("einstellungen")
@@ -206,6 +221,7 @@ final class Tour: XCTestCase {
   }
 
   func testCamera() {
+    begin()
     find(say("Kamera", "Camera")).tap()
     settle()
     shot("kamera-start")
@@ -219,6 +235,15 @@ final class Tour: XCTestCase {
     openRecipe()
     find(say("Auf die Kamera", "Send to camera")).tap()
 
+    find(say("Kamera verbinden", "Connect camera")).tap()
+    settle()
+    shot("kamera-einschalten")
+    find(say("Weiter", "Next")).tap()
+    settle()
+    shot("kamera-taste")
+    find(say("Weiter", "Next")).tap()
+    settle()
+    shot("kamera-kopplung")
     find(say("Kamera suchen", "Find camera")).tap()
     _ = find(say("Vergleiche die sechs Ziffern", "Compare the six digits"))
     shot("kamera-koppeln")
@@ -273,5 +298,130 @@ final class Tour: XCTestCase {
     find(say("Rezepte", "Recipes")).tap()
     settle()
     shot("rad-am-ende")
+  }
+
+  /// Says when something was done, for frames.mjs.
+  private func timed(_ name: String, _ action: () -> Void) {
+    settle(1.5)
+    let from = Date()
+    action()
+    print("FRAMES \(name) \(Int(from.timeIntervalSince1970 * 1000)) \(Int(Date().timeIntervalSince1970 * 1000))")
+  }
+
+  private func drag(_ from: XCUICoordinate, _ dx: Double, _ dy: Double, _ speed: XCUIGestureVelocity, hold: TimeInterval = 0) {
+    from.press(
+      forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: dx, dy: dy)), withVelocity: speed,
+      thenHoldForDuration: hold)
+  }
+
+  private var middle: XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5)) }
+
+  /// The movements that have to be smooth, one after the other. Not part of the walk: `ONLY=testFrames`.
+  func testFrames() {
+    begin()
+    settle(3)
+    timed("standing") { settle(3) }
+    timed("dial") {
+      for _ in 0..<3 {
+        drag(middle, 0, -260, .slow)
+        drag(middle, 0, 260, .slow)
+      }
+    }
+    timed("open-and-close") {
+      for _ in 0..<3 {
+        openRecipe()
+        find(say("Zurück", "Back")).tap()
+        settle()
+      }
+    }
+    openRecipe()
+    row(say("Filmsimulation", "Film simulation")).tap()
+    timed("film-dial") {
+      for _ in 0..<3 {
+        drag(middle, 0, -420, .fast)
+        settle(1)
+        drag(middle, 0, 420, .fast)
+        settle(1)
+      }
+    }
+    find(say("Zurück", "Back")).tap()
+    let highlights = row(say("Lichter", "Highlights"))
+    scrollTo(highlights)
+    timed("rows") {
+      for _ in 0..<3 {
+        highlights.tap()
+        settle()
+        highlights.tap()
+        settle()
+      }
+    }
+    highlights.tap()
+    settle()
+    let scale = find(say("Lichter", "Highlights")).coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5))
+    timed("value-scale") {
+      for _ in 0..<3 {
+        drag(scale, 130, 0, .slow)
+        drag(scale, -130, 0, .slow)
+      }
+    }
+    find(say("Zurück", "Back")).tap()
+    settle()
+    timed("tabs") {
+      for _ in 0..<3 {
+        find(say("Kamera", "Camera")).tap()
+        settle(0.6)
+        find(say("Einstellungen", "Settings")).tap()
+        settle(0.6)
+        find(say("Rezepte", "Recipes")).tap()
+        settle(0.6)
+      }
+    }
+    settle(1)
+    XCUIDevice.shared.press(.home)
+    settle(3)
+  }
+
+  /// Nothing but the dial, long enough to look at the app from outside with `sample`. Not part of the walk.
+  func testSpin() {
+    if app.buttons[say("Mit drei Beispielen beginnen", "Begin with three examples")].waitForExistence(timeout: 3) { begin() }
+    openRecipe()
+    row(say("Filmsimulation", "Film simulation")).tap()
+    settle(2)
+    try? "now".write(toFile: "\(shots ?? NSTemporaryDirectory())/spinning", atomically: true, encoding: .utf8)
+    for _ in 0..<5 {
+      drag(middle, 0, -420, .default)
+      drag(middle, 0, 420, .default)
+    }
+  }
+
+  /// The same in one go, for a film: run.sh records it.
+  func testFilm() {
+    begin()
+    settle(1.5)
+    drag(middle, 0, -78, .slow)
+    settle(1.1)
+    drag(middle, 0, -78, .slow)
+    settle(1.1)
+    drag(middle, 0, 170, .default)
+    settle(1.3)
+    openRecipe()
+    settle(0.6)
+    let highlights = row(say("Lichter", "Highlights"))
+    scrollTo(highlights)
+    highlights.tap()
+    settle()
+    let scale = find(say("Lichter", "Highlights")).coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5))
+    drag(scale, 120, 0, .slow, hold: 0.4)
+    settle(0.4)
+    drag(scale, -160, 0, .slow, hold: 0.4)
+    settle(0.8)
+    find(say("Zurück", "Back")).tap()
+    settle(1.2)
+    find(say("Kamera", "Camera")).tap()
+    settle(1.6)
+    find(say("Einstellungen", "Settings")).tap()
+    settle(1.4)
+    find(say("Rezepte", "Recipes")).tap()
+    settle(1.4)
   }
 }

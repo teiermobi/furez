@@ -13,8 +13,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$out"
 cp "$here/morning-walk.fujirecipe" "$out"
 [ -d "$out/Tour.xcodeproj" ] || ruby "$here/make-project.rb" "$out"
-xcodebuild build-for-testing -quiet -project "$out/Tour.xcodeproj" -scheme Tour -sdk iphonesimulator \
-  -destination 'generic/platform=iOS Simulator' -derivedDataPath "$out/dd" -jobs 4 ARCHS=arm64
+nice -n 12 xcodebuild build-for-testing -quiet -project "$out/Tour.xcodeproj" -scheme Tour -sdk iphonesimulator \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath "$out/dd" -jobs 3 ARCHS=arm64
 
 walk() {
   device=$1
@@ -29,6 +29,10 @@ walk() {
       xcrun simctl uninstall "$device" io.github.teiermobi.furez || true
       xcrun simctl install "$device" "$app"
       rm -rf "$shots/$part.xcresult"
+      if [ "$part" = testFilm ]; then
+        xcrun simctl io "$device" recordVideo --codec h264 --force "$shots/film.mp4" 2>/dev/null &
+        film=$!
+      fi
       [ "$part" != testFile ] || (sleep 20 && xcrun simctl openurl "$device" "file://$out/morning-walk.fujirecipe") &
       TEST_RUNNER_SHOTS=$shots TEST_RUNNER_LANGUAGE=$language xcodebuild test-without-building \
         -project "$out/Tour.xcodeproj" -scheme Tour -destination "platform=iOS Simulator,name=$device" \
@@ -37,7 +41,11 @@ walk() {
         echo "$device $language $part: failed"
         grep -E 'error:|fehlt' "$shots/part.txt" | sort -u | head -5
       }
+      [ "$part" != testFilm ] || kill -INT "$film"
       cat "$shots/part.txt" >>"$shots/log.txt"
+      if [ "$part" = testFrames ]; then
+        cp "$(xcrun simctl get_app_container "$device" io.github.teiermobi.furez data)/Documents/frames.json" "$shots"
+      fi
     done
   done
 }
