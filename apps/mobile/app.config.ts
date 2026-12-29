@@ -1,4 +1,5 @@
 import type { ExpoConfig } from 'expo/config';
+import { withPlainPaths } from './plugins/plain-paths.ts';
 import english from './src/i18n/system/en.json';
 
 /*
@@ -86,4 +87,4 @@ const config: ExpoConfig = {
   ],
 };
 
-export default config;
+export default withPlainPaths(config);

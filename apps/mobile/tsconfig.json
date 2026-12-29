@@ -7,6 +7,7 @@
     "esModuleInterop": true,
     "customConditions": ["react-native"],
     "types": [],
+    "allowImportingTsExtensions": true,
     "paths": {
       "@frs/domain": ["../../packages/domain/src/index.ts"],
       "@frs/domain/maps/*": ["../../packages/domain/maps/*"],
@@ -14,5 +15,5 @@
       "zod": ["./node_modules/zod"]
     }
   },
-  "include": ["src", "modules", "*.d.ts", "../../packages/domain/src/platform.d.ts"]
+  "include": ["app.config.ts", "plugins", "src", "modules", "*.d.ts", "../../packages/domain/src/platform.d.ts"]
 }
