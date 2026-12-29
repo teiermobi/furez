@@ -28,6 +28,10 @@ actor FakePhotoCamera: CameraNetworkAccess {
     var refusesSmallCopies = false
     var refusesJoin = false
     var unreachable = 0
+    /// Attempts at a time when the system still asks for permission.
+    var notPermitted = 0
+    /// Says nothing more from this kind of question on.
+    var silentAt: String?
     /// Sends at most this many bytes of a file at once.
     var largestPiece = Int.max
     /// Ends every file here.
@@ -60,6 +64,10 @@ actor FakePhotoCamera: CameraNetworkAccess {
 
     func socket(within limit: Duration) async throws -> any CameraSocket {
         sockets += 1
+        if notPermitted > 0 {
+            notPermitted -= 1
+            throw BridgeError.localNetworkDenied
+        }
         if unreachable > 0 {
             unreachable -= 1
             throw LinkError.timeout
@@ -122,6 +130,7 @@ actor FakePhotoCamera: CameraNetworkAccess {
     private func answer(_ code: UInt16, _ id: UInt32, _ parameters: [UInt32], _ payload: Data?) {
         questions.append(([code].map { String(format: "%04X", $0) } + parameters.map { String(format: "%X", $0) }).joined(separator: " "))
         let first = parameters.first ?? 0
+        if let silentAt, questions.last?.hasPrefix(silentAt) == true { return fail("silent") }
         if code == 0x1002 {
             hasSession = true
             return reply(0x2001, id)

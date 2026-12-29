@@ -38,7 +38,8 @@ final class PhotoSessionTests: XCTestCase {
         var timing = PhotoSession.Timing()
         (timing.launch, timing.launchRetry, timing.reach) = (.milliseconds(50), .milliseconds(1), .milliseconds(200))
         (timing.retry, timing.settle, timing.busy, timing.look) = (.milliseconds(1), .zero, .milliseconds(1), .milliseconds(1))
-        (timing.permission, timing.idle) = (.milliseconds(200), .seconds(60))
+        (timing.permission, timing.permit, timing.idle) = (.milliseconds(200), .milliseconds(200), .seconds(60))
+        timing.answer = .milliseconds(20)
         let (notes, stages, progress) = (Notes(), Notes(), Notes())
         let session = PhotoSession(
             bluetooth: BluetoothSession(radio: FakeRadio(camera: bluetooth), timing: link, note: { notes.add($0) }),
@@ -154,6 +155,16 @@ final class PhotoSessionTests: XCTestCase {
         XCTAssertEqual(sockets, 4)
     }
 
+    func testWaitsWhileTheSystemAsksForPermission() async throws {
+        let it = await setup()
+        await it.camera.configure { $0.notPermitted = 3 }
+        _ = try await it.session.open()
+        XCTAssertEqual(it.stages.all, ["bluetooth", "network", "permit", "camera", "open"])
+        await it.session.close()
+        await it.camera.configure { $0.notPermitted = .max }
+        await assertFails(.localNetworkDenied) { try await it.session.open() }
+    }
+
     func testLeavesTheNetworkWhenTheCameraNeverAnswers() async throws {
         let it = await setup()
         await it.camera.configure { $0.unreachable = .max }
@@ -263,8 +274,44 @@ final class PhotoSessionTests: XCTestCase {
             try await group.waitForAll()
         }
         XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("a.JPG")), Self.files[3]?.data)
-        let failure = await it.camera.failure
+        let (failure, questions) = (await it.camera.failure, await it.camera.questions)
         XCTAssertNil(failure)
+        for (index, question) in questions.enumerated() where question.hasPrefix("100A ") {
+            XCTAssertEqual(questions[index - 1], "1008 " + question.dropFirst(5), "asked about right before")
+        }
+    }
+
+    /// An X-E5 1.12 fell silent for good when small copies of other pictures came between the pieces of a file.
+    func testNothingComesBetweenThePiecesOfAFile() async throws {
+        let it = await setup()
+        _ = try await it.session.open()
+        _ = try await it.session.files(from: 0, count: 3)
+        let (folder, session) = (try folder(), it.session)
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for round in 0..<3 {
+                group.addTask { _ = try await session.thumbnail(handle: 9) }
+                group.addTask { _ = try await session.download(handle: 3, to: folder, as: "\(round).JPG") }
+                group.addTask { _ = try await session.preview(handle: 5) }
+                group.addTask { _ = try await session.read(handle: 9, offset: 0, length: 400) }
+            }
+            try await group.waitForAll()
+        }
+        let questions = await it.camera.questions
+        let starts = questions.indices.filter { questions[$0].hasPrefix("101B 3 0 100000") }.suffix(3)
+        XCTAssertEqual(starts.count, 3)
+        for start in starts {
+            XCTAssertEqual(questions[start - 1], "1008 3")
+            XCTAssertEqual(questions[start...].prefix(3).filter { $0.hasPrefix("101B 3 ") }.count, 3)
+        }
+    }
+
+    func testTheLogNamesTheQuestionThatStayedUnanswered() async throws {
+        let it = await setup()
+        _ = try await it.session.open()
+        await it.camera.configure { $0.silentAt = "100A" }
+        await assertFails(.photosLost) { try await it.session.thumbnail(handle: 9) }
+        let line = try XCTUnwrap(it.notes.all.first { $0.hasPrefix("Photos: last questions") })
+        XCTAssertNotNil(line.range(of: #"0x1016\(D227\) \d+ ms, 0x1008 \d+ ms, 0x100A unanswered \d+ ms$"#, options: .regularExpression), line)
     }
 
     func testASmallCopyForTheScreenAndTheOriginalAfterIt() async throws {
@@ -280,6 +327,11 @@ final class PhotoSessionTests: XCTestCase {
         await it.camera.configure { $0.files[3]?.small = Data([0xFF, 0xD8]) + Data(count: 510) }
         let even = try await it.session.preview(handle: 3)
         XCTAssertEqual(even.count, 512)
+        await it.camera.configure { $0.files[3]?.small = Data([0xFF, 0xD8]) + Data(count: 700) + Data([0xFF, 0xD9]) }
+        let before = await it.camera.pieces
+        _ = try await it.session.preview(handle: 3)
+        let pieces = await it.camera.pieces - before
+        XCTAssertEqual(pieces, 1, "the picture says itself where it ends")
         await it.camera.configure { $0.refusesSmallCopies = true }
         await assertFails(.ptp(operation: .setDevicePropValue, response: .devicePropNotSupported)) { try await session.preview(handle: 3) }
         let (stage, failure) = (await it.session.currentStage, await it.camera.failure)

@@ -13,6 +13,8 @@ public actor PhotoSession {
         public var socket: Duration = .seconds(5)
         public var retry: Duration = .seconds(1)
         public var answer: Duration = .seconds(10)
+        /// How long someone may take to answer the system's question about the local network.
+        public var permit: Duration = .seconds(60)
         /// How long someone may take to press OK on the camera.
         public var permission: Duration = .seconds(90)
         /// One piece of a file.
@@ -23,6 +25,8 @@ public actor PhotoSession {
         public var looks = 12
         /// The camera closes its network when it hears nothing for a while.
         public var idle: Duration = .seconds(3)
+        /// One question on the way out.
+        public var goodbye: Duration = .seconds(2)
 
         public init() {}
     }
@@ -34,6 +38,8 @@ public actor PhotoSession {
         case bluetooth
         /// The camera opens its Wi-Fi, and this device joins it.
         case network
+        /// The system waits for the permission to reach devices on the local network.
+        case permit
         /// Asking the camera for its list.
         case camera
         /// The camera waits for OK.
@@ -170,11 +176,12 @@ public actor PhotoSession {
         let start = ContinuousClock.now
         var last: any Error = BridgeError.photosLost
         var attempt = 0
-        while ContinuousClock.now - start < timing.reach {
+        var limit = timing.reach
+        while ContinuousClock.now - start < limit {
             attempt += 1
             do {
                 let socket = try await access.socket(within: timing.socket)
-                let connection = PhotoConnection(socket: socket, patience: timing.answer)
+                let connection = PhotoConnection(socket: socket, patience: timing.answer, note: note)
                 do {
                     try check(own)
                     try await connection.open(as: clientName, busy: timing.busy, settle: timing.settle)
@@ -185,7 +192,13 @@ public actor PhotoSession {
                     throw error
                 }
             } catch BridgeError.localNetworkDenied {
-                throw BridgeError.localNetworkDenied
+                // The system says so from the moment it asks, long before anyone has answered.
+                last = BridgeError.localNetworkDenied
+                if stage != .permit, own == round {
+                    note("Photos: the system asks for permission")
+                    limit = ContinuousClock.now - start + timing.permit
+                    enter(.permit)
+                }
             } catch {
                 last = error
             }
@@ -193,6 +206,7 @@ public actor PhotoSession {
             try await Task.sleep(for: timing.retry)
         }
         note("Photos: not reached after \(attempt) attempts, last \(Self.word(last))")
+        if case BridgeError.localNetworkDenied = last { throw last }
         throw BridgeError.networkJoinFailed("Die Kamera antwortet dort nicht")
     }
 

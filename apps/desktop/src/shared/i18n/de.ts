@@ -561,6 +561,7 @@ export const de = {
       waking: 'Kamera eingeschaltet lassen.',
       joining: 'Die Kamera öffnet ihr WLAN, und der Mac wechselt dorthin. Das dauert ein paar Sekunden.',
       asking: 'Die Kamera sucht ihre Fotos zusammen.',
+      permit: 'macOS fragt, ob FUREZ Geräte in deinem lokalen Netzwerk finden darf. Wähle dort *Erlauben*.',
       confirm: 'Die Kamera fragt, ob dieser Mac ihre Fotos sehen darf. Bestätige es dort mit *MENU/OK*.',
       setUp: 'Kamera koppeln',
       rest: 'Fünf Minuten lang wurde nichts angesehen. Damit der Mac wieder ins Internet kommt, hat die App getrennt.',

@@ -13,17 +13,22 @@ actor PhotoConnection {
     /// More than one window of a file with its header; a longer announcement is no container.
     private static let largestPacket = 16 * 1024 * 1024
     private static let busyAnswers = 5
+    private static let trailLength = 12
 
     private let socket: any CameraSocket
     private let patience: Duration
+    private let note: @Sendable (String) -> Void
     private let lock = AsyncLock()
     private var transaction: UInt32 = 0
     private var isBroken = false
     private(set) var lastAnswer = ContinuousClock.now
+    /// The latest questions and how long each took, for the log: a camera that falls silent does not say why.
+    private var trail: [String] = []
 
-    init(socket: any CameraSocket, patience: Duration) {
+    init(socket: any CameraSocket, patience: Duration, note: @escaping @Sendable (String) -> Void = { _ in }) {
         self.socket = socket
         self.patience = patience
+        self.note = note
     }
 
     /// Greets the camera and opens the session. `busy` waits between two greetings the camera turned away.
@@ -78,6 +83,7 @@ actor PhotoConnection {
         guard !isBroken else { throw BridgeError.photosLost }
         transaction += 1
         let own = transaction
+        let asked = ContinuousClock.now
         var out = PTPCommand(operation: operation, parameters: parameters, transactionID: own).encoded()
         if let dataOut { out.append(Self.container(.data, operation.rawValue, own, dataOut)) }
         do {
@@ -97,14 +103,31 @@ actor PhotoConnection {
                 }
                 guard kind == .response else { throw BridgeError.malformed("Container der Art \(kind.map(\.rawValue) ?? 0)") }
                 lastAnswer = .now
-                return PTPReply(response: try PTPResponse.decode(answer).code, data: data)
+                let reply = PTPReply(response: try PTPResponse.decode(answer).code, data: data)
+                keep(Self.name(operation, parameters) + (reply.isOK ? "" : " \(reply.response.hex)"), since: asked)
+                return reply
             }
         } catch {
+            keep(Self.name(operation, parameters) + " unanswered", since: asked)
+            note("Photos: last questions " + trail.joined(separator: ", "))
             // What the camera says next could belong to this question.
             isBroken = true
             await socket.close()
             throw error
         }
+    }
+
+    private func keep(_ question: String, since asked: ContinuousClock.Instant) {
+        trail.append(String(format: "%@ %.0f ms", question, (ContinuousClock.now - asked) / .milliseconds(1)))
+        if trail.count > Self.trailLength { trail.removeFirst() }
+    }
+
+    /// Properties by their number. Which file, or what was set, stays out.
+    private static func name(_ operation: PTPOperationCode, _ parameters: [UInt32]) -> String {
+        guard operation == .getDevicePropValue || operation == .setDevicePropValue, let property = parameters.first else {
+            return operation.hex
+        }
+        return operation.hex + String(format: "(%04X)", property)
     }
 
     private func packet(within limit: Duration) async throws -> Data {

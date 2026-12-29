@@ -88,10 +88,11 @@ export interface MediaPort {
 }
 
 /**
- * On the way to the photos without a cable: Bluetooth wakes the camera, it opens its own Wi-Fi, this device joins it,
- * the camera is asked for its list and may want OK pressed on it first.
+ * On the way to the photos without a cable: Bluetooth wakes the camera, it opens its own Wi-Fi, this device joins it
+ * (the system may first want permission for the local network), the camera is asked for its list and may want OK
+ * pressed on it first.
  */
-export type WirelessStage = 'closed' | 'bluetooth' | 'network' | 'camera' | 'confirm' | 'open';
+export type WirelessStage = 'closed' | 'bluetooth' | 'network' | 'permit' | 'camera' | 'confirm' | 'open';
 
 /** The camera's photos over its own Wi-Fi. While it is open, this device is not on its usual network. */
 export interface WirelessPort extends Required<Omit<MediaPort, 'list'>> {
