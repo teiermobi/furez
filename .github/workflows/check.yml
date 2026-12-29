@@ -37,6 +37,7 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
+      - run: npm test
       - run: npm run bridge:test
       - run: npm run app:build
 
