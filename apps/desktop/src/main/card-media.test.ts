@@ -101,14 +101,18 @@ describe('FolderMedia', () => {
     expect(tail.ok && tail.value.length).toBe(2);
   });
 
-  it('makes small thumbnails, from the JPEG inside a RAF too', async () => {
-    for (const file of await listed()) {
-      const thumb = await media.thumbnail(file.handle, 160);
-      if (!thumb.ok) throw new Error(thumb.error.message);
-      expect([thumb.value[0], thumb.value[1]]).toEqual([0xff, 0xd8]);
-      expect(await pixels(thumb.value, root)).toBe(160);
-    }
-  });
+  // The thumbnails come from sips, which only macOS has.
+  it.skipIf(process.platform !== 'darwin')(
+    'makes small thumbnails, from the JPEG inside a RAF too',
+    async () => {
+      for (const file of await listed()) {
+        const thumb = await media.thumbnail(file.handle, 160);
+        if (!thumb.ok) throw new Error(thumb.error.message);
+        expect([thumb.value[0], thumb.value[1]]).toEqual([0xff, 0xd8]);
+        expect(await pixels(thumb.value, root)).toBe(160);
+      }
+    },
+  );
 
   it('copies without replacing a file that is there', async () => {
     const jpg = (await listed()).find((file) => file.name === 'DSCF0001.JPG');
