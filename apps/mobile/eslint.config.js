@@ -33,6 +33,20 @@ module.exports = tseslint.config(
     },
   },
   {
+    // Node has it and TypeScript knows it, the engine on the phone does not: the app would end there.
+    files: ['src/**'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "MemberExpression[property.name='toSorted']",
+          message: 'Hermes has no toSorted: copy, then sort.',
+        },
+      ],
+    },
+  },
+  {
     files: ['**/*.test.ts'],
     rules: { '@typescript-eslint/no-non-null-assertion': 'off' },
   },

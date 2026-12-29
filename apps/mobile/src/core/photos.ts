@@ -38,7 +38,7 @@ const FORMATS: Readonly<Record<Part, readonly ShotFormat[]>> = {
 
 /** Always something of every picture, the finished file before its RAW file. */
 export const partOf = (shot: Shot, part: Part): ShotFile[] =>
-  filesFor(shot, FORMATS[part]).toSorted((a, b) => Number(a.format === 'raw') - Number(b.format === 'raw'));
+  [...filesFor(shot, FORMATS[part])].sort((a, b) => Number(a.format === 'raw') - Number(b.format === 'raw'));
 
 export const hasBoth = (shots: readonly Shot[]): boolean =>
   shots.some(({ files }) => files.length > 1 && files.some((file) => file.format === 'raw'));
@@ -56,7 +56,8 @@ const FORMAT_NAMES: Readonly<Record<ShotFormat, string>> = {
 /** "JPEG + RAW" */
 export function formatsText(shots: readonly Shot[], part: Part = 'both'): string {
   const there = new Set(shots.flatMap((shot) => partOf(shot, part)).map(({ format }) => format));
-  return SHOT_FORMATS.toReversed()
+  return [...SHOT_FORMATS]
+    .reverse()
     .filter((format) => there.has(format))
     .map((format) => FORMAT_NAMES[format])
     .join(' + ');
