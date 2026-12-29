@@ -388,6 +388,99 @@ final class Tour: XCTestCase {
     app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "DSCF\(number)")).firstMatch
   }
 
+  private func pair() {
+    find(say("Kamera koppeln", "Pair camera")).tap()
+    find(say("Kamera verbinden", "Connect camera")).tap()
+    find(say("Weiter", "Next")).tap()
+    settle()
+    find(say("Weiter", "Next")).tap()
+    settle()
+    find(say("Kamera suchen", "Find camera")).tap()
+    _ = find(say("Probe starten", "Start trial"), 30)
+  }
+
+  /// From the first start to the grid.
+  private func openPhotos() {
+    begin()
+    simulate()
+    find(say("Fotos", "Photos")).tap()
+    settle()
+    pair()
+    find(say("Fotos", "Photos")).tap()
+    find(say("Verbinden", "Connect")).tap()
+    XCTAssertTrue(picture(1074).waitForExistence(timeout: 20))
+  }
+
+  private var again: XCUIElement {
+    app.descendants(matching: .any)
+      .matching(NSPredicate(format: "label == %@", say("Verbinde neu …", "Reconnecting …"))).firstMatch
+  }
+
+  /// Somebody hands a picture to another app, stays there, and comes back: everything is as it was, and the next picture
+  /// comes without a tap on anything else.
+  func testPhotosAway() {
+    openPhotos()
+    settle(8)
+    picture(1074).tap()
+    settle(1.6)
+    find(say("Zurück", "Back")).tap()
+    settle()
+    shot("fotos-vorher")
+    XCUIDevice.shared.press(.home)
+    settle(40)
+    app.activate()
+    XCTAssertTrue(picture(1074).waitForExistence(timeout: 3), "fehlt: das Raster nach der Rückkehr")
+    shot("fotos-zurueck")
+    picture(1071).tap()
+    XCTAssertTrue(again.waitForExistence(timeout: 5), "fehlt: Verbinde neu")
+    shot("foto-verbinde-neu")
+    XCTAssertTrue(again.waitForNonExistence(timeout: 15))
+    settle(1.6)
+    shot("foto-nach-der-rueckkehr")
+    find(say("In Fotos sichern", "Save to Photos")).tap()
+    settle(2)
+    let question = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+    if question.exists { question.buttons.allElementsBoundByIndex.last?.tap() }
+    settle(2)
+    find(say("Zurück", "Back")).tap()
+    settle()
+    XCTAssertTrue(picture(1074).exists)
+    find(say("Trennen", "Disconnect")).tap()
+    _ = find(say("Fotos ohne Kabel", "Photos without a cable"))
+  }
+
+  /// The network goes away while somebody looks at the pictures. First it comes back by itself, then it does not.
+  func testPhotosBreak() {
+    for kind in ["back", "gone"] {
+      app.terminate()
+      app.launchArguments += ["-photosBreak", kind]
+      app.launch()
+      if kind == "back" {
+        openPhotos()
+      } else {
+        find(say("Fotos", "Photos")).tap()
+        find(say("Verbinden", "Connect")).tap()
+        XCTAssertTrue(picture(1074).waitForExistence(timeout: 20))
+      }
+      XCTAssertTrue(again.waitForExistence(timeout: 25), "fehlt: Verbinde neu")
+      XCTAssertTrue(picture(1074).exists)
+      shot("fotos-verbinde-neu-\(kind)")
+      XCTAssertTrue(again.waitForNonExistence(timeout: 15))
+      XCTAssertTrue(picture(1074).exists)
+      if kind == "gone" {
+        let reopen = find(say("Neu verbinden", "Reconnect"))
+        settle()
+        shot("fotos-weg-geblieben")
+        reopen.tap()
+        XCTAssertTrue(reopen.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(again.waitForNonExistence(timeout: 15))
+      }
+      settle(5)
+      shot("fotos-danach-\(kind)")
+      XCTAssertTrue(picture(1060).exists || picture(1059).exists, "fehlt: was nach dem Abriss gelesen wurde")
+    }
+  }
+
   /// From a phone that knows no camera to its pictures in Photos and in the share sheet.
   func testPhotos() {
     let (photos, camera) = (say("Fotos", "Photos"), say("Kamera", "Camera"))
@@ -397,14 +490,7 @@ final class Tour: XCTestCase {
     find(photos).tap()
     settle()
     shot("fotos-erst-koppeln")
-    find(say("Kamera koppeln", "Pair camera")).tap()
-    find(say("Kamera verbinden", "Connect camera")).tap()
-    find(say("Weiter", "Next")).tap()
-    settle()
-    find(say("Weiter", "Next")).tap()
-    settle()
-    find(say("Kamera suchen", "Find camera")).tap()
-    _ = find(say("Probe starten", "Start trial"), 30)
+    pair()
 
     find(photos).tap()
     settle()
@@ -417,7 +503,8 @@ final class Tour: XCTestCase {
     _ = find(say("Drücke MENU/OK an der Kamera", "Press MENU/OK on the camera"))
     shot("fotos-ok")
     XCTAssertTrue(picture(1074).waitForExistence(timeout: 15))
-    settle(2.5)
+    shot("fotos-die-ersten")
+    settle(12)
     shot("fotos")
     app.swipeUp(velocity: .fast)
     app.swipeUp(velocity: .fast)
