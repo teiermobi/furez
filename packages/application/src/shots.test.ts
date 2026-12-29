@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createRecipe, DEFAULT_SETTINGS, normalizeSettings, type RecipeSettings } from '@frs/domain';
 import type { CameraFile } from './ports';
-import { displayFile, filesFor, formatOf, groupShots, matchRecipe, rafPreview } from './shots';
+import { displayFile, filesFor, formatOf, groupShots, matchRecipe, rafPreview, withoutBars } from './shots';
 
 const file = (handle: number, name: string, created: string | undefined, raw = false): CameraFile => ({
   handle,
@@ -66,6 +66,45 @@ describe('which files', () => {
     expect(filesFor(shot!, ['raw']).map((entry) => entry.name)).toEqual(['DSCF0001.RAF']);
     expect(filesFor(shot!, ['raw', 'jpeg'])).toHaveLength(2);
     expect(filesFor(shot!, ['heif']).map((entry) => entry.name)).toEqual(['DSCF0001.JPG']);
+  });
+});
+
+describe('withoutBars', () => {
+  const small = { width: 640, height: 480 };
+  it('finds the picture between the black bars', () => {
+    expect(withoutBars(small, { width: 7728, height: 5152 })).toEqual({
+      x: 0,
+      y: 26,
+      width: 640,
+      height: 427,
+    });
+    expect(withoutBars(small, { width: 7728, height: 4344 })).toEqual({
+      x: 0,
+      y: 60,
+      width: 640,
+      height: 360,
+    });
+    expect(withoutBars(small, { width: 5152, height: 5152 })).toEqual({
+      x: 80,
+      y: 0,
+      width: 480,
+      height: 480,
+    });
+  });
+  it('finds it in a portrait, upright or not', () => {
+    const upright = { width: 480, height: 640 };
+    const cut = { x: 26, y: 0, width: 427, height: 640 };
+    expect(withoutBars(upright, { width: 7728, height: 5152 })).toEqual(cut);
+    expect(withoutBars(upright, { width: 5152, height: 7728 })).toEqual(cut);
+  });
+  it('leaves alone what fits or has no known shape', () => {
+    const all = { x: 0, y: 0, width: 640, height: 480 };
+    expect(withoutBars(small, { width: 6864, height: 5152 })).toEqual(all);
+    expect(withoutBars(small, {})).toEqual(all);
+    expect(withoutBars({ width: 640, height: 426 }, { width: 7728, height: 5152 })).toEqual({
+      ...all,
+      height: 426,
+    });
   });
 });
 

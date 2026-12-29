@@ -36,6 +36,9 @@ export interface ShotFile {
   name: string;
   format: ShotFormat;
   size: number;
+  /** In pixels, where the source tells. */
+  width?: number;
+  height?: number;
 }
 
 export interface Shot {
@@ -97,6 +100,7 @@ function shotOf(base: string, files: readonly CameraFile[]): Shot {
       name: file.name,
       format: formatOf(file.name, file.raw) ?? 'raw',
       size: file.size,
+      ...(file.width && file.height ? { width: file.width, height: file.height } : {}),
     }))
     .sort((a, b) => SHOT_FORMATS.indexOf(a.format) - SHOT_FORMATS.indexOf(b.format));
   const takenAt = files.map((file) => file.created).find((created): created is string => Boolean(created));
@@ -116,6 +120,30 @@ export function displayFile(shot: Shot): ShotFile | undefined {
     if (file) return file;
   }
   return undefined;
+}
+
+/** Bars narrower than this part of the picture are rounding. */
+const ROUNDING = 0.02;
+
+/**
+ * Where the picture lies in a thumbnail. The camera's own ones are always 4:3, with black bars around any other shape.
+ * Only the long and the short side are compared: a portrait one may stand upright already or not.
+ */
+export function withoutBars(
+  thumbnail: { width: number; height: number },
+  picture: { width?: number; height?: number },
+): { x: number; y: number; width: number; height: number } {
+  const { width, height } = thumbnail;
+  const all = { x: 0, y: 0, width, height };
+  if (!picture.width || !picture.height || !width || !height) return all;
+  const shape = Math.max(picture.width, picture.height) / Math.min(picture.width, picture.height);
+  const isWide = width >= height;
+  const [long, short] = isWide ? [width, height] : [height, width];
+  const [inLong, inShort] =
+    long / short > shape ? [Math.round(short * shape), short] : [long, Math.round(long / shape)];
+  if ((long - inLong) / long < ROUNDING && (short - inShort) / short < ROUNDING) return all;
+  const [w, h] = isWide ? [inLong, inShort] : [inShort, inLong];
+  return { x: Math.floor((width - w) / 2), y: Math.floor((height - h) / 2), width: w, height: h };
 }
 
 /** The files of a shot in the formats asked for; a shot without any of them gives its display file instead. */
