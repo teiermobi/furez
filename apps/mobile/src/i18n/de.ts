@@ -140,6 +140,7 @@ export const de = {
     denied: 'FUREZ darf nichts in Fotos sichern. Erlaube es in den Einstellungen des Telefons.',
     noRoom: 'Dafür ist auf dem Telefon zu wenig Platz.',
     openTitle: 'Die Fotos sind offen',
+    toPhotos: 'Zu den Fotos',
     openText:
       'Solange das Telefon im WLAN der Kamera ist, überträgt FUREZ keine Rezepte. Trenne es, dann geht es hier weiter.',
     problems: {

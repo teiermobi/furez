@@ -1,9 +1,8 @@
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStrings } from '../state/library';
-import { IconButton } from './Press';
+import { Head, HeadIcon, useEdges } from './Head';
 import { COLOR, MARGIN } from './theme';
 import { Txt } from './Txt';
 
@@ -17,6 +16,7 @@ export function Screen({
   title,
   back = false,
   full = back,
+  left,
   corner,
   foot,
   picture,
@@ -29,6 +29,8 @@ export function Screen({
   back?: boolean;
   /** Covers the bar with the places. */
   full?: boolean;
+  /** Stands where the way back stands: what ends the thing this page is about. */
+  left?: ReactNode;
   corner?: ReactNode;
   foot?: ReactNode;
   /** A drawing in the upper half. The words then stand above the button, where the thumb is. */
@@ -39,24 +41,17 @@ export function Screen({
   children?: ReactNode;
 }) {
   const t = useStrings();
-  const insets = useSafeAreaInsets();
-  // In a place of the bar the room at the bottom counts the bar as well.
-  const under = full ? Math.max(insets.bottom, 20) : insets.bottom + 14;
+  const { foot: under } = useEdges(full);
   return (
     // What can be done stays in sight above the keyboard, without the room for the home bar.
-    <KeyboardAvoidingView
-      behavior="padding"
-      keyboardVerticalOffset={12 - under}
-      style={[styles.page, { paddingTop: insets.top }]}
-    >
-      <View style={styles.bar}>
-        {back && <IconButton icon="back" label={t.common.back} onPress={onBack} />}
-        <View style={styles.space} />
-        {corner}
-      </View>
+    <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={12 - under} style={styles.page}>
+      <Head
+        left={back ? <HeadIcon icon="back" label={t.common.back} onPress={onBack} /> : left}
+        right={corner}
+      />
       <ScrollView
         style={styles.space}
-        contentContainerStyle={[styles.content, foot ? undefined : { paddingBottom: under + 18 }]}
+        contentContainerStyle={[styles.content, foot ? undefined : { paddingBottom: under }]}
         scrollIndicatorInsets={foot ? undefined : { bottom: under }}
         automaticallyAdjustsScrollIndicatorInsets={false}
         alwaysBounceVertical={!picture}
@@ -82,7 +77,6 @@ export function Screen({
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: COLOR.black },
-  bar: { height: 52, flexDirection: 'row', alignItems: 'center', paddingHorizontal: MARGIN - 14 },
   space: { flex: 1 },
   content: { flexGrow: 1, paddingBottom: 24 },
   picture: { flexGrow: 1, minHeight: 190, alignItems: 'center', justifyContent: 'center', paddingBottom: 20 },

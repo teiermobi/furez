@@ -5,7 +5,6 @@ import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { changeRows } from '../core/describe';
 import { cameraErrorText } from '../core/errors';
 import { LookPhoto } from '../look/LookPhoto';
@@ -13,6 +12,7 @@ import { useLooks } from '../look/looks';
 import type { Size } from '../look/photos';
 import { forgetError, prepare, transfer, useCamera } from '../state/camera';
 import { recipeOf, useStrings } from '../state/library';
+import { Head, useEdges } from '../ui/Head';
 import { Button } from '../ui/Press';
 import { Passage, Row } from '../ui/Row';
 import { goBack, Screen } from '../ui/Screen';
@@ -116,19 +116,21 @@ function Plan({ plan, nothingToDo }: { plan: BluetoothPlan; nothingToDo: boolean
 function Done({ slot, recipe }: { slot: string; recipe: Recipe }) {
   const t = useStrings();
   const accent = useAccent();
-  const insets = useSafeAreaInsets();
+  const { foot } = useEdges(true);
   const looks = useLooks([recipe.settings], 0);
   const [size, setSize] = useState<Size>();
   return (
     <Animated.View entering={FadeIn.duration(600)} style={styles.done}>
-      <View style={[styles.live, { marginTop: insets.top }]}>
-        <Txt kind="row" color={COLOR.chalk} numberOfLines={1}>
-          <Txt kind="row" color={accent}>
-            {slot}
+      <Head
+        middle={
+          <Txt kind="row" color={COLOR.chalk} numberOfLines={1} style={styles.live}>
+            <Txt kind="row" color={accent}>
+              {slot}
+            </Txt>
+            {`  ${recipe.name}`}
           </Txt>
-          {`  ${recipe.name}`}
-        </Txt>
-      </View>
+        }
+      />
       <View
         style={styles.picture}
         onLayout={({ nativeEvent: { layout } }) => {
@@ -137,7 +139,7 @@ function Done({ slot, recipe }: { slot: string; recipe: Recipe }) {
       >
         {size && <LookPhoto looks={looks} size={size} />}
       </View>
-      <View style={[styles.foot, { paddingBottom: Math.max(insets.bottom, 20) }]}>
+      <View style={[styles.foot, { paddingBottom: foot }]}>
         <Txt kind="title" accessibilityLiveRegion="polite">
           {t.transfer.doneOn(slot)}
         </Txt>
@@ -157,7 +159,7 @@ const styles = StyleSheet.create({
   name: { paddingHorizontal: MARGIN, paddingBottom: 14 },
   done: { flex: 1, backgroundColor: COLOR.black },
   picture: { flex: 1 },
-  live: { minHeight: 52, justifyContent: 'center', paddingHorizontal: MARGIN },
+  live: { maxWidth: '100%', paddingHorizontal: MARGIN },
   foot: { paddingHorizontal: MARGIN, paddingTop: 24 },
   after: { marginTop: 6, marginBottom: 26 },
 });

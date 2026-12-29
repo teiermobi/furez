@@ -2,7 +2,6 @@ import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn, useSharedValue, withTiming } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { clampIndex } from '../../core/dial';
 import { PHOTO_IDS } from '../../core/stores';
 import { LookPhoto } from '../../look/LookPhoto';
@@ -11,10 +10,11 @@ import { getReady, lightBehindNames, usePhoto } from '../../look/photos';
 import { addStarters, begin, prefer, slotOf, useApp, useStrings } from '../../state/library';
 import { Dial, type DialName } from '../../ui/Dial';
 import { GlassButton } from '../../ui/Glass';
+import { GLASS_EDGE, useEdges } from '../../ui/Head';
 import { FurezMark } from '../../ui/Icon';
 import { recipePhotoSize } from '../../ui/layout';
 import { Button } from '../../ui/Press';
-import { COLOR, FADE_MS, MARGIN, ON_PHOTO } from '../../ui/theme';
+import { COLOR, FADE_MS, MARGIN, ON_PHOTO, TARGET } from '../../ui/theme';
 import { Txt } from '../../ui/Txt';
 
 const LIGHT_MS = 420;
@@ -31,7 +31,7 @@ const newRecipe = (): void => {
 /** The recipes, on the film dial of the camera: the photo shows what the name at the mark does. */
 export default function Recipes() {
   const t = useStrings();
-  const insets = useSafeAreaInsets();
+  const { head, foot } = useEdges();
   const window = useWindowDimensions();
   const size = useMemo(() => ({ width: window.width, height: window.height }), [window.width, window.height]);
   const recipes = useApp((state) => state.recipes);
@@ -114,7 +114,7 @@ export default function Recipes() {
           {!notice && (
             <Animated.View
               entering={FadeIn.duration(FADE_MS)}
-              style={[styles.foot, { bottom: insets.bottom + 16 }]}
+              style={[styles.foot, { bottom: foot }]}
               pointerEvents="box-none"
             >
               <GlassButton words={t.home.edit} label={t.home.edit} onPress={edit} />
@@ -124,10 +124,7 @@ export default function Recipes() {
       ) : (
         <Animated.View key="empty" entering={FadeIn.duration(FADE_MS)} style={StyleSheet.absoluteFill}>
           <ScrollView
-            contentContainerStyle={[
-              styles.empty,
-              { paddingTop: insets.top + 64, paddingBottom: insets.bottom + 24 },
-            ]}
+            contentContainerStyle={[styles.empty, { paddingTop: head + 64, paddingBottom: foot }]}
             alwaysBounceVertical={false}
           >
             <Txt kind="title" style={ON_PHOTO}>
@@ -140,7 +137,7 @@ export default function Recipes() {
           </ScrollView>
         </Animated.View>
       )}
-      <View style={[styles.head, { top: insets.top + 4 }]} pointerEvents="box-none">
+      <View style={[styles.head, { top: head }]} pointerEvents="box-none">
         <FurezMark height={26} />
         <View style={styles.space} />
         <GlassButton words={t.home.import} label={t.add.title} onPress={importRecipe} />
@@ -156,13 +153,13 @@ const styles = StyleSheet.create({
   head: {
     position: 'absolute',
     left: MARGIN - 3,
-    right: 16,
-    height: 44,
+    right: GLASS_EDGE,
+    height: TARGET,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
   },
-  foot: { position: 'absolute', left: 16, right: 16, alignItems: 'center' },
+  foot: { position: 'absolute', left: GLASS_EDGE, right: GLASS_EDGE, alignItems: 'center' },
   empty: { flexGrow: 1, justifyContent: 'flex-end', paddingHorizontal: MARGIN },
   emptyText: { marginTop: 8, marginBottom: 28 },
 });

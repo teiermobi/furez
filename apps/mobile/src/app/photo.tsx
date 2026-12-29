@@ -12,12 +12,12 @@ import {
   type NativeSyntheticEvent,
 } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { moment } from '../core/describe';
 import { formatsText, isMovie, sizeOf, sizeText } from '../core/photos';
 import { useStrings } from '../state/library';
 import { readMore, useLarge, usePhotos, useSmall } from '../state/photos';
 import { GlassButton } from '../ui/Glass';
+import { GLASS_EDGE, useEdges } from '../ui/Head';
 import { PhotoActions } from '../ui/PhotoActions';
 import { goBack } from '../ui/Screen';
 import { COLOR, FADE_MS } from '../ui/theme';
@@ -41,7 +41,7 @@ export default function PhotoPage() {
 
 function Pictures({ shots, first }: { shots: readonly Shot[]; first: number }) {
   const t = useStrings();
-  const insets = useSafeAreaInsets();
+  const { head, foot } = useEdges(true);
   const { width, height } = useWindowDimensions();
   const [at, setAt] = useState(first);
   const shot = shots[at];
@@ -72,7 +72,7 @@ function Pictures({ shots, first }: { shots: readonly Shot[]; first: number }) {
         windowSize={3}
         onMomentumScrollEnd={settle}
       />
-      <View style={[styles.head, { top: insets.top + 4 }]} pointerEvents="box-none">
+      <View style={[styles.head, { top: head }]} pointerEvents="box-none">
         <GlassButton icon="back" label={t.common.back} onPress={goBack} />
         {shot && (
           <View style={styles.about} accessible>
@@ -83,7 +83,7 @@ function Pictures({ shots, first }: { shots: readonly Shot[]; first: number }) {
           </View>
         )}
       </View>
-      <PhotoActions shots={shot ? [shot] : []} bottom={Math.max(insets.bottom, 16) + 8} />
+      <PhotoActions shots={shot ? [shot] : []} bottom={foot} />
     </View>
   );
 }
@@ -135,8 +135,8 @@ const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: COLOR.black },
   head: {
     position: 'absolute',
-    left: 16,
-    right: 16,
+    left: GLASS_EDGE,
+    right: GLASS_EDGE,
     flexDirection: 'row',
     alignItems: 'center',
   },

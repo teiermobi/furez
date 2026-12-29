@@ -3,10 +3,10 @@ import { router } from 'expo-router';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { FlatList, Image, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { dayText, formatsText, linesOf, type Line } from '../core/photos';
 import { useApp, useStrings } from '../state/library';
 import { closePhotos, pick, readMore, togglePicked, usePhotos, useSmall } from '../state/photos';
+import { Head, HeadWord, useEdges } from './Head';
 import { Icon } from './Icon';
 import { PhotoActions } from './PhotoActions';
 import { Press } from './Press';
@@ -17,7 +17,11 @@ const COLUMNS = 3;
 const GAP = 2;
 /** The shape of a picture as the sensor sees it. */
 const SHAPE = 2 / 3;
+/** The line with the day. The first one stands right under the head, as a title does on other pages. */
 const DAY = 62;
+const FIRST_DAY = 44;
+/** What can be done with the chosen pictures stands over the end of the list. */
+const ACTIONS = 64;
 
 const open = (id: string): void => {
   router.push(`/photo?id=${encodeURIComponent(id)}`);
@@ -34,7 +38,7 @@ const hold = (id: string): void => {
 /** The pictures on the camera, newest first, day by day. */
 export function PhotoGrid() {
   const t = useStrings();
-  const insets = useSafeAreaInsets();
+  const { foot } = useEdges();
   const { width } = useWindowDimensions();
   const shots = usePhotos((state) => state.shots);
   const picked = usePhotos((state) => state.picked);
@@ -46,7 +50,7 @@ export function PhotoGrid() {
   const places = useMemo(() => {
     let offset = 0;
     return lines.map((line, index) => {
-      const length = 'day' in line ? DAY : row;
+      const length = 'day' in line ? (index === 0 ? FIRST_DAY : DAY) : row;
       const place = { length, offset, index };
       offset += length;
       return place;
@@ -67,28 +71,29 @@ export function PhotoGrid() {
   const chosen = useMemo(() => (picked ? shots.filter(({ id }) => picked.has(id)) : []), [picked, shots]);
 
   return (
-    <View style={[styles.page, { paddingTop: insets.top }]}>
-      <View style={styles.bar}>
-        <Word
-          text={picked ? t.common.cancel : t.camera.disconnect}
-          onPress={() => {
-            if (picked) pick(undefined);
-            else void closePhotos();
-          }}
-        />
-        <Txt accessibilityLiveRegion="polite">{picked ? t.photos.picked(chosen.length) : ''}</Txt>
-        {picked ? (
-          <View style={styles.word} />
-        ) : (
-          <Word
-            end
-            text={t.photos.pick}
+    <View style={styles.page}>
+      <Head
+        left={
+          <HeadWord
+            text={picked ? t.common.cancel : t.camera.disconnect}
             onPress={() => {
-              pick([]);
+              if (picked) pick(undefined);
+              else void closePhotos();
             }}
           />
-        )}
-      </View>
+        }
+        middle={<Txt accessibilityLiveRegion="polite">{picked ? t.photos.picked(chosen.length) : ''}</Txt>}
+        right={
+          !picked && (
+            <HeadWord
+              text={t.photos.pick}
+              onPress={() => {
+                pick([]);
+              }}
+            />
+          )
+        }
+      />
       <FlatList<Line>
         data={lines}
         keyExtractor={(line) => line.key}
@@ -96,6 +101,7 @@ export function PhotoGrid() {
         renderItem={({ item, index }) =>
           'day' in item ? (
             <DayLine
+              first={index === 0}
               text={dayText(item.day, now, t)}
               onAll={
                 picked &&
@@ -116,8 +122,8 @@ export function PhotoGrid() {
         onEndReachedThreshold={1}
         initialNumToRender={12}
         windowSize={5}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 96 }}
-        scrollIndicatorInsets={{ bottom: insets.bottom }}
+        contentContainerStyle={{ paddingBottom: foot + ACTIONS }}
+        scrollIndicatorInsets={{ bottom: foot }}
         automaticallyAdjustsScrollIndicatorInsets={false}
         indicatorStyle="white"
         ListFooterComponent={
@@ -128,24 +134,16 @@ export function PhotoGrid() {
           ) : undefined
         }
       />
-      <PhotoActions shots={chosen} bottom={insets.bottom + 16} />
+      <PhotoActions shots={chosen} bottom={foot} />
     </View>
   );
 }
 
-function Word({ text, end = false, onPress }: { text: string; end?: boolean; onPress: () => void }) {
-  return (
-    <Press accessibilityLabel={text} onPress={onPress} style={[styles.word, end && styles.end]}>
-      <Txt color={COLOR.dim}>{text}</Txt>
-    </Press>
-  );
-}
-
-function DayLine({ text, onAll }: { text: string; onAll: (() => void) | undefined }) {
+function DayLine({ first, text, onAll }: { first: boolean; text: string; onAll: (() => void) | undefined }) {
   const t = useStrings();
   return (
-    <View style={styles.day}>
-      <Txt kind="row" color={COLOR.chalk} accessibilityRole="header">
+    <View style={[styles.day, { height: first ? FIRST_DAY : DAY }]}>
+      <Txt kind="row" color={COLOR.chalk} accessibilityRole="header" style={styles.date}>
         {text}
       </Txt>
       {onAll && (
@@ -200,19 +198,14 @@ const Tile = memo(function Tile({ shot, width, height }: { shot: Shot; width: nu
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: COLOR.black },
-  bar: { height: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  // Both sides alike, so that the number stands in the middle.
-  word: { flex: 1, minHeight: 44, justifyContent: 'center', paddingHorizontal: MARGIN },
-  end: { alignItems: 'flex-end' },
   day: {
-    height: DAY,
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'space-between',
     paddingLeft: MARGIN,
-    paddingBottom: 12,
   },
-  all: { minHeight: 44, justifyContent: 'flex-end', paddingHorizontal: MARGIN },
+  date: { paddingBottom: 12 },
+  all: { alignSelf: 'stretch', justifyContent: 'flex-end', paddingBottom: 12, paddingHorizontal: MARGIN },
   row: { flexDirection: 'row', gap: GAP, marginBottom: GAP },
   tile: { backgroundColor: COLOR.raised, overflow: 'hidden' },
   picked: { ...StyleSheet.absoluteFill, borderWidth: 2.5 },

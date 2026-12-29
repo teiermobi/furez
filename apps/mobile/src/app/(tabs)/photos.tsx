@@ -9,6 +9,7 @@ import { useCamera } from '../../state/camera';
 import { useApp, useStrings } from '../../state/library';
 import { closePhotos, openPhotos, usePhotos } from '../../state/photos';
 import { CameraDrawing } from '../../ui/CameraDrawing';
+import { HeadWord } from '../../ui/Head';
 import { PhotoGrid } from '../../ui/PhotoGrid';
 import { Button } from '../../ui/Press';
 import { Passage } from '../../ui/Row';
@@ -119,7 +120,7 @@ function None() {
     <Screen
       title={t.photos.noneTitle}
       picture={<CameraDrawing part="shutter" />}
-      foot={<Button label={t.camera.disconnect} onPress={() => void closePhotos()} />}
+      left={<HeadWord text={t.camera.disconnect} onPress={() => void closePhotos()} />}
     >
       <Text>{t.photos.noneText}</Text>
     </Screen>

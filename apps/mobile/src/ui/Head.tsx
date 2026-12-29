@@ -1,0 +1,77 @@
+import type { ReactNode } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { IconButton, Press } from './Press';
+import type { IconName } from './Icon';
+import { COLOR, MARGIN, TARGET } from './theme';
+import { Txt } from './Txt';
+
+/** From the foot of the screen to the upper edge of the system's bar with the four places. */
+const BAR = 83;
+/** Phones with the island leave more room above the page than the time and the battery need. */
+const ISLAND = { from: 55, spare: 8 };
+/** Glass on a photo starts where the system's own glass bar starts. */
+export const GLASS_EDGE = 21;
+/** Where a message stands on every page: as far above the bar as every button. */
+export const NOTICE_FOOT = BAR + MARGIN;
+
+/** The one rule for the room above and below, for every page: one line right under the time, and air over the bar. */
+export function useEdges(full = false): { head: number; foot: number } {
+  const { top, bottom } = useSafeAreaInsets();
+  return {
+    /** Where the line with the way back begins. */
+    head: top > ISLAND.from ? top - ISLAND.spare : top,
+    /** What the last thing on a page keeps free below it. In a place of the bar `bottom` counts the bar as well. */
+    foot: full ? Math.max(bottom, MARGIN) : bottom + MARGIN,
+  };
+}
+
+/** The line at the top of a page: what leads away on the left, what else can be done on the right. */
+export function Head({ left, middle, right }: { left?: ReactNode; middle?: ReactNode; right?: ReactNode }) {
+  const { head } = useEdges();
+  return (
+    <View style={[styles.head, { marginTop: head }]}>
+      {/* Both sides alike, so that the middle is in the middle. */}
+      <View style={styles.side}>{left}</View>
+      {middle}
+      <View style={[styles.side, styles.right]}>{right}</View>
+    </View>
+  );
+}
+
+export function HeadWord({ text, onPress }: { text: string; onPress: () => void }) {
+  return (
+    <Press accessibilityLabel={text} onPress={onPress} style={styles.word}>
+      <Txt color={COLOR.dim} numberOfLines={1}>
+        {text}
+      </Txt>
+    </Press>
+  );
+}
+
+/** A sign whose stroke, not its touch area, stands on the margin. */
+export function HeadIcon({
+  icon,
+  label,
+  onPress,
+}: {
+  icon: Extract<IconName, 'back' | 'close' | 'more'>;
+  label: string;
+  onPress: () => void;
+}) {
+  return (
+    <View style={styles[icon]}>
+      <IconButton icon={icon} label={label} onPress={onPress} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  head: { height: TARGET, marginBottom: 4, flexDirection: 'row', alignItems: 'center' },
+  side: { flex: 1, flexDirection: 'row' },
+  right: { justifyContent: 'flex-end' },
+  word: { minHeight: TARGET, justifyContent: 'center', paddingHorizontal: MARGIN },
+  back: { marginLeft: MARGIN - 17 },
+  close: { marginRight: MARGIN - 15 },
+  more: { marginRight: MARGIN - 14 },
+});

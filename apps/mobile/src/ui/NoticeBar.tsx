@@ -1,7 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { hush, useApp } from '../state/library';
+import { GLASS_EDGE, NOTICE_FOOT } from './Head';
 import { Press } from './Press';
 import { COLOR, FADE_MS, useAccent } from './theme';
 import { Txt } from './Txt';
@@ -10,7 +10,6 @@ import { Txt } from './Txt';
 export function NoticeBar() {
   const notice = useApp((state) => state.notice);
   const accent = useAccent();
-  const insets = useSafeAreaInsets();
   if (!notice) return null;
   const { text, action } = notice;
   return (
@@ -18,7 +17,7 @@ export function NoticeBar() {
       entering={FadeIn.duration(FADE_MS)}
       exiting={FadeOut.duration(FADE_MS)}
       pointerEvents="box-none"
-      style={[styles.place, { bottom: insets.bottom + 76 }]}
+      style={styles.place}
     >
       <View style={styles.bar} accessibilityLiveRegion="polite">
         <Txt kind="body" color={COLOR.chalk} style={styles.text}>
@@ -44,7 +43,7 @@ export function NoticeBar() {
 }
 
 const styles = StyleSheet.create({
-  place: { position: 'absolute', left: 16, right: 16 },
+  place: { position: 'absolute', left: GLASS_EDGE, right: GLASS_EDGE, bottom: NOTICE_FOOT },
   bar: {
     minHeight: 54,
     flexDirection: 'row',

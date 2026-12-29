@@ -24,8 +24,9 @@ import {
 import { recipeOf, useApp, useStrings } from '../../state/library';
 import { closePhotos, usePhotos } from '../../state/photos';
 import { CameraDrawing, type CameraPart } from '../../ui/CameraDrawing';
+import { HeadWord } from '../../ui/Head';
 import { Icon } from '../../ui/Icon';
-import { Button, IconButton, Press } from '../../ui/Press';
+import { Button, Press } from '../../ui/Press';
 import { Passage, Row } from '../../ui/Row';
 import { Screen } from '../../ui/Screen';
 import { TransferSteps, WorkingLine } from '../../ui/Steps';
@@ -102,13 +103,7 @@ function Page({ page }: { page: CameraPage }) {
       }}
     />
   );
-  const letGo = connected && (
-    <Press accessibilityLabel={c.disconnect} onPress={() => void disconnect()} style={styles.corner}>
-      <Txt kind="body" color={COLOR.dim}>
-        {c.disconnect}
-      </Txt>
-    </Press>
-  );
+  const letGo = connected && <HeadWord text={c.disconnect} onPress={() => void disconnect()} />;
 
   const missed = found?.length === 0 && work === undefined && error === undefined && (
     <Passage warn>{paired ? c.none : c.noneNew}</Passage>
@@ -130,7 +125,15 @@ function Page({ page }: { page: CameraPage }) {
         <Screen
           title={t.photos.openTitle}
           picture={<CameraDrawing part="film" />}
-          foot={<Button label={c.disconnect} onPress={() => void closePhotos()} />}
+          left={<HeadWord text={c.disconnect} onPress={() => void closePhotos()} />}
+          foot={
+            <Button
+              label={t.photos.toPhotos}
+              onPress={() => {
+                router.navigate('/photos');
+              }}
+            />
+          }
         >
           <Text>{t.photos.openText}</Text>
         </Screen>
@@ -172,7 +175,7 @@ function Page({ page }: { page: CameraPage }) {
       return (
         <Screen
           title={c.interruptedTitle}
-          corner={letGo}
+          left={letGo}
           foot={
             connected ? (
               <>
@@ -204,7 +207,7 @@ function Page({ page }: { page: CameraPage }) {
         <Screen
           title={c.trialTitle}
           picture={work === undefined && <CameraDrawing part="film" />}
-          corner={work === undefined && letGo}
+          left={work === undefined && letGo}
           foot={
             work === undefined && (
               <Button
@@ -237,7 +240,7 @@ function Page({ page }: { page: CameraPage }) {
         <Screen
           title={c.compareTitle}
           picture={<CameraDrawing part="film" />}
-          corner={work === undefined && letGo}
+          left={work === undefined && letGo}
           foot={
             work === undefined && (
               <>
@@ -258,11 +261,10 @@ function Page({ page }: { page: CameraPage }) {
       return (
         <Screen
           title={recipe ? c.chosen(recipe.name) : c.slots}
-          corner={
+          left={
             recipe ? (
-              <IconButton
-                icon="close"
-                label={t.common.cancel}
+              <HeadWord
+                text={t.common.cancel}
                 onPress={() => {
                   carry(undefined);
                 }}
@@ -449,7 +451,6 @@ function Text({ children }: { children: ReactNode }) {
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
-  corner: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14 },
   text: { paddingHorizontal: MARGIN, paddingBottom: 14 },
   slot: { minHeight: 88, flexDirection: 'row', alignItems: 'center', paddingHorizontal: MARGIN },
   slotName: { width: 76 },

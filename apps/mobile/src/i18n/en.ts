@@ -180,6 +180,7 @@ export const en: Strings = {
     denied: 'FUREZ may not save to Photos. Allow it in the settings of the phone.',
     noRoom: 'There isn’t enough room on the phone for that.',
     openTitle: 'The photos are open',
+    toPhotos: 'To the photos',
     openText:
       'While the phone is on the camera’s Wi-Fi, FUREZ transfers no recipes. Disconnect it to go on here.',
     problems: {

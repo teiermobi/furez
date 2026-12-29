@@ -7,6 +7,7 @@ import { formatsText, hasBoth, partOf, sizeOf, sizeText, type Part } from '../co
 import { useApp, useStrings } from '../state/library';
 import { keepInPhotos, reopenPhotos, sharePhotos, stopFetching, usePhotos } from '../state/photos';
 import { GlassButton } from './Glass';
+import { GLASS_EDGE } from './Head';
 import { Press } from './Press';
 import { Sheet } from './Sheet';
 import { Working } from './Steps';
@@ -139,7 +140,7 @@ function FetchBar() {
 }
 
 const styles = StyleSheet.create({
-  place: { position: 'absolute', left: 16, right: 16 },
+  place: { position: 'absolute', left: GLASS_EDGE, right: GLASS_EDGE },
   buttons: { flexDirection: 'row', justifyContent: 'center', gap: 10 },
   bar: {
     minHeight: 54,

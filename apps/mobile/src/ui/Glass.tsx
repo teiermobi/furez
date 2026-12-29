@@ -6,6 +6,8 @@ import { Press } from './Press';
 import { COLOR, LARGEST_DIAL_TEXT, TARGET } from './theme';
 import { Txt } from './Txt';
 
+/** Over a bright sky the system turns small glass white, and the sign on it with it. This keeps it dark everywhere. */
+const SHADE = 'rgba(0,0,0,0.42)';
 const HAS_GLASS = Platform.OS === 'ios' && isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
 
 /** Someone who turned transparency off gets a solid surface, like everyone whose system has no glass. */
@@ -48,7 +50,7 @@ export function GlassButton({
     </Press>
   );
   return glass ? (
-    <GlassView isInteractive colorScheme="dark" style={styles.whole}>
+    <GlassView isInteractive colorScheme="dark" tintColor={SHADE} style={styles.whole}>
       {button}
     </GlassView>
   ) : (
