@@ -1,6 +1,7 @@
 import ExpoModulesCore
 import FujiBridgeCore
 import FujiBridgeWireless
+import os
 import Photos
 import UIKit
 
@@ -24,6 +25,8 @@ public final class CameraPhotosModule: Module {
     )
   }()
   private var leaving: Task<Void, Never>?
+  /// Width and height by handle: the camera's small pictures do not have the shape of their files.
+  private let shapes = OSAllocatedUnfairLock(initialState: [UInt32: [Int?]]())
 
   public func definition() -> ModuleDefinition {
     Name("CameraPhotos")
@@ -37,6 +40,7 @@ public final class CameraPhotosModule: Module {
     AsyncFunction("open") { () async -> [String: Any] in
       await CameraAnswer.of {
         Self.empty()
+        self.shapes.withLock { $0 = [:] }
         return try await self.photos.open()
       }
     }
@@ -51,13 +55,20 @@ public final class CameraPhotosModule: Module {
     AsyncFunction("files") { (from: Int, count: Int) async -> [String: Any] in
       await CameraAnswer.of {
         let page = try await self.photos.files(from: from, count: count)
+        self.shapes.withLock { shapes in
+          for file in page.files { shapes[file.handle] = [file.width, file.height] }
+        }
         return ["total": page.total, "files": page.files.map(Self.fields)] as [String: Any]
       }
     }
 
     AsyncFunction("thumbnail") { (handle: Int) async -> [String: Any] in
       await CameraAnswer.of {
-        try await Self.kept("small", handle) { try await self.photos.thumbnail(handle: UInt32(handle)) }
+        try await Self.kept("small", handle) {
+          let picture = try await self.photos.thumbnail(handle: UInt32(handle))
+          let shape = self.shapes.withLock { $0[UInt32(handle)] }
+          return SmallPicture.withoutBars(picture, width: shape?.first ?? nil, height: shape?.last ?? nil)
+        }
       }
     }
 

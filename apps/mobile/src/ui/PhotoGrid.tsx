@@ -15,7 +15,7 @@ import { Txt } from './Txt';
 
 const COLUMNS = 3;
 const GAP = 2;
-/** The small copies of the camera are 4:3 with black edges around a picture of 3:2: cut like this they are gone. */
+/** The shape of a picture as the sensor sees it. */
 const SHAPE = 2 / 3;
 const DAY = 62;
 
