@@ -56,6 +56,11 @@ public actor BluetoothSession {
         return (power, identity)
     }
 
+    /// The camera connected last, for `connect(to:)` without a search.
+    public func known() async -> String? {
+        await radio.power() == .on ? await radio.remembered() : nil
+    }
+
     public func scan() async throws -> [BluetoothFinding] {
         try await lock.withLock {
             try await self.requirePower()

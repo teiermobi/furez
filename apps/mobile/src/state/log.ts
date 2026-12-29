@@ -14,6 +14,11 @@ export function noteTurn(frames: number, usual: number, longest: number): void {
   if (lines.length > MOST) lines.shift();
 }
 
+/** Beside the steps of the connection, in their order. */
+export function noteCamera(line: string): void {
+  cameraLink?.note(line);
+}
+
 export function copyLog(): void {
   const version = Constants.expoConfig?.version ?? '';
   cameraLink?.copy([`FUREZ ${version}`, ...cameraLink.notes(), ...lines].join('\n'));

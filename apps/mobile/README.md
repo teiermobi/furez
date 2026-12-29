@@ -9,9 +9,10 @@ code is the same for Android, where the way to the camera is still missing.
 - **To the camera** over Bluetooth, into FS1 to FS3, with a backup before and a comparison of every byte after.
 - **German and English**, like the phone.
 
-> Bluetooth has not run with a real camera yet. Until it has, the app goes through a trial first: it saves all settings
-> of the camera, sends them back unchanged, asks you to switch the camera off and on, and compares. Only then does it
-> write recipes. It works with the X-E5 and firmware 1.12 and refuses everything else.
+> The Mac app carries recipes to a real X-E5 over Bluetooth, and the phone does it with the same code. The phone itself
+> has not been tried with a camera yet. With every new camera the app goes through a trial first: it saves all settings,
+> sends them back unchanged, asks you to switch the camera off and on, and compares. Only then does it write recipes. It
+> works with the X-E5 and firmware 1.12 and refuses everything else.
 
 ## What the phone cannot do
 
@@ -70,16 +71,16 @@ _Settings, Copy connection log_ holds the same for the last turns of the dial, n
 
 ## How it is made
 
-| Folder                | Content                                                                                  |
-| --------------------- | ---------------------------------------------------------------------------------------- |
-| `src/app`             | The pages (Expo Router)                                                                  |
-| `src/ui`              | The dial, the scales, rows, glass buttons, the drawing of the camera                     |
-| `src/look`            | The preview: one shader for all recipes, on the graphics chip                            |
-| `src/core`            | Everything without a screen: how looks mix, files on the phone, the order of pages       |
-| `src/camera`          | The way to the camera, the real one and the simulated one                                |
-| `src/i18n`            | Every text, German and English                                                           |
-| `modules/camera-link` | Bluetooth, through the Swift package the Mac app uses                                    |
-| `modules/dial-touch`  | The ticks of the dial and the soft edges its names come out of                           |
+| Folder                | Content                                                                            |
+| --------------------- | ---------------------------------------------------------------------------------- |
+| `src/app`             | The pages (Expo Router)                                                            |
+| `src/ui`              | The dial, the scales, rows, glass buttons, the drawing of the camera               |
+| `src/look`            | The preview: one shader for all recipes, on the graphics chip                      |
+| `src/core`            | Everything without a screen: how looks mix, files on the phone, the order of pages |
+| `src/camera`          | The way to the camera, the real one and the simulated one                          |
+| `src/i18n`            | Every text, German and English                                                     |
+| `modules/camera-link` | Bluetooth, through the Swift package the Mac app uses                              |
+| `modules/dial-touch`  | The ticks of the dial and the soft edges its names come out of                     |
 
 Recipes, formats and the safety of a transfer come from [`packages`](../../packages), unchanged. Why the app is built this
 way is in [decision 3](../../docs/adr/0003-the-phone-app.md).

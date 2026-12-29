@@ -168,7 +168,7 @@ export const en: Strings = {
     waitingTitle: 'Please tap the shutter button',
     waitingText:
       'The camera hands out its settings only when no menu is open. Tap until the live view is back, and FUREZ carries on by itself.',
-    onlyFor: 'Only for the X-E5 with firmware 1.12. Still a test.',
+    onlyFor: 'For the X-E5 with firmware 1.12.',
     trialTitle: 'First, a trial',
     trialText:
       'FUREZ backs up the camera’s settings, sends them back unchanged and compares. Your recipes stay as they are.',

@@ -130,13 +130,16 @@ export interface BluetoothServiceDeps {
   step: (step: BluetoothStep) => void;
   /**
    * For a device the camera cannot be connected to by cable, such as a phone. A body then counts as known without a
-   * USB backup: who it is comes from its own settings file, and later files are held against the first one stored.
+   * USB backup: who it is comes from its own settings file, and the first backup over Bluetooth with the trial after it
+   * (sent back unchanged, off and on, compared) stands in for the one over the cable.
    * C1–C7 stay closed, because only USB backups prove their places.
    */
   withoutUsb?: { hasher: Hasher };
   reasons?: BackupReasons;
   /** Milliseconds before a camera that was busy is asked again. */
   busyPause?: number;
+  /** One line for the log: lengths and offsets, never a value. */
+  note?: (line: string) => void;
 }
 
 /** A settings file that came over Bluetooth, with what is known about its camera. */
@@ -157,6 +160,10 @@ interface Delivery {
 
 /** More bytes than this changing by themselves is not a clock any more. */
 const MAX_LIVE = 32;
+/** Starting up and being used in between changes more: dates, counters, the last menu, the devices it knows. */
+const MAX_AFTER_RESTART = 256;
+/** No settings file unpacks to more than this. */
+const LARGEST_FILE = 4 * 1024 * 1024;
 /** Links drop after a restore; the camera is given this many chances to come back. */
 const RECONNECTS = 3;
 const SERIAL_VISIBLE_CHARACTERS = 4;
@@ -302,7 +309,7 @@ export class BluetoothService {
     if (!backup) return err(cameraError('BACKUP_NOT_FOUND', 'Das Backup der Probe fehlt.'));
     const differences = this.unexpected(backup.settingsFile, reading.value.file, trust.live);
     const recipes = differences.filter((offset) => this.isRecipeOffset(offset));
-    if (recipes.length > 0 || differences.length > MAX_LIVE)
+    if (recipes.length > 0 || differences.length > MAX_AFTER_RESTART)
       return err(
         cameraError(
           'TRANSFER_FAILED',
@@ -662,7 +669,10 @@ export class BluetoothService {
     return err(cameraError('OPERATION_PENDING', 'Ein unterbrochener Vorgang wartet auf eine Entscheidung.'));
   }
 
-  /** Reads the settings file, checks that it is whole and finds the body it belongs to. */
+  /**
+   * Reads the settings file, checks that it is whole and finds the body it belongs to. Whole means: the bridge found the
+   * camera's sum over the packed bytes right, and unpacking checks zlib's own sum over the file.
+   */
   private async read(): Promise<Result<Reading, CameraError>> {
     const backup = await this.patiently(() => this.deps.bluetooth.backup());
     if (!backup.ok) return backup;
@@ -678,12 +688,16 @@ export class BluetoothService {
     const { fsMap } = this.deps;
     let file: Uint8Array;
     try {
-      file = await this.deps.compressor.inflate(wire, fsMap.fileSize);
+      file = await this.deps.compressor.inflate(wire, LARGEST_FILE);
     } catch {
+      this.deps.note?.(`Bluetooth file: ${wire.length} bytes, not to be unpacked`);
       return broken('nicht entpackbar');
     }
-    if (size !== file.length) return broken(`${file.length} statt ${size} Bytes`);
     const check = checkFsFile(fsMap, file);
+    this.deps.note?.(
+      `Bluetooth file: ${wire.length} bytes packed, ${file.length} unpacked, ${size} announced${check.ok ? '' : `, refused: ${check.reason}`}`,
+    );
+    if (!check.ok && size !== file.length) return broken(`${file.length} statt ${size} Bytes`);
     if (!check.ok)
       return err(
         cameraError(
@@ -703,15 +717,8 @@ export class BluetoothService {
       );
     const identity = { ...known, firmware: this.firmware ?? '' };
     const earlier = usb[0] ?? (await this.lastBluetoothBackup(identity));
-    if (earlier && !this.sameRest(file, earlier.settingsFile))
-      return broken('Prüfsumme der Einstellungsdatei');
+    if (earlier) this.compareToEarlier(file, earlier);
     return ok({ file, wire, usb, identity });
-  }
-
-  /** The part of the checksum no byte explains is the same for every file of one body. */
-  private sameRest(a: Uint8Array, b: Uint8Array): boolean {
-    const { excluded } = this.deps.fsMap.checksum;
-    return checksumRest(a, excluded) === checksumRest(b, excluded);
   }
 
   /** Who the body is, from its own file. Only where a USB backup cannot be asked for. */
@@ -735,6 +742,20 @@ export class BluetoothService {
     return last && this.deps.backups.load(last.id);
   }
 
+  /**
+   * For the log only. The checksum leaves out bytes nobody has mapped, among them what the camera knows about its
+   * devices, so a file can be whole and still not add up like the last one.
+   */
+  private compareToEarlier(file: Uint8Array, { settingsFile, transport }: CameraBackup): void {
+    const { excluded } = this.deps.fsMap.checksum;
+    const adds = checksumRest(file, excluded) === checksumRest(settingsFile, excluded);
+    const offsets = differingOffsets(file, settingsFile);
+    const way = transport === 'bluetooth' ? 'over Bluetooth' : 'over the cable';
+    this.deps.note?.(
+      `Bluetooth file against the newest one ${way}: checksum ${adds ? 'adds up alike' : 'adds up differently'}, ${offsets.length} bytes differ: ${rangesOf(offsets)}`,
+    );
+  }
+
   /** Reads twice: what differs without a write is what the camera changes by itself. */
   private async watch(): Promise<Result<{ reading: Reading; live: number[] }, CameraError>> {
     const first = await this.read();
@@ -742,11 +763,7 @@ export class BluetoothService {
     const second = await this.read();
     if (!second.ok) return second;
     const live = this.unexpected(first.value.file, second.value.file, []);
-    if (
-      live.length <= MAX_LIVE &&
-      !live.some((offset) => this.isRecipeOffset(offset)) &&
-      this.sameRest(first.value.file, second.value.file)
-    )
+    if (live.length <= MAX_LIVE && !live.some((offset) => this.isRecipeOffset(offset)))
       return ok({ reading: second.value, live });
     return err(
       cameraError(
@@ -919,6 +936,21 @@ function unverified(what: string, reason: CameraError): CameraError {
 /** "Schärfe, Klarheit und Körnung" */
 function listed(paths: readonly SettingsPath[]): string {
   return new Intl.ListFormat('de-DE').format([...new Set(paths.map((path) => SETTING_NAMES[path]))]);
+}
+
+/** For the log: "104-108 1744 f724-f728", neighbours together. */
+function rangesOf(offsets: readonly number[]): string {
+  const ranges: [number, number][] = [];
+  for (const offset of offsets) {
+    const last = ranges.at(-1);
+    if (last && offset - last[1] <= 4) last[1] = offset;
+    else ranges.push([offset, offset]);
+  }
+  const shown = ranges.slice(0, 40).map(([first, last]) => {
+    const from = first.toString(16);
+    return first === last ? from : `${from}-${last.toString(16)}`;
+  });
+  return shown.join(' ') + (ranges.length > shown.length ? ' …' : '');
 }
 
 /** For the log: which offsets, never their values. */

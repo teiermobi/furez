@@ -103,19 +103,20 @@ export default function Add() {
           />
         </Animated.View>
       )}
-      {incoming && <Found incoming={incoming} />}
+      {incoming && <Found incoming={incoming} typing={writing} />}
     </Screen>
   );
 }
 
-function Found({ incoming }: { incoming: Incoming }) {
+function Found({ incoming, typing }: { incoming: Incoming; typing: boolean }) {
   const t = useStrings();
   const { preview, unread, error } = incoming;
   const [first] = preview.recipes;
   if (error !== undefined) return <Passage warn>{error}</Passage>;
+  const photo = first && <FirstLook settings={first.settings} />;
   return (
     <Animated.View entering={FadeIn.duration(FADE_MS)}>
-      {first && <FirstLook settings={first.settings} />}
+      {!typing && photo}
       <Txt kind="small" style={styles.found}>
         {t.add.found(preview.recipes.length)}
       </Txt>
@@ -123,6 +124,8 @@ function Found({ incoming }: { incoming: Incoming }) {
         <Row key={recipe.id} label={recipe.name} value={t.values.films[recipe.settings.filmSimulation]} />
       ))}
       {unread.length > 0 && <Passage>{[t.add.unread(unread.length), ...unread].join('\n')}</Passage>}
+      {/* Over the keyboard there is room for words, not for a photo. */}
+      {typing && photo}
     </Animated.View>
   );
 }

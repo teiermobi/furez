@@ -35,6 +35,8 @@ public final class CameraLinkModule: Module {
       }
     }
 
+    Function("remembered") { () -> String? in BluetoothCentral.remembered }
+
     AsyncFunction("connect") { (id: String) async -> [String: Any] in
       await Self.answer { Self.fields(try await self.session.connect(to: id)) }
     }
@@ -68,6 +70,8 @@ public final class CameraLinkModule: Module {
 
     // For someone who wants to say what went wrong: which step, how long, how it ended. Kept in memory only.
     Function("notes") { () -> [String] in self.notes.all }
+
+    Function("note") { (line: String) in self.notes.add(line) }
 
     Function("copy") { (text: String) in
       DispatchQueue.main.async { UIPasteboard.general.string = text }

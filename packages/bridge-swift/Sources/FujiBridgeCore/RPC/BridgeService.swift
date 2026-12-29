@@ -148,7 +148,7 @@ public final class BridgeService: Sendable {
             return MediaSaved(name: try await requireCamera().mediaDownload(handle: handle, to: directory, as: name))
         case "bluetooth.state":
             let state = await bluetooth?.state()
-            return BluetoothStatus(power: state?.power ?? .unsupported, camera: state?.camera)
+            return BluetoothStatus(power: state?.power ?? .unsupported, camera: state?.camera, known: await bluetooth?.known())
         case "bluetooth.scan":
             return BluetoothFindings(cameras: try await requireBluetooth().scan())
         case "bluetooth.connect":
@@ -321,6 +321,8 @@ struct Nothing: Encodable {}
 public struct BluetoothStatus: Codable, Equatable, Sendable {
     public var power: BluetoothPower
     public var camera: BluetoothIdentity?
+    /// The id of the camera connected last.
+    public var known: String?
 }
 
 public struct BluetoothFindings: Codable, Equatable, Sendable {

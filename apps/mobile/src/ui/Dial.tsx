@@ -28,6 +28,7 @@ export interface DialName {
 /** Points from one name to the next. */
 const SPACING = 66;
 const NAME_SIZE = 34;
+const NAME_LINE = 44;
 const SMALLEST_NAME = 23;
 /** A name this long still fits at full size. */
 const FULL_SIZE_LETTERS = 17;
@@ -225,7 +226,9 @@ function Name({ name: { name, prefix }, onPress }: { name: DialName; onPress: ()
   return (
     <Pressable onPress={onPress} style={styles.name}>
       <Txt numberOfLines={1} style={[styles.text, { fontSize }]} maxFontSizeMultiplier={LARGEST_DIAL_TEXT}>
-        {prefix !== undefined && <Txt style={{ fontSize, color: accent }}>{`${prefix}  `}</Txt>}
+        {prefix !== undefined && (
+          <Txt style={{ fontSize, lineHeight: NAME_LINE, color: accent }}>{`${prefix}  `}</Txt>
+        )}
         {name}
       </Txt>
     </Pressable>
@@ -242,5 +245,12 @@ const styles = StyleSheet.create({
     paddingLeft: MARGIN + MARK_ROOM - 3,
     paddingRight: MARGIN,
   },
-  text: { ...ON_PHOTO, fontFamily: FONT.regular, color: COLOR.chalk, letterSpacing: -0.4 },
+  text: {
+    ...ON_PHOTO,
+    fontFamily: FONT.regular,
+    color: COLOR.chalk,
+    letterSpacing: -0.4,
+    // Without its own height the line keeps the one of small text and cuts the letters off.
+    lineHeight: NAME_LINE,
+  },
 });

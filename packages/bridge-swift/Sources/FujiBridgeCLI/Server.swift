@@ -15,7 +15,8 @@ struct Server {
         // One after the other, so the last stage the app hears of is the last one there was.
         let (newsStream, news) = AsyncStream.makeStream(of: Data.self)
         Task { for await line in newsStream { await output.write(line) } }
-        let note: @Sendable (String) -> Void = { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }
+        // The app may already be gone while the Mac is still on its way back from the camera's network.
+        let note: @Sendable (String) -> Void = { try? FileHandle.standardError.write(contentsOf: Data(($0 + "\n").utf8)) }
         let bluetooth = BluetoothSession(radio: BluetoothCentral(), note: note)
         let photos = PhotoSession(
             bluetooth: bluetooth,

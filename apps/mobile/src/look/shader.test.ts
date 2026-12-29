@@ -13,7 +13,7 @@ import type { CanvasKit } from 'canvaskit-wasm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { mixedAt } from '../core/dial';
 import { LOOK_SHADER } from './shader';
-import { LOOK_SIZE, lookUniforms } from './uniforms';
+import { LOOK_SIZE, lookUniforms, rowsOf } from './uniforms';
 
 /** The same Skia the phone draws with, on the processor: every colour the shader makes is held against the domain. */
 const require = createRequire(import.meta.url);
@@ -85,6 +85,14 @@ const CLOSE = 2.5 / 255;
 describe('the shader', () => {
   it('takes as many numbers as a recipe gives', () => {
     expect(lookUniforms(recipe({}))).toHaveLength(LOOK_SIZE);
+  });
+
+  it('gets its numbers without any recipe too: too few of them end the app', () => {
+    for (const settings of [[], [recipe({ filmSimulation: 'acros' })]]) {
+      const rows = rowsOf(settings);
+      for (const position of [-1, 0, 0.5, 3]) expect(mixedAt(rows, position)).toHaveLength(LOOK_SIZE);
+    }
+    expect(furthest(draw(mixedAt(rowsOf([]), 0)), lookTransform(DEFAULT_SETTINGS))).toBeLessThan(CLOSE);
   });
 
   it('shows every film as the domain works it out', () => {

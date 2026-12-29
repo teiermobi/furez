@@ -3,6 +3,7 @@ import type {
   BluetoothFinding,
   BluetoothOverview,
   BluetoothPlan,
+  BluetoothStage,
   BluetoothStep,
   CameraError,
   PendingOperation,
@@ -11,9 +12,11 @@ import type {
 import type { FsSlot, Recipe, Result } from '@frs/domain';
 import { create } from 'zustand';
 import { CAN_SIMULATE, realCamera, simulatedCamera, type Backend } from '../camera/backend';
+import { direct, heard } from '../camera/reach';
 import { cameraErrorText } from '../core/errors';
 import type { RunStep, Work } from '../core/flow';
 import { clock, ids, prefer, useApp } from './library';
+import { noteCamera } from './log';
 
 interface CameraState {
   available: boolean;
@@ -60,6 +63,7 @@ const deps = {
   step: (step: BluetoothStep): void => {
     set(step === 'waiting' ? { waiting: true } : { step, waiting: false });
   },
+  note: noteCamera,
 };
 let backend: Backend | undefined;
 
@@ -112,8 +116,11 @@ async function readOverview(): Promise<void> {
 async function run<T>(work: Work, action: () => Promise<Result<T, CameraError>>): Promise<T | undefined> {
   if (camera().work !== undefined) return undefined;
   set({ work, step: undefined, waiting: false, error: undefined });
+  const start = Date.now();
   try {
     const result = await action();
+    const took = `after ${((Date.now() - start) / 1000).toFixed(1)} s`;
+    noteCamera(`${work}: ${result.ok ? 'good' : result.error.kind} ${took}`);
     if (result.ok) return result.value;
     set({ error: explain(result.error) });
     // Whoever has to pair anew is led there again.
@@ -137,14 +144,23 @@ function explain(error: CameraError): string {
 
 export async function search(): Promise<void> {
   set({ found: undefined });
-  const found = await run('search', () => current().service.scan());
+  const known = useApp.getState().preferences.paired ? current().remembered() : undefined;
+  if (known !== undefined) {
+    const there = await run('connect', () => direct(current().service, known));
+    if (there !== 'away') return arrived(there);
+  }
+  const all = await run('search', () => current().service.scan());
+  const found = all && heard(all, known);
   const [only] = found ?? [];
   if (only && found?.length === 1) await connect(only.id);
   else set({ found });
 }
 
 export async function connect(id: string): Promise<void> {
-  const stage = await run('connect', () => current().service.connect(id));
+  await arrived(await run('connect', () => current().service.connect(id)));
+}
+
+async function arrived(stage: BluetoothStage | undefined): Promise<void> {
   if (stage === undefined) return;
   set({ found: undefined });
   await prefer({ paired: true });
