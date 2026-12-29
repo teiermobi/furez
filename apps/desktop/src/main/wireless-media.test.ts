@@ -29,7 +29,7 @@ class Port implements WirelessPort {
     );
     return Promise.resolve(ok(files.filter(({ handle }) => !this.gone.has(handle))));
   }
-  thumbnail() {
+  thumbnail(): Promise<Result<Uint8Array, CameraError>> {
     return Promise.resolve(ok(new Uint8Array(1)));
   }
   preview() {
@@ -188,6 +188,44 @@ describe('WirelessMedia', () => {
     expect(media.view()).toEqual({ stage: 'closed', ended: 'rest' });
     expect(port.calls.at(-1)).toBe('close');
     expect(letGo).toBe(1);
+  });
+
+  it('keeps the photos while the connection comes back, and goes on with the same question', async () => {
+    await media.open();
+    const files = await media.list();
+    let arrive: (bytes: Result<Uint8Array, CameraError>) => void = () => undefined;
+    port.thumbnail = () => new Promise((resolve) => (arrive = resolve));
+    const picture = media.thumbnail(1000);
+    await vi.advanceTimersByTimeAsync(0);
+    for (const stage of ['again', 'bluetooth', 'network', 'camera', 'confirm'] as const) media.reached(stage);
+    expect(media.view()).toEqual({ stage: 'open', back: 'confirm' });
+    await vi.advanceTimersByTimeAsync(5000);
+    media.reached('open');
+    expect(media.view()).toEqual({ stage: 'open' });
+    arrive(ok(new Uint8Array(1)));
+    expect((await picture).ok).toBe(true);
+    expect(await media.list()).toEqual(files);
+    expect(letGo).toBe(0);
+  });
+
+  it('says nothing when the connection ends while nobody asks', async () => {
+    await media.open();
+    const told = views.length;
+    media.reached('resting');
+    expect(views.length).toBe(told);
+    expect((await media.thumbnail(1000)).ok).toBe(true);
+  });
+
+  it('gives up when the connection does not come back', async () => {
+    await media.open();
+    media.reached('again');
+    media.reached('resting');
+    expect(media.view()).toEqual({ stage: 'closed', ended: 'lost' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(port.calls.at(-1)).toBe('close');
+    expect(letGo).toBe(1);
+    expect(await media.open()).toEqual(ok(true));
+    expect(media.view()).toEqual({ stage: 'open' });
   });
 
   it('notices a camera that is gone', async () => {

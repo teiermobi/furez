@@ -36,6 +36,8 @@ const TIMEOUT = {
   /** Listing a full card waits for ImageCaptureCore's catalog. */
   list: 60_000,
   media: 60_000,
+  /** The connection to the camera may have to come back first. */
+  photos: 240_000,
   /** A RAW file can be 60 MB; the bridge times out per MB itself, this is only the outer bound. */
   download: 600_000,
   /** Over Wi-Fi a film of several GB takes its time. */
@@ -324,7 +326,7 @@ export class BridgeWireless implements WirelessPort {
     const reply = await this.bridge.request<{ files: CameraFile[] }>(
       'photos.list',
       { start, count },
-      TIMEOUT.list,
+      TIMEOUT.photos,
     );
     return reply.ok ? ok(reply.value.files) : reply;
   }
@@ -351,7 +353,7 @@ export class BridgeWireless implements WirelessPort {
   }
 
   private async bytes(method: string, params: object): Promise<Result<Uint8Array, CameraError>> {
-    const reply = await this.bridge.request<MediaBytes>(method, params, TIMEOUT.media);
+    const reply = await this.bridge.request<MediaBytes>(method, params, TIMEOUT.photos);
     return reply.ok ? ok(fromBase64(reply.value)) : reply;
   }
 }

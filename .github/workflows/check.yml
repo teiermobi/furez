@@ -15,6 +15,20 @@ concurrency:
 
 jobs:
   app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+
+  # Only what needs a Mac: they are scarce, and a job that gets none within 15 minutes ends as cancelled (see retry.yml).
+  mac:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
@@ -23,8 +37,6 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm run lint
       - run: npm test
       - run: npm run bridge:test
       - run: npm run app:build

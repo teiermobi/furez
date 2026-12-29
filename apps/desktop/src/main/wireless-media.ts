@@ -33,7 +33,8 @@ export interface WirelessMediaDeps {
 }
 
 export class WirelessMedia implements MediaPort {
-  private stage: WirelessStage = 'closed';
+  private stage: WirelessView['stage'] = 'closed';
+  private back: WirelessView['back'];
   private ended: WirelessView['ended'];
   private files: CameraFile[] = [];
   /** How far the camera's list has been read; files that are gone meanwhile count as well. */
@@ -55,7 +56,11 @@ export class WirelessMedia implements MediaPort {
   constructor(private readonly deps: WirelessMediaDeps) {}
 
   view(): WirelessView {
-    return { stage: this.stage, ...(this.ended ? { ended: this.ended } : {}) };
+    return {
+      stage: this.stage,
+      ...(this.back ? { back: this.back } : {}),
+      ...(this.ended ? { ended: this.ended } : {}),
+    };
   }
 
   /** False when it was given up on the way there. */
@@ -98,17 +103,41 @@ export class WirelessMedia implements MediaPort {
     await this.closing;
   }
 
-  /** What the camera helper reports. That it is open counts only once its list is there. */
+  /** What the camera helper reports. */
   reached(stage: WirelessStage): void {
-    if (this.stage === 'closed' || stage === 'open' || stage === this.stage) return;
-    if (stage !== 'closed') {
-      if (this.stage !== 'open') this.enter(stage);
-      return;
+    if (this.stage === 'open') this.whileOpen(stage);
+    else if (this.stage !== 'closed') this.onTheWay(stage);
+  }
+
+  /** That it is open counts only once its list is there, and why it did not open is what open() says. */
+  private onTheWay(stage: WirelessStage): void {
+    if (stage === 'open' || stage === 'closed' || stage === 'resting' || stage === 'again') return;
+    if (stage !== this.stage) this.enter(stage);
+  }
+
+  /** The photos stay on the screen while the connection comes back. Only when that fails is the camera gone. */
+  private whileOpen(stage: WirelessStage): void {
+    switch (stage) {
+      case 'again':
+      case 'permit':
+      case 'confirm':
+        this.back = stage;
+        this.enter('open');
+        return;
+      case 'open':
+        if (!this.back) return;
+        this.back = undefined;
+        this.enter('open');
+        return;
+      case 'resting':
+        // It broke off while nobody asked for anything: the next question brings it back.
+        if (this.back) void this.close('lost');
+        return;
+      case 'closed':
+        this.round++;
+        this.ended = 'lost';
+        void this.finish();
     }
-    if (this.stage !== 'open') return; // open() says why.
-    this.round++;
-    this.ended = 'lost';
-    void this.finish();
   }
 
   /** There are more files on the card than listed so far. */
@@ -189,8 +218,9 @@ export class WirelessMedia implements MediaPort {
     await this.deps.letGo();
   }
 
-  private enter(stage: WirelessStage): void {
+  private enter(stage: WirelessView['stage']): void {
     this.stage = stage;
+    if (stage !== 'open') this.back = undefined;
     this.deps.changed(this.view());
   }
 }

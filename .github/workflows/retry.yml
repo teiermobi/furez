@@ -1,0 +1,28 @@
+name: Retry
+
+# A job that got no machine says nothing about the code, but it turns the whole check red. This starts such jobs again.
+on:
+  workflow_run:
+    workflows: [Check]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    if: contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion) && github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+    steps:
+      - name: Start jobs again that never got a machine
+        run: |
+          waited=$(gh api "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs" --jq '[.jobs[]
+            | select(.conclusion == "cancelled" and (.runner_id // 0) == 0)
+            | select((.completed_at | fromdate) - (.created_at | fromdate) > 600)] | length')
+          echo "$waited jobs waited in vain"
+          if [ "$waited" -gt 0 ]; then gh run rerun "$RUN" --failed; fi
