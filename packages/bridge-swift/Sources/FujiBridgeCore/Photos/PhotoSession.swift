@@ -122,6 +122,11 @@ public actor PhotoSession {
         try await use { try await $0.thumbnail(handle) }
     }
 
+    /// A small copy for the screen, usually a JPEG of a few hundred kilobytes. Not every kind of file has one.
+    public func preview(handle: UInt32) async throws -> Data {
+        try await use { try await $0.preview(handle) }
+    }
+
     public func read(handle: UInt32, offset: Int64, length: Int) async throws -> Data {
         try await use { try await $0.read(handle, offset: offset, length: length) }
     }

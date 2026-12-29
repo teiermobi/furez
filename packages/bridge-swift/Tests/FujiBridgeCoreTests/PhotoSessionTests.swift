@@ -267,6 +267,26 @@ final class PhotoSessionTests: XCTestCase {
         XCTAssertNil(failure)
     }
 
+    func testASmallCopyForTheScreenAndTheOriginalAfterIt() async throws {
+        let it = await setup()
+        _ = try await it.session.open()
+        _ = try await it.session.files(from: 0, count: 3)
+        let (folder, session) = (try folder(), it.session)
+        async let copied = session.download(handle: 3, to: folder, as: "a.JPG")
+        async let small = session.preview(handle: 3)
+        let (_, preview) = try await (copied, small)
+        XCTAssertEqual(preview.count, 1_300_002)
+        XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("a.JPG")), Self.files[3]?.data)
+        await it.camera.configure { $0.files[3]?.small = Data([0xFF, 0xD8]) + Data(count: 510) }
+        let even = try await it.session.preview(handle: 3)
+        XCTAssertEqual(even.count, 512)
+        await it.camera.configure { $0.refusesSmallCopies = true }
+        await assertFails(.ptp(operation: .setDevicePropValue, response: .devicePropNotSupported)) { try await session.preview(handle: 3) }
+        let (stage, failure) = (await it.session.currentStage, await it.camera.failure)
+        XCTAssertEqual(stage, .open)
+        XCTAssertNil(failure)
+    }
+
     func testCopiesAWholeFile() async throws {
         let it = await setup()
         _ = try await it.session.open()

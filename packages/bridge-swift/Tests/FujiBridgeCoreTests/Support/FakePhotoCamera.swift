@@ -10,6 +10,8 @@ actor FakePhotoCamera: CameraNetworkAccess {
         var data: Data
         var date = ""
         var thumb = Data([0xFF, 0xD8, 0xFF, 0xD9])
+        /// What the camera hands out once it was told to give small copies.
+        var small = Data([0xFF, 0xD8]) + Data(repeating: 5, count: 1_300_000)
     }
 
     /// By handle.
@@ -23,6 +25,7 @@ actor FakePhotoCamera: CameraNetworkAccess {
     var refusesGreetings = 0
     var busyAnswers = 0
     var refusesTrueSizes = false
+    var refusesSmallCopies = false
     var refusesJoin = false
     var unreachable = 0
     /// Sends at most this many bytes of a file at once.
@@ -143,6 +146,7 @@ actor FakePhotoCamera: CameraNetworkAccess {
             }
             reply(0x2001, id, code, list())
         case (0x1015, _): reply(0x2001, id, code, Self.le(1))
+        case (0x1016, 0xD226) where Self.u16(payload ?? Data([0, 0]), 0) == 1 && refusesSmallCopies: reply(0x200A, id)
         case (0x1016, 0xD227) where refusesTrueSizes: reply(0x200A, id)
         case (0x1016, _):
             guard let payload else { return fail("nothing to set") }
@@ -161,7 +165,8 @@ actor FakePhotoCamera: CameraNetworkAccess {
             guard parameters[1] % 512 == 0 || largestPiece < 512 else { return fail("uneven place \(parameters[1])") }
             pieces += 1
             if breaksAtPiece == pieces { isClosed = true; return }
-            let whole = file.data.prefix(endsAt ?? file.data.count)
+            let content = values[0xD226] == 2 ? file.data : file.small
+            let whole = content.prefix(endsAt ?? content.count)
             let start = min(Int(parameters[1]), whole.count)
             reply(0x2001, id, code, Data(whole.dropFirst(start).prefix(min(Int(parameters[2]), largestPiece))))
         case (0x9050...0x9055, _): reply(0x2009, id)

@@ -31,6 +31,7 @@ public protocol CameraProvider: Sendable {
 /// | photos.close                 | –                              | {}                  |
 /// | photos.list                  | { start, count }               | PhotoPage           |
 /// | photos.thumbnail             | { handle }                     | MediaBytes          |
+/// | photos.preview               | { handle }                     | MediaBytes          |
 /// | photos.read                  | { handle, offset, length }     | MediaBytes          |
 /// | photos.download              | { handle, directory, name }    | MediaSaved          |
 ///
@@ -184,6 +185,9 @@ public final class BridgeService: Sendable {
         case "photos.thumbnail":
             guard let params = try Self.params(ThumbnailParams.self, from: line) else { throw BridgeError.invalidParams("handle fehlt") }
             return MediaBytes(try await requirePhotos().thumbnail(handle: params.handle))
+        case "photos.preview":
+            guard let params = try Self.params(ThumbnailParams.self, from: line) else { throw BridgeError.invalidParams("handle fehlt") }
+            return MediaBytes(try await requirePhotos().preview(handle: params.handle))
         case "photos.read":
             let params = try Self.readParams(from: line)
             return MediaBytes(try await requirePhotos().read(handle: params.handle, offset: params.offset, length: params.length))
