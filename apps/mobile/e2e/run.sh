@@ -1,0 +1,46 @@
+#!/bin/sh
+# Walks through the whole app in simulators that nobody sees, with the simulated camera, and keeps the pictures.
+#
+#   e2e/run.sh <FUREZ.app> <folder> [<simulator> ...]
+#
+# The app has to be built for the simulator with EXPO_PUBLIC_SIMULATED_CAMERA=1 (README.md). Every simulator runs in
+# German and in English, all of them at the same time. ONLY=testCamera runs one part.
+set -eu
+app=$1
+out=$2
+shift 2
+here=$(cd "$(dirname "$0")" && pwd)
+mkdir -p "$out"
+cp "$here/morning-walk.fujirecipe" "$out"
+[ -d "$out/Tour.xcodeproj" ] || ruby "$here/make-project.rb" "$out"
+xcodebuild build-for-testing -quiet -project "$out/Tour.xcodeproj" -scheme Tour -sdk iphonesimulator \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath "$out/dd" -jobs 4 ARCHS=arm64
+
+walk() {
+  device=$1
+  xcrun simctl bootstatus "$device" -b >/dev/null
+  xcrun simctl addmedia "$device" "$here/../assets/samples/portrait.jpg"
+  for language in ${LANGUAGES:-de en}; do
+    shots="$out/$(echo "$device" | tr ' ' '-')-$language"
+    mkdir -p "$shots"
+    : >"$shots/log.txt"
+    for part in ${ONLY:-testRecipes testAdd testFile testOwnPhoto testSettings testCamera testNoBluetooth}; do
+      # Every part begins with the recipes the app brings along.
+      xcrun simctl uninstall "$device" io.github.teiermobi.furez || true
+      xcrun simctl install "$device" "$app"
+      rm -rf "$shots/$part.xcresult"
+      [ "$part" != testFile ] || (sleep 20 && xcrun simctl openurl "$device" "file://$out/morning-walk.fujirecipe") &
+      TEST_RUNNER_SHOTS=$shots TEST_RUNNER_LANGUAGE=$language xcodebuild test-without-building \
+        -project "$out/Tour.xcodeproj" -scheme Tour -destination "platform=iOS Simulator,name=$device" \
+        -derivedDataPath "$out/dd" -resultBundlePath "$shots/$part.xcresult" \
+        "-only-testing:Tour/Tour/$part" >"$shots/part.txt" 2>&1 && echo "$device $language $part: ok" || {
+        echo "$device $language $part: failed"
+        grep -E 'error:|fehlt' "$shots/part.txt" | sort -u | head -5
+      }
+      cat "$shots/part.txt" >>"$shots/log.txt"
+    done
+  done
+}
+
+for device in "$@"; do walk "$device" & done
+wait

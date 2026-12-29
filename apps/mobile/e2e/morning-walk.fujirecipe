@@ -1,0 +1,47 @@
+{
+  "format": "fuji-recipe-studio",
+  "version": 1,
+  "exportedAt": "2026-12-29T12:00:00.000Z",
+  "recipes": [
+    {
+      "schemaVersion": 1,
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "Morning Walk",
+      "notes": "",
+      "tags": [],
+      "settings": {
+        "filmSimulation": "classicNeg",
+        "grain": {
+          "strength": "off",
+          "size": "small"
+        },
+        "colorChrome": "off",
+        "colorChromeBlue": "off",
+        "whiteBalance": {
+          "mode": "auto",
+          "shiftRed": 0,
+          "shiftBlue": 0
+        },
+        "dynamicRange": "dr100",
+        "dynamicRangePriority": "off",
+        "highlight": 0,
+        "shadow": 0,
+        "color": 2,
+        "sharpness": 0,
+        "noiseReduction": 0,
+        "clarity": 0,
+        "monochromaticColor": {
+          "warmCool": 0,
+          "magentaGreen": 0
+        }
+      },
+      "advice": {},
+      "source": {
+        "kind": "manual"
+      },
+      "favorite": false,
+      "createdAt": "2026-12-29T12:00:00.000Z",
+      "updatedAt": "2026-12-29T12:00:00.000Z"
+    }
+  ]
+}
