@@ -45,15 +45,14 @@ function linkTo(port: BluetoothPort): CameraLink {
     state: async () => {
       const state = await port.state();
       if (!state.ok) throw new Error('state');
-      const { power, camera } = state.value;
-      return camera ? { power, camera } : { power };
+      const { power, camera, known } = state.value;
+      return { power, ...(camera ? { camera } : {}), ...(known ? { known } : {}) };
     },
     scan: () => answer(port.scan(), (found) => found),
     connect: (id) => answer(port.connect(id), (camera) => camera),
     disconnect: () => port.disconnect(),
     backup: () => answer(port.backup(), ({ size, wire }) => ({ size, wire: toBase64(wire) })),
     restore: (wire) => answer(port.restore(fromBase64(wire)), () => true as const),
-    remembered: () => null,
     notes: () => [],
     note: () => undefined,
     copy: () => undefined,

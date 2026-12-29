@@ -7,10 +7,13 @@ code is the same for Android, where the way to the camera is still missing.
 - **Every value** of a recipe on one page, with the photo following the finger. Share recipes as text or as the same
   `.fujirecipe` files the Mac app writes, so one arrives by AirDrop.
 - **To the camera** over Bluetooth, into FS1 to FS3, with a backup before and a comparison of every byte after.
+- **The photos on the camera** without a cable: the app wakes the camera over Bluetooth, joins its Wi-Fi and shows what
+  is on the card. Save pictures to Photos or share them with any app, as JPEG, as RAW or both. Nothing on the card is
+  ever deleted or changed.
 - **German and English**, like the phone.
 
 > The Mac app carries recipes to a real X-E5 over Bluetooth, and the phone does it with the same code. The phone itself
-> has not been tried with a camera yet. With every new camera the app goes through a trial first: it saves all settings,
+> has not been tried with a camera yet, and neither has the way to the photos. With every new camera the app goes through a trial first: it saves all settings,
 > sends them back unchanged, asks you to switch the camera off and on, and compares. Only then does it write recipes. It
 > works with the X-E5 and firmware 1.12 and refuses everything else.
 
@@ -36,9 +39,10 @@ npm run ios:sim            # in the simulator, with a simulated camera to switch
 ### On your iPhone
 
 An Apple account is enough, a paid developer membership is not needed. With a free account iOS stops opening the app
-after seven days; build it again then, your recipes stay.
+after seven days; build it again then, your recipes stay. The photos on the camera stay out of reach, because Apple lets
+only paid members join a Wi-Fi from an app.
 
-1. Make the Xcode project: `npm run prebuild:ios`
+1. Make the Xcode project: `npm run prebuild:ios`, with a free account `FUREZ_FREE_ACCOUNT=1 npm run prebuild:ios`
 2. Open `ios/FUREZ.xcworkspace` in Xcode.
 3. Choose the target FUREZ, then _Signing & Capabilities_. Tick _Automatically manage signing_ and choose your team. If
    Xcode says that the identifier is taken, put your own in _Bundle Identifier_.
@@ -79,7 +83,7 @@ _Settings, Copy connection log_ holds the same for the last turns of the dial, n
 | `src/core`            | Everything without a screen: how looks mix, files on the phone, the order of pages |
 | `src/camera`          | The way to the camera, the real one and the simulated one                          |
 | `src/i18n`            | Every text, German and English                                                     |
-| `modules/camera-link` | Bluetooth, through the Swift package the Mac app uses                              |
+| `modules/camera-link` | Bluetooth and the camera's photos, through the Swift package the Mac app uses      |
 | `modules/dial-touch`  | The ticks of the dial and the soft edges its names come out of                     |
 
 Recipes, formats and the safety of a transfer come from [`packages`](../../packages), unchanged. Why the app is built this

@@ -17,6 +17,7 @@ import { cameraErrorText } from '../core/errors';
 import type { RunStep, Work } from '../core/flow';
 import { clock, ids, prefer, useApp } from './library';
 import { noteCamera } from './log';
+import { closePhotos, takePhotos, usePhotos } from './photos';
 
 interface CameraState {
   available: boolean;
@@ -71,6 +72,7 @@ let backend: Backend | undefined;
 export async function takeCamera(simulated: boolean): Promise<void> {
   await backend?.service.disconnect().catch(() => undefined);
   backend = simulated && CAN_SIMULATE ? simulatedCamera(deps) : realCamera(deps);
+  takePhotos(backend.photos);
   set({
     available: backend.available,
     powerCycle: backend.powerCycle,
@@ -102,6 +104,7 @@ async function readStored(): Promise<void> {
 /** Looks at the connection. Only once Bluetooth is in use. */
 export async function look(): Promise<void> {
   if (camera().overview === undefined || camera().work !== undefined) return;
+  if (usePhotos.getState().stage !== 'closed') return;
   await readOverview();
 }
 
@@ -112,12 +115,18 @@ async function readOverview(): Promise<void> {
   if (!overview.value.state.camera) set({ slots: undefined });
 }
 
+/** The camera gives its photos over its Wi-Fi, or it talks about recipes over Bluetooth. Never both at a time. */
+async function letGoOfPhotos(): Promise<void> {
+  if (usePhotos.getState().stage !== 'closed') await closePhotos();
+}
+
 /** One thing after another; the page changes when all of it is through. */
 async function run<T>(work: Work, action: () => Promise<Result<T, CameraError>>): Promise<T | undefined> {
   if (camera().work !== undefined) return undefined;
   set({ work, step: undefined, waiting: false, error: undefined });
   const start = Date.now();
   try {
+    await letGoOfPhotos();
     const result = await action();
     const took = `after ${((Date.now() - start) / 1000).toFixed(1)} s`;
     noteCamera(`${work}: ${result.ok ? 'good' : result.error.kind} ${took}`);
@@ -144,7 +153,7 @@ function explain(error: CameraError): string {
 
 export async function search(): Promise<void> {
   set({ found: undefined });
-  const known = useApp.getState().preferences.paired ? current().remembered() : undefined;
+  const known = useApp.getState().preferences.paired ? await current().remembered() : undefined;
   if (known !== undefined) {
     const there = await run('connect', () => direct(current().service, known));
     if (there !== 'away') return arrived(there);
@@ -211,7 +220,8 @@ export async function backUp(): Promise<boolean> {
 }
 
 /** Reads the camera and works out what a recipe would change. Writes nothing. */
-export function prepare(slot: string, recipe: Recipe): Promise<Result<BluetoothPlan, CameraError>> {
+export async function prepare(slot: string, recipe: Recipe): Promise<Result<BluetoothPlan, CameraError>> {
+  await letGoOfPhotos();
   return current().service.prepare(slot, recipe);
 }
 

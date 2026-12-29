@@ -1,0 +1,83 @@
+import type { CameraFile, ShotFile, WirelessStage } from '@frs/application';
+import { err, ok, type Result } from '@frs/domain';
+import { cameraPhotos, type CameraPhotos, type LinkAnswer } from '../../modules/camera-link';
+
+/** Why something did not work, by the words of the bridge. The sentence for it is in the texts of the app. */
+export interface PhotoProblem {
+  kind: string;
+}
+
+export type PhotoResult<T> = Promise<Result<T, PhotoProblem>>;
+
+export interface PhotoNews {
+  stage: (stage: WirelessStage) => void;
+  progress: (received: number, size: number) => void;
+}
+
+/** The pictures on the camera, read-only. Files are named by where they lie on the phone. */
+export interface PhotoSource {
+  /** The number of files on the card. */
+  open(): PhotoResult<number>;
+  close(): Promise<void>;
+  /** `from` counts from the newest one. */
+  files(from: number, count: number): PhotoResult<{ files: CameraFile[]; total: number }>;
+  thumbnail(handle: number): PhotoResult<string>;
+  /** Large enough for the screen. */
+  preview(file: ShotFile): PhotoResult<string>;
+  original(file: ShotFile): PhotoResult<string>;
+  /** Returns the way to stop listening. */
+  listen(news: PhotoNews): () => void;
+}
+
+class NativePhotos implements PhotoSource {
+  constructor(private readonly native: CameraPhotos) {}
+
+  async open(): PhotoResult<number> {
+    return result(await this.native.open());
+  }
+
+  close(): Promise<void> {
+    return this.native.close();
+  }
+
+  async files(from: number, count: number): PhotoResult<{ files: CameraFile[]; total: number }> {
+    return result(await this.native.files(from, count));
+  }
+
+  async thumbnail(handle: number): PhotoResult<string> {
+    return result(await this.native.thumbnail(handle));
+  }
+
+  async preview(file: ShotFile): PhotoResult<string> {
+    const copy = await this.native.preview(file.handle);
+    // Not every picture has a copy for the screen. A JPEG or HEIF can be shown as it is, a RAW file cannot.
+    const shows = file.format === 'jpeg' || file.format === 'heif';
+    return !copy.ok && copy.kind === 'PTP_ERROR' && shows ? this.original(file) : result(copy);
+  }
+
+  async original({ handle, name }: ShotFile): PhotoResult<string> {
+    return result(await this.native.original(handle, name));
+  }
+
+  listen({ stage, progress }: PhotoNews): () => void {
+    const both = [
+      this.native.addListener('stage', (event) => {
+        stage(event.stage as WirelessStage);
+      }),
+      this.native.addListener('progress', ({ received, size }) => {
+        progress(received, size);
+      }),
+    ];
+    return () => {
+      for (const one of both) one.remove();
+    };
+  }
+}
+
+function result<T>(answer: LinkAnswer<T>): Result<T, PhotoProblem> {
+  return answer.ok ? ok(answer.value) : err({ kind: answer.kind });
+}
+
+/** Nothing where there is no way to the camera yet: on Android. */
+export const realPhotos = (): PhotoSource | undefined =>
+  cameraPhotos ? new NativePhotos(cameraPhotos) : undefined;

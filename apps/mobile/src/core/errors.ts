@@ -11,6 +11,12 @@ export function cameraErrorText(error: CameraError, t: Strings): string {
   return texts[error.kind] ?? t.errors.OTHER;
 }
 
+/** The same for photos: there the way is another one, and with it what helps. */
+export function photoProblemText(kind: string, t: Strings): string {
+  const texts: Readonly<Partial<Record<string, string>>> = { ...t.errors, ...t.photos.problems };
+  return texts[kind] ?? t.errors.OTHER;
+}
+
 /** Pairing fails for three reasons, and each asks for something else. FujiBridgeCore says which one in its text. */
 function pairingText(message: string, t: Strings): string {
   if (message.includes('noch nicht an')) return t.errors.PAIRING_REFUSED;

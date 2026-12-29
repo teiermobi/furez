@@ -261,7 +261,7 @@ describe('both languages', () => {
 
   it('leave no text empty and write nothing in capitals but names', () => {
     const known =
-      /^(FUREZ|X|E5|ISO|DE|GB|WA|WB|FX|DR\d*|FS\d|USB|AUTO|MENU|OK|DISP|BACK|EIN|AUS|ON|OFF|KOPPLUNG|PAIRING|GNU)$/;
+      /^(FUREZ|X|E5|ISO|DE|GB|WA|WB|FX|DR\d*|FS\d|USB|AUTO|MENU|OK|DISP|BACK|EIN|AUS|ON|OFF|KOPPLUNG|PAIRING|GNU|WLAN)$/;
     for (const text of [...texts(de), ...texts(en)]) {
       expect(text.trim()).not.toBe('');
       const shouted = (text.match(/\b[A-ZÄÖÜ]{2,}\d*\b/g) ?? []).filter((word) => !known.test(word));
@@ -407,6 +407,7 @@ describe('the camera page', () => {
     work: undefined,
     trialReturned: false,
     paired: false,
+    photos: false,
   };
   const at = (stage: 'none' | 'returned' | 'confirmed', reconnected = true): FlowInput['overview'] => ({
     state: { power: 'on', camera: { model: 'X-E5', firmware: '1.12' } },
@@ -427,6 +428,8 @@ describe('the camera page', () => {
     expect(cameraPage({ ...nothing, trialReturned: true, paired: true })).toBe('switchOn');
     expect(cameraPage({ ...nothing, overview: at('returned') })).toBe('compare');
     expect(cameraPage({ ...nothing, overview: at('confirmed') })).toBe('ready');
+    // The phone is on the camera's Wi-Fi: no page may offer a transfer now.
+    expect(cameraPage({ ...nothing, overview: at('confirmed'), photos: true })).toBe('photos');
   });
 
   it('leads to KOPPLUNG only as long as the camera does not know the phone', () => {

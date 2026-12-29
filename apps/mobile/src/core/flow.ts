@@ -3,6 +3,7 @@ import type { BluetoothOverview, BluetoothStep } from '@frs/application';
 /** What the camera page shows. Worked out from what is known, so no two answers can stand side by side. */
 export type CameraPage =
   | 'unavailable'
+  | 'photos'
   | 'start'
   | 'pairing'
   | 'interrupted'
@@ -25,6 +26,8 @@ export interface FlowInput {
   trialReturned: boolean;
   /** The camera has taken this phone in: it does not have to show KOPPLUNG again. */
   paired: boolean;
+  /** The phone is on the camera's Wi-Fi, or on its way there. */
+  photos: boolean;
 }
 
 /** What a transfer is doing. While the camera is busy the app waits in the middle of one of these. */
@@ -37,8 +40,10 @@ export function cameraPage({
   work,
   trialReturned,
   paired,
+  photos,
 }: FlowInput): CameraPage {
   if (!available) return 'unavailable';
+  if (photos) return 'photos';
   if (work === 'connect' && !paired) return 'pairing';
   const connected = overview?.state.camera != null;
   if (interrupted && work !== 'trial' && work !== 'transfer' && work !== 'restore') return 'interrupted';

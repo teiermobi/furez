@@ -22,6 +22,7 @@ import {
   useCamera,
 } from '../../state/camera';
 import { recipeOf, useApp, useStrings } from '../../state/library';
+import { closePhotos, usePhotos } from '../../state/photos';
 import { CameraDrawing, type CameraPart } from '../../ui/CameraDrawing';
 import { Icon } from '../../ui/Icon';
 import { Button, IconButton, Press } from '../../ui/Press';
@@ -54,6 +55,7 @@ export default function CameraPlace() {
     work,
     trialReturned,
     paired,
+    photos: usePhotos((state) => state.stage !== 'closed'),
   });
   const { slots } = state;
 
@@ -120,6 +122,17 @@ function Page({ page }: { page: CameraPage }) {
       return (
         <Screen title={c.unavailableTitle} picture={<CameraDrawing part="film" />}>
           <Text>{c.unavailableText}</Text>
+        </Screen>
+      );
+
+    case 'photos':
+      return (
+        <Screen
+          title={t.photos.openTitle}
+          picture={<CameraDrawing part="film" />}
+          foot={<Button label={c.disconnect} onPress={() => void closePhotos()} />}
+        >
+          <Text>{t.photos.openText}</Text>
         </Screen>
       );
 

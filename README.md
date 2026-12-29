@@ -17,13 +17,13 @@ and every other setting stays within reach. The camera's own firmware keeps
 running underneath, so exposure, autofocus and image processing remain
 Fujifilm's.
 
-|               | On the camera                                            | On the Mac                              | On the iPhone                |
-| ------------- | -------------------------------------------------------- | --------------------------------------- | ---------------------------- |
-| **What**      | The interface                                            | The app for recipes, backups and photos | The app for recipes          |
-| **Where**     | [`camera/x-e5`](camera/x-e5)                             | [`apps/desktop`](apps/desktop)          | [`apps/mobile`](apps/mobile) |
-| **Runs on**   | X-E5 with firmware 1.12                                  | macOS 14 or later, with an X-E5         | iOS 16.4 or later            |
-| **State**     | Pre-release, installed on one X-E5                       | In use, built from source               | New, built from source       |
-| **Languages** | English and German; other camera languages largely as is | English and German                      | English and German           |
+|               | On the camera                                            | On the Mac                              | On the iPhone                  |
+| ------------- | -------------------------------------------------------- | --------------------------------------- | ------------------------------ |
+| **What**      | The interface                                            | The app for recipes, backups and photos | The app for recipes and photos |
+| **Where**     | [`camera/x-e5`](camera/x-e5)                             | [`apps/desktop`](apps/desktop)          | [`apps/mobile`](apps/mobile)   |
+| **Runs on**   | X-E5 with firmware 1.12                                  | macOS 14 or later, with an X-E5         | iOS 16.4 or later              |
+| **State**     | Pre-release, installed on one X-E5                       | In use, built from source               | New, built from source         |
+| **Languages** | English and German; other camera languages largely as is | English and German                      | English and German             |
 
 ## On the camera
 
@@ -86,6 +86,8 @@ developer certificate.
   Mac by AirDrop.
 - **To the camera over Bluetooth:** into FS1 to FS3, after a trial that changes nothing. The way there
   works on a real X-E5 from the Mac; the phone itself has only run with a simulated camera so far.
+- **Photos without a cable:** see what is on the card, save pictures to Photos or share them with other apps, as JPEG or
+  RAW. This too has only run with a simulated camera so far.
 
 How to build it and put it on your own iPhone is described [here](apps/mobile/README.md).
 

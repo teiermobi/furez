@@ -301,11 +301,7 @@ final class Tour: XCTestCase {
     find(say("Kamera", "Camera")).tap()
     settle()
     shot("kamera-start")
-    find(say("Einstellungen", "Settings")).tap()
-    let simulated = app.switches.firstMatch
-    XCTAssertTrue(simulated.waitForExistence(timeout: 5), "ohne simulierte Kamera gebaut")
-    scrollTo(simulated)
-    if "\(simulated.value ?? "")" == "0" { simulated.tap() }
+    simulate()
     find(say("Rezepte", "Recipes")).tap()
     settle()
     openRecipe()
@@ -378,6 +374,101 @@ final class Tour: XCTestCase {
     find(say("Rezepte", "Recipes")).tap()
     settle()
     shot("rad-am-ende")
+  }
+
+  private func simulate() {
+    find(say("Einstellungen", "Settings")).tap()
+    let simulated = app.switches.firstMatch
+    XCTAssertTrue(simulated.waitForExistence(timeout: 5), "ohne simulierte Kamera gebaut")
+    scrollTo(simulated)
+    if "\(simulated.value ?? "")" == "0" { simulated.tap() }
+  }
+
+  private func picture(_ number: Int) -> XCUIElement {
+    app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "DSCF\(number)")).firstMatch
+  }
+
+  /// From a phone that knows no camera to its pictures in Photos and in the share sheet.
+  func testPhotos() {
+    let (photos, camera) = (say("Fotos", "Photos"), say("Kamera", "Camera"))
+    let (keep, share) = (say("In Fotos sichern", "Save to Photos"), say("Teilen", "Share"))
+    begin()
+    simulate()
+    find(photos).tap()
+    settle()
+    shot("fotos-erst-koppeln")
+    find(say("Kamera koppeln", "Pair camera")).tap()
+    find(say("Kamera verbinden", "Connect camera")).tap()
+    find(say("Weiter", "Next")).tap()
+    settle()
+    find(say("Weiter", "Next")).tap()
+    settle()
+    find(say("Kamera suchen", "Find camera")).tap()
+    _ = find(say("Probe starten", "Start trial"), 30)
+
+    find(photos).tap()
+    settle()
+    shot("fotos-zu")
+    find(say("Verbinden", "Connect")).tap()
+    settle(0.6)
+    shot("fotos-weg")
+    _ = find(say("Drücke MENU/OK an der Kamera", "Press MENU/OK on the camera"))
+    shot("fotos-ok")
+    XCTAssertTrue(picture(1074).waitForExistence(timeout: 15))
+    settle(2.5)
+    shot("fotos")
+    app.swipeUp(velocity: .fast)
+    app.swipeUp(velocity: .fast)
+    settle(2.5)
+    shot("fotos-weiter-unten")
+    app.swipeDown(velocity: .fast)
+    app.swipeDown(velocity: .fast)
+    app.swipeDown(velocity: .fast)
+    settle(1.5)
+
+    // As long as the photos are open nobody can start a transfer.
+    find(camera).tap()
+    _ = find(say("Die Fotos sind offen", "The photos are open"))
+    settle()
+    shot("kamera-fotos-offen")
+    find(photos).tap()
+    settle()
+
+    picture(1074).tap()
+    settle(1.6)
+    shot("foto")
+    app.swipeLeft()
+    settle(1.6)
+    shot("foto-daneben")
+    find(keep).tap()
+    let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    if system.alerts.firstMatch.waitForExistence(timeout: 5) {
+      shot("fotos-erlauben")
+      system.alerts.firstMatch.buttons.allElementsBoundByIndex.last?.tap()
+    }
+    _ = find(say("In Fotos gesichert", "Saved to Photos"), 15)
+    shot("foto-gesichert")
+    find(say("Zurück", "Back")).tap()
+    settle()
+
+    find(say("Auswählen", "Select")).tap()
+    for number in [1074, 1072, 1071] { picture(number).tap() }
+    settle()
+    shot("fotos-auswahl")
+    find(share).tap()
+    settle()
+    shot("fotos-welche")
+    app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'JPEG, '")).firstMatch.tap()
+    settle(0.8)
+    shot("fotos-laden")
+    XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 20), "fehlt: Teilen")
+    settle(1.5)
+    shot("fotos-teilen")
+    app.swipeDown(velocity: .fast)
+    settle(1.5)
+    if app.buttons[say("Abbrechen", "Cancel")].exists { app.buttons[say("Abbrechen", "Cancel")].firstMatch.tap() }
+    find(say("Trennen", "Disconnect")).tap()
+    _ = find(say("Fotos ohne Kabel", "Photos without a cable"))
   }
 
   /// Says when something was done, for frames.mjs.

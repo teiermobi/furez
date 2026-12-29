@@ -20,6 +20,8 @@ written in TypeScript in `packages/domain` and `packages/application`, the Bluet
   The dial turns with the system's own scrolling, and the photo follows on the UI thread; React has no part in a frame.
 - The phone writes only FS1 to FS3. C1 to C7 stay closed, because their places are proven by backups over USB, which a
   phone does not have.
+- The photos on the camera come over its own Wi-Fi, through the same Swift package. The phone is either on that Wi-Fi or it
+  transfers recipes, never both. It only reads the card, and what it fetched lies in a folder iOS may empty.
 - Backups contain the camera's serial number. They stay in the app's own storage, are left out of the phone's backup, and
   no message or export contains any part of them.
 

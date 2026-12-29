@@ -1,0 +1,119 @@
+import type { Shot } from '@frs/application';
+import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import { formatsText, hasBoth, partOf, sizeOf, sizeText, type Part } from '../core/photos';
+import { useApp, useStrings } from '../state/library';
+import { keepInPhotos, sharePhotos, stopFetching, usePhotos } from '../state/photos';
+import { GlassButton } from './Glass';
+import { Press } from './Press';
+import { Sheet } from './Sheet';
+import { COLOR, FADE_MS, useAccent } from './theme';
+import { Txt } from './Txt';
+
+type Action = (shots: readonly Shot[], part: Part) => Promise<void>;
+const PARTS: readonly Part[] = ['finished', 'raw', 'both'];
+
+/** What can be done with pictures: into Photos, or to another app. And while they come, how far that is. */
+export function PhotoActions({ shots, bottom }: { shots: readonly Shot[]; bottom: number }) {
+  const t = useStrings();
+  const fetching = usePhotos((state) => state.fetching !== undefined);
+  const notice = useApp((state) => state.notice !== undefined);
+  /** The question which files are meant, for pictures that exist as both. */
+  const [action, setAction] = useState<Action>();
+  const [asking, setAsking] = useState(false);
+  const start = (next: Action): void => {
+    if (!hasBoth(shots)) {
+      void next(shots, 'both');
+      return;
+    }
+    setAction(() => next);
+    setAsking(true);
+  };
+  const sizeAs = (part: Part): string => sizeText(sizeOf(shots.flatMap((shot) => partOf(shot, part))), t);
+  return (
+    <>
+      <View style={[styles.place, { bottom }]} pointerEvents="box-none">
+        {fetching ? (
+          <FetchBar />
+        ) : (
+          shots.length > 0 &&
+          !notice && (
+            <Animated.View entering={FadeIn.duration(FADE_MS)} style={styles.buttons}>
+              <GlassButton
+                words={t.photos.keep}
+                label={t.photos.keep}
+                onPress={() => {
+                  start(keepInPhotos);
+                }}
+              />
+              <GlassButton
+                words={t.photos.share}
+                label={t.photos.share}
+                onPress={() => {
+                  start(sharePhotos);
+                }}
+              />
+            </Animated.View>
+          )
+        )}
+      </View>
+      <Sheet
+        open={asking}
+        onClose={() => {
+          setAsking(false);
+        }}
+        choices={PARTS.map((part) => ({
+          label: `${formatsText(shots, part)}, ${sizeAs(part)}`,
+          run: () => void action?.(shots, part),
+        }))}
+      />
+    </>
+  );
+}
+
+/** "2 von 5", and a line that fills. */
+function FetchBar() {
+  const t = useStrings();
+  const accent = useAccent();
+  const fetching = usePhotos((state) => state.fetching);
+  if (!fetching) return null;
+  const { at, count, part } = fetching;
+  const text = count > 1 ? t.photos.fetchingOf(at, count) : t.photos.fetching;
+  return (
+    <Animated.View
+      entering={FadeIn.duration(FADE_MS)}
+      exiting={FadeOut.duration(FADE_MS)}
+      style={styles.bar}
+      accessibilityLiveRegion="polite"
+    >
+      <Txt style={styles.text}>{text}</Txt>
+      <Press accessibilityLabel={t.common.cancel} onPress={stopFetching} style={styles.stop}>
+        <Txt color={accent}>{t.common.cancel}</Txt>
+      </Press>
+      <View
+        style={[styles.line, { width: `${((at - 1 + part) / count) * 100}%`, backgroundColor: accent }]}
+        accessible={false}
+      />
+    </Animated.View>
+  );
+}
+
+const styles = StyleSheet.create({
+  place: { position: 'absolute', left: 16, right: 16 },
+  buttons: { flexDirection: 'row', justifyContent: 'center', gap: 10 },
+  bar: {
+    minHeight: 54,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLOR.raised,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: COLOR.lineStrong,
+    paddingLeft: 18,
+    overflow: 'hidden',
+  },
+  text: { flex: 1, paddingVertical: 12, fontVariant: ['tabular-nums'] },
+  stop: { minHeight: 54, justifyContent: 'center', paddingHorizontal: 18 },
+  line: { position: 'absolute', left: 0, bottom: 0, height: 2 },
+});

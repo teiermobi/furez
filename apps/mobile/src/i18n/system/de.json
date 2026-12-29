@@ -1,5 +1,7 @@
 {
   "ios": {
-    "NSBluetoothAlwaysUsageDescription": "FUREZ überträgt Rezepte über Bluetooth auf deine Kamera und sichert vorher ihre Einstellungen."
+    "NSBluetoothAlwaysUsageDescription": "FUREZ überträgt Rezepte ohne Kabel auf deine Kamera und weckt ihr WLAN für die Fotos.",
+    "NSLocalNetworkUsageDescription": "FUREZ holt die Fotos deiner Kamera über ihr WLAN.",
+    "NSPhotoLibraryAddUsageDescription": "FUREZ sichert Bilder von deiner Kamera in Fotos."
   }
 }

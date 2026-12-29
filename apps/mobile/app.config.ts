@@ -28,6 +28,10 @@ const config: ExpoConfig = {
   ios: {
     bundleIdentifier: 'io.github.teiermobi.furez',
     supportsTablet: false,
+    // The photos come over the camera's own Wi-Fi: the app asks iOS to join it. Apple gives that to paid members only.
+    ...(process.env.FUREZ_FREE_ACCOUNT === '1'
+      ? {}
+      : { entitlements: { 'com.apple.developer.networking.HotspotConfiguration': true } }),
     infoPlist: {
       CFBundleAllowMixedLocalizations: true,
       ITSAppUsesNonExemptEncryption: false,
@@ -67,6 +71,7 @@ const config: ExpoConfig = {
           extraPods: [
             { name: 'FujiBridgeCore', path: BRIDGE },
             { name: 'FujiBridgeBluetooth', path: BRIDGE },
+            { name: 'FujiBridgeWireless', path: BRIDGE },
           ],
         },
       },

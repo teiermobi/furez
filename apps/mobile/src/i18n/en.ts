@@ -10,7 +10,7 @@ export const en: Strings = {
     again: 'Try again',
     more: 'More',
   },
-  tabs: { recipes: 'Recipes', camera: 'Camera', settings: 'Settings' },
+  tabs: { recipes: 'Recipes', photos: 'Photos', camera: 'Camera', settings: 'Settings' },
   home: {
     new: 'New',
     import: 'Import',
@@ -133,6 +133,66 @@ export const en: Strings = {
     nothingInText: 'There are no settings in this text that FUREZ knows.',
     nothingInFile: 'This file holds no recipe. FUREZ reads .fujirecipe, .ofr.json and text.',
     fileFailed: 'The file can’t be opened.',
+  },
+  photos: {
+    title: 'Photos without a cable',
+    text: 'FUREZ wakes the camera over Bluetooth and fetches the pictures over the camera’s own Wi-Fi. During that time the phone is on the camera’s Wi-Fi. After disconnecting, it returns to yours.',
+    before:
+      'Unplug the USB cable, switch the camera on and half-press the shutter button until the live view is there. Nothing on the card is deleted or changed.',
+    connect: 'Connect',
+    first: 'Pair the camera over Bluetooth first. After that FUREZ finds it by itself.',
+    setUp: 'Pair camera',
+    afterTrial: 'Finish the trial with the camera first. Then you see its photos here.',
+    toTrial: 'Go to the trial',
+    unavailable: 'Photos from the camera will follow.',
+    opening: 'One moment',
+    stages: { bluetooth: 'Wake the camera', network: 'The camera’s Wi-Fi', camera: 'Photos' },
+    stageNotes: {
+      bluetooth: 'Keep the camera on.',
+      network:
+        'The camera opens its Wi-Fi and the phone moves there. iOS asks you first. This takes a few seconds.',
+      camera: 'The camera is gathering its photos.',
+    },
+    confirmTitle: 'Press MENU/OK on the camera',
+    confirm: 'The camera asks whether this phone may see its photos. Confirm it there.',
+    settings: 'Open settings',
+    today: 'Today',
+    yesterday: 'Yesterday',
+    noDate: 'No date',
+    older: 'Reading older ones …',
+    noneTitle: 'There are no photos on the camera',
+    noneText: 'Take some pictures and connect again, and they appear here.',
+    pick: 'Select',
+    picked: (count) => (count === 0 ? 'Tap pictures' : count === 1 ? 'One picture' : `${count} pictures`),
+    all: 'All',
+    openHint: 'Shows the picture large.',
+    keep: 'Save to Photos',
+    share: 'Share',
+    fetching: 'Loading …',
+    fetchingOf: (at, count) => `Loading ${at} of ${count} …`,
+    kept: (count) => (count === 1 ? 'Saved to Photos' : `${count} files saved to Photos`),
+    notTaken: (count) =>
+      `Photos doesn’t accept ${count === 1 ? 'one file' : `${count} files`}. “Share” hands them to other apps.`,
+    denied: 'FUREZ may not save to Photos. Allow it in the settings of the phone.',
+    noRoom: 'There isn’t enough room on the phone for that.',
+    openTitle: 'The photos are open',
+    openText:
+      'While the phone is on the camera’s Wi-Fi, FUREZ transfers no recipes. Disconnect it to go on here.',
+    problems: {
+      NOT_PAIRED: 'This camera isn’t paired yet. Pair it over Bluetooth first.',
+      CAMERA_BUSY:
+        'The camera doesn’t open its Wi-Fi right now. Half-press the shutter button until the live view is back, and unplug the USB cable.',
+      NETWORK_FAILED:
+        'The camera’s Wi-Fi couldn’t be joined. Keep the camera on, try again and allow it when iOS asks.',
+      NETWORK_DENIED:
+        'FUREZ may not reach devices on the local network. Allow it in the settings of the phone.',
+      TIMEOUT: 'The connection was not confirmed on the camera. Connect once more and press MENU/OK there.',
+      DISCONNECTED: 'The camera can’t be reached any more. It may have switched itself off.',
+      RESTED:
+        'FUREZ was in the background for a while. The app disconnected so the phone gets back on the internet.',
+      TRANSFER_FAILED: 'The picture didn’t arrive complete. Please try again.',
+      MEDIA_NOT_FOUND: 'This picture is no longer on the card.',
+    },
   },
   camera: {
     connectTitle: 'Recipes without a cable',

@@ -5,12 +5,13 @@ import { COLOR, FONT, useAccent } from '../../ui/theme';
 
 /* eslint-disable @typescript-eslint/no-require-imports -- pictures come into the bundle this way */
 const RECIPES = require('../../../assets/tabs/recipes.png') as ImageSourcePropType;
+const PHOTOS = require('../../../assets/tabs/photos.png') as ImageSourcePropType;
 const CAMERA = require('../../../assets/tabs/camera.png') as ImageSourcePropType;
 const SETTINGS = require('../../../assets/tabs/settings.png') as ImageSourcePropType;
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 /**
- * The three places in the system's own bar: glass where the phone has it, with everything that belongs to it, from
+ * The four places in the system's own bar: glass where the phone has it, with everything that belongs to it, from
  * larger text to less transparency. Older systems get a black bar.
  */
 export default function Places() {
@@ -31,6 +32,10 @@ export default function Places() {
       <NativeTabs.Trigger name="index" contentStyle={BLACK} disableAutomaticContentInsets>
         <NativeTabs.Trigger.Icon src={RECIPES} renderingMode="template" />
         <NativeTabs.Trigger.Label>{t.tabs.recipes}</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="photos" contentStyle={BLACK} disableAutomaticContentInsets>
+        <NativeTabs.Trigger.Icon src={PHOTOS} renderingMode="template" />
+        <NativeTabs.Trigger.Label>{t.tabs.photos}</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="camera" contentStyle={BLACK} disableAutomaticContentInsets>
         <NativeTabs.Trigger.Icon src={CAMERA} renderingMode="template" />

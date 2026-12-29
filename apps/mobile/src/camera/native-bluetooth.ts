@@ -24,7 +24,7 @@ class NativeBluetooth implements BluetoothPort {
   async state(): Promise<Result<BluetoothState, CameraError>> {
     const state = await this.link.state();
     const power = POWERS.find((known) => known === state.power) ?? 'unknown';
-    return ok({ power, camera: state.camera ?? null });
+    return ok({ power, camera: state.camera ?? null, ...(state.known ? { known: state.known } : {}) });
   }
 
   async scan(): Promise<Result<BluetoothFinding[], CameraError>> {

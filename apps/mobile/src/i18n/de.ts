@@ -18,7 +18,7 @@ export const de = {
     again: 'Noch einmal versuchen',
     more: 'Mehr',
   },
-  tabs: { recipes: 'Rezepte', camera: 'Kamera', settings: 'Einstellungen' },
+  tabs: { recipes: 'Rezepte', photos: 'Fotos', camera: 'Kamera', settings: 'Einstellungen' },
   home: {
     new: 'Neu',
     import: 'Importieren',
@@ -92,6 +92,68 @@ export const de = {
     nothingInText: 'In diesem Text stehen keine Einstellungen, die FUREZ kennt.',
     nothingInFile: 'Diese Datei enthält kein Rezept. FUREZ liest .fujirecipe, .ofr.json und Text.',
     fileFailed: 'Die Datei lässt sich nicht öffnen.',
+  },
+  photos: {
+    title: 'Fotos ohne Kabel',
+    text: 'FUREZ weckt die Kamera über Bluetooth und holt die Bilder über ihr WLAN. Solange ist das Telefon im WLAN der Kamera. Nach dem Trennen kehrt es in dein WLAN zurück.',
+    before:
+      'Zieh das USB-Kabel ab, schalte die Kamera ein und tippe den Auslöser an, bis das Livebild zu sehen ist. Auf der Karte wird nichts gelöscht oder geändert.',
+    connect: 'Verbinden',
+    first: 'Kopple die Kamera zuerst über Bluetooth. Danach findet FUREZ sie von selbst.',
+    setUp: 'Kamera koppeln',
+    afterTrial: 'Schließe zuerst die Probe mit der Kamera ab. Danach siehst du hier ihre Fotos.',
+    toTrial: 'Zur Probe',
+    unavailable: 'Fotos von der Kamera folgen.',
+    opening: 'Einen Moment',
+    stages: { bluetooth: 'Kamera wecken', network: 'WLAN der Kamera', camera: 'Fotos' },
+    stageNotes: {
+      bluetooth: 'Lass die Kamera eingeschaltet.',
+      network:
+        'Die Kamera öffnet ihr WLAN, und das Telefon wechselt dorthin. iOS fragt dich vorher. Das dauert ein paar Sekunden.',
+      camera: 'Die Kamera sucht ihre Fotos zusammen.',
+    },
+    confirmTitle: 'Drücke MENU/OK an der Kamera',
+    confirm: 'Die Kamera fragt, ob dieses Telefon ihre Fotos sehen darf. Bestätige es dort.',
+    settings: 'Einstellungen öffnen',
+    today: 'Heute',
+    yesterday: 'Gestern',
+    noDate: 'Ohne Datum',
+    older: 'Ältere werden gelesen …',
+    noneTitle: 'Auf der Kamera sind keine Fotos',
+    noneText: 'Sobald du fotografierst und neu verbindest, erscheinen sie hier.',
+    pick: 'Auswählen',
+    picked: (count: number) =>
+      count === 0 ? 'Bilder antippen' : count === 1 ? 'Ein Bild' : `${count} Bilder`,
+    all: 'Alle',
+    openHint: 'Zeigt das Bild groß.',
+    keep: 'In Fotos sichern',
+    share: 'Teilen',
+    fetching: 'Wird geladen …',
+    fetchingOf: (at: number, count: number) => `${at} von ${count} wird geladen …`,
+    kept: (count: number) => (count === 1 ? 'In Fotos gesichert' : `${count} Dateien in Fotos gesichert`),
+    notTaken: (count: number) =>
+      `Fotos nimmt ${count === 1 ? 'eine Datei' : `${count} Dateien`} nicht an. Mit „Teilen“ kommen sie zu anderen Apps.`,
+    denied: 'FUREZ darf nichts in Fotos sichern. Erlaube es in den Einstellungen des Telefons.',
+    noRoom: 'Dafür ist auf dem Telefon zu wenig Platz.',
+    openTitle: 'Die Fotos sind offen',
+    openText:
+      'Solange das Telefon im WLAN der Kamera ist, überträgt FUREZ keine Rezepte. Trenne es, dann geht es hier weiter.',
+    problems: {
+      NOT_PAIRED: 'Diese Kamera ist noch nicht gekoppelt. Kopple sie zuerst über Bluetooth.',
+      CAMERA_BUSY:
+        'Die Kamera öffnet ihr WLAN gerade nicht. Tippe den Auslöser an, bis das Livebild zu sehen ist, und zieh das USB-Kabel ab.',
+      NETWORK_FAILED:
+        'Das WLAN der Kamera ließ sich nicht verbinden. Lass die Kamera an, versuche es noch einmal und erlaube es, wenn iOS fragt.',
+      NETWORK_DENIED:
+        'FUREZ darf Geräte im lokalen Netzwerk nicht ansprechen. Erlaube es in den Einstellungen des Telefons.',
+      TIMEOUT:
+        'An der Kamera wurde die Verbindung nicht bestätigt. Verbinde noch einmal und drücke dort MENU/OK.',
+      DISCONNECTED: 'Die Kamera ist nicht mehr erreichbar. Vielleicht hat sie sich ausgeschaltet.',
+      RESTED:
+        'FUREZ war eine Weile im Hintergrund. Damit das Telefon wieder ins Internet kommt, hat die App getrennt.',
+      TRANSFER_FAILED: 'Das Bild kam nicht vollständig an. Versuche es noch einmal.',
+      MEDIA_NOT_FOUND: 'Dieses Bild ist nicht mehr auf der Karte.',
+    },
   },
   camera: {
     connectTitle: 'Rezepte ohne Kabel',

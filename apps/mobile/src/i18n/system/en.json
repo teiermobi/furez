@@ -1,5 +1,7 @@
 {
   "ios": {
-    "NSBluetoothAlwaysUsageDescription": "FUREZ sends recipes to your camera over Bluetooth and backs up its settings first."
+    "NSBluetoothAlwaysUsageDescription": "FUREZ sends recipes to your camera without a cable and wakes up its Wi-Fi for the photos.",
+    "NSLocalNetworkUsageDescription": "FUREZ fetches the photos of your camera over its Wi-Fi.",
+    "NSPhotoLibraryAddUsageDescription": "FUREZ saves pictures from your camera to Photos."
   }
 }

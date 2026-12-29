@@ -20,6 +20,8 @@ import { FolderBackupStore, FolderJournal, FolderTrust } from '../core/stores';
 import { zlib } from '../core/zlib';
 import { DeviceFolder } from '../storage/device-folder';
 import { nativeBluetooth } from './native-bluetooth';
+import { realPhotos, type PhotoSource } from './photo-source';
+import { SimulatedPhotos } from './simulated-photos';
 
 /** Test builds only: `npm run ios:sim`. */
 export const CAN_SIMULATE = __DEV__ || process.env.EXPO_PUBLIC_SIMULATED_CAMERA === '1';
@@ -37,7 +39,8 @@ export interface Backend {
   journal: Journal;
   trust: BluetoothMemory;
   /** The camera connected last: it is asked directly before anything is searched. */
-  remembered: () => string | undefined;
+  remembered: () => Promise<string | undefined>;
+  photos: PhotoSource | undefined;
   /** Switches the simulated camera off and on. */
   powerCycle?: () => void;
 }
@@ -54,9 +57,8 @@ function backend(
   folder: Folder,
   bluetooth: BluetoothPort,
   available: boolean,
-  remembered: () => string | undefined,
   deps: Deps,
-): Backend {
+): Omit<Backend, 'photos'> {
   const backups = new FolderBackupStore(folder);
   const journal = new FolderJournal(folder);
   const trust = new FolderTrust(folder);
@@ -72,18 +74,16 @@ function backend(
     withoutUsb: { hasher: webCryptoHasher },
     reasons: REASON_CODES,
   });
+  const remembered = async (): Promise<string | undefined> => {
+    const state = await bluetooth.state();
+    return state.ok ? state.value.known : undefined;
+  };
   return { available, service, backups, journal, trust, remembered };
 }
 
 export function realCamera(deps: Deps): Backend {
   const folder = cameraLink ? new DeviceFolder(cameraLink.privateFolder()) : new MemoryFolder();
-  return backend(
-    folder,
-    nativeBluetooth(cameraLink),
-    cameraLink !== null,
-    () => cameraLink?.remembered() ?? undefined,
-    deps,
-  );
+  return { ...backend(folder, nativeBluetooth(cameraLink), cameraLink !== null, deps), photos: realPhotos() };
 }
 
 export function simulatedCamera(deps: Deps): Backend {
@@ -92,8 +92,10 @@ export function simulatedCamera(deps: Deps): Backend {
   const bluetooth = new SimulatedBluetooth(camera, zlib, LATENCY);
   // As after the pairing, when the camera still shows its Bluetooth menu.
   bluetooth.faults.menuOpen = MENU_ASKS;
+  const parts = backend(new MemoryFolder(), bluetooth, true, deps);
   return {
-    ...backend(new MemoryFolder(), bluetooth, true, () => undefined, deps),
+    ...parts,
+    photos: new SimulatedPhotos(async () => (await parts.remembered()) !== undefined),
     powerCycle: () => {
       bluetooth.powerCycle();
     },

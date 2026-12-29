@@ -50,31 +50,44 @@ export function WorkingLine({ text }: { text: string }) {
   );
 }
 
+/** What is done, what is going on, and what comes next. */
+export function StepLines({
+  steps,
+  note,
+}: {
+  steps: readonly { key: string; text: string; state: StepState }[];
+  note: string;
+}) {
+  return (
+    <View>
+      {steps.map(({ key, text, state }) => (
+        <View key={key} style={styles.step} accessible accessibilityState={{ selected: state === 'now' }}>
+          <View style={styles.sign}>
+            {state === 'done' && <Icon name="check" size={22} color={COLOR.dim} />}
+            {state === 'now' && <Working />}
+          </View>
+          <Txt kind="row" color={state === 'now' ? COLOR.chalk : state === 'done' ? COLOR.dim : COLOR.faint}>
+            {text}
+          </Txt>
+        </View>
+      ))}
+      <Txt kind="small" style={styles.note}>
+        {note}
+      </Txt>
+    </View>
+  );
+}
+
 /** Backup, transfer, comparison: the way every write to the camera goes. */
 export function TransferSteps({ step }: { step: RunStep | undefined }) {
   const t = useStrings();
   const states = stepStates(step, false);
-  const line = (name: RunStep, state: StepState) => (
-    <View key={name} style={styles.step} accessible accessibilityState={{ selected: state === 'now' }}>
-      <View style={styles.sign}>
-        {state === 'done' && <Icon name="check" size={22} color={COLOR.dim} />}
-        {state === 'now' && <Working />}
-      </View>
-      <Txt kind="row" color={state === 'now' ? COLOR.chalk : state === 'done' ? COLOR.dim : COLOR.faint}>
-        {t.camera.working[name]}
-      </Txt>
-    </View>
-  );
-  return (
-    <View>
-      {line('backup', states.backup)}
-      {line('write', states.write)}
-      {line('verify', states.verify)}
-      <Txt kind="small" style={styles.note}>
-        {t.camera.keepOn}
-      </Txt>
-    </View>
-  );
+  const steps = (['backup', 'write', 'verify'] as const).map((key) => ({
+    key,
+    text: t.camera.working[key],
+    state: states[key],
+  }));
+  return <StepLines steps={steps} note={t.camera.keepOn} />;
 }
 
 const styles = StyleSheet.create({

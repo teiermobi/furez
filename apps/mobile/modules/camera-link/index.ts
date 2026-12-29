@@ -1,13 +1,17 @@
-import { requireOptionalNativeModule } from 'expo';
+import type { CameraFile } from '@frs/application';
+import { NativeModule, requireOptionalNativeModule } from 'expo';
 
 export type LinkAnswer<T> = { ok: true; value: T } | { ok: false; kind: string; message: string };
 
 /** ios/CameraLinkModule.swift. Wire data travels as Base64. */
 export interface CameraLink {
-  state(): Promise<{ power: string; camera?: { model: string; firmware: string } }>;
+  state(): Promise<{
+    power: string;
+    camera?: { model: string; firmware: string };
+    /** The camera connected last, by the number iOS gave it. */
+    known?: string;
+  }>;
   scan(): Promise<LinkAnswer<{ id: string; model: string; signal: number }[]>>;
-  /** The camera connected last, by the number iOS gave it. */
-  remembered(): string | null;
   connect(id: string): Promise<LinkAnswer<{ model: string; firmware: string }>>;
   disconnect(): Promise<void>;
   backup(): Promise<LinkAnswer<{ size: number; wire: string }>>;
@@ -23,3 +27,22 @@ export interface CameraLink {
 
 /** Null where the module does not exist yet: on Android. */
 export const cameraLink = requireOptionalNativeModule<CameraLink>('CameraLink');
+
+/** ios/CameraPhotosModule.swift. Pictures travel as files: every answer names where one lies on the phone. */
+export declare class CameraPhotos extends NativeModule<{
+  stage: (event: { stage: string }) => void;
+  progress: (event: { handle: number; received: number; size: number }) => void;
+}> {
+  open(): Promise<LinkAnswer<number>>;
+  close(): Promise<void>;
+  files(from: number, count: number): Promise<LinkAnswer<{ files: CameraFile[]; total: number }>>;
+  thumbnail(handle: number): Promise<LinkAnswer<string>>;
+  preview(handle: number): Promise<LinkAnswer<string>>;
+  original(handle: number, name: string): Promise<LinkAnswer<string>>;
+  /** Puts pictures into the Photos app, each with all its files; answers how many files it took. */
+  keep(pictures: string[][]): Promise<LinkAnswer<number>>;
+  /** The share sheet of the system. True once somebody has chosen something there. */
+  share(files: string[]): Promise<boolean>;
+}
+
+export const cameraPhotos = requireOptionalNativeModule<CameraPhotos>('CameraPhotos');
