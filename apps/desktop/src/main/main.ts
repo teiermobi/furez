@@ -1,7 +1,7 @@
 import { appendFile, mkdir } from 'node:fs/promises';
 import { existsSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { app, BrowserWindow, Menu, protocol, session, shell, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, protocol, session, shell, type IpcMainInvokeEvent } from 'electron';
 import { parseBankMap, parseFsMap } from '@frs/domain';
 import {
   BluetoothService,
@@ -18,10 +18,12 @@ import {
 import bankJson from '@frs/domain/maps/bank-map.x-e5.json';
 import mapJson from '@frs/domain/maps/fs-map.x-e5.json';
 import type { AppInfo, AppSettings, EventName, Events, WriteStep } from '../shared/api';
-import { EVENT } from '../shared/channels';
+import { EVENT, LANGUAGE_ARGUMENT } from '../shared/channels';
+import { TABLES, type Language, type Strings } from '../shared/i18n';
 import { BridgeBluetooth, BridgeCamera, BridgeClient, BridgeMedia } from './bridge';
 import { zlib } from './compressor';
 import { registerIpc, type AppContext } from './ipc';
+import { showMenu } from './menu';
 import { InterfaceCards } from './interface/cards';
 import { FolderDisks, MacDisks } from './interface/disks';
 import { InterfacePackages } from './interface/packages';
@@ -31,17 +33,20 @@ import { archiveFetch } from './interface/sim-releases';
 import { PhotoReader } from './photos';
 import { SecretStore } from './secrets';
 import { FolderMedia } from './card-media';
+import { languageFor, tellMac } from './language';
 import { AppChooser } from './open-with';
 import { CAMERA_SOURCE, ShotSources } from './shot-sources';
 import { ShotService, SHOT_SCHEME } from './shots';
 import { demoLook, SimulatedMedia } from './sim-media';
+import { simulatorMenu, type Simulated } from './simulator-menu';
+import { startersIn } from './starters';
 import { FileBackupStore, FileBluetoothMemory, FileJournal, FileRecipeStore, JsonSettings } from './stores';
 import { initialWindow, MIN_WINDOW, rememberWindow } from './window-state';
 
 const SIMULATOR = process.env.FRS_SIMULATOR === '1';
 const SIMULATOR_LATENCY = 90;
 const SIMULATOR_CARD_LATENCY = 700;
-const DEFAULT_SETTINGS: AppSettings = { allowUnverifiedFirmware: false };
+const DEFAULT_SETTINGS: AppSettings = { allowUnverifiedFirmware: false, language: 'system' };
 const BACKGROUND = '#000000';
 
 const APP_NAME = 'FUREZ';
@@ -111,11 +116,11 @@ function lensLog(log: (message: string) => void): (status: CameraStatus | undefi
     const codes = status.advertisedLensProperties;
     const advertised =
       codes === undefined
-        ? 'nicht übermittelt (älteres Kamera-Modul)'
+        ? 'not reported (older camera module)'
         : codes.length > 0
           ? codes.join(', ')
-          : 'keine';
-    const line = `Objektiv: gemeldete Eigenschaften ${advertised}; Name erkannt: ${status.lens ? 'ja' : 'nein'}`;
+          : 'none';
+    const line = `Lens: advertised properties ${advertised}; name recognised: ${status.lens ? 'yes' : 'no'}`;
     if (line !== last) log(line);
     last = line;
   };
@@ -194,10 +199,26 @@ async function createContext(): Promise<{ context: AppContext; shutdown: () => P
   const bankMap = parseBankMap(bankJson);
   const settings = new JsonSettings<AppSettings>(path.join(userData, 'einstellungen.json'), DEFAULT_SETTINGS);
   let current = await settings.get();
+  let simulated: Simulated | undefined;
+  let language = languageFor(current.language);
+  const t = (): Strings => TABLES[language];
+  const menu = (): void => {
+    showMenu(t(), simulated && simulatorMenu(simulated, t(), send));
+  };
   const settingsProxy: AppContext['settings'] = {
     get: () => settings.get(),
     set: async (next: AppSettings) => {
+      const chosen = next.language !== current.language;
       current = await settings.set(next);
+      if (!chosen) return current;
+      // The simulator shares its name in macOS with the real app, so it leaves these words alone.
+      if (!SIMULATOR) tellMac(current.language);
+      const spoken = language;
+      language = languageFor(current.language);
+      if (language !== spoken) {
+        menu();
+        send('language.changed', { language });
+      }
       return current;
     },
   };
@@ -208,29 +229,29 @@ async function createContext(): Promise<{ context: AppContext; shutdown: () => P
   };
 
   let bridge: BridgeClient | undefined;
-  let simulator: SimulatedCamera | undefined;
   let port: CameraPort;
   let bluetoothPort: BluetoothPort;
   let media: MediaPort;
   if (SIMULATOR) {
     // FRS_SIM_LENS names a lens for trying the drawing; without it the simulated body names none.
-    simulator = new SimulatedCamera({
+    const simulator = new SimulatedCamera({
       map: fsMap,
       bankMap,
+      starters: startersIn(t()),
       latency: SIMULATOR_LATENCY,
       lens: process.env.FRS_SIM_LENS ?? null,
     });
     port = simulator;
     // FRS_SIM_USB=0: starts with the cable out, as Bluetooth needs it.
     simulator.connected = process.env.FRS_SIM_USB !== '0';
-    simulatedBluetooth = new SimulatedBluetooth(simulator, zlib, SIMULATOR_LATENCY);
+    const simulatedBluetooth = new SimulatedBluetooth(simulator, zlib, SIMULATOR_LATENCY);
     bluetoothPort = simulatedBluetooth;
-    const attached = simulator;
     const samples = ['street', 'portrait', 'landscape'].map((name) =>
       path.join(app.getAppPath(), 'src/renderer/assets', `sample-${name}.jpg`),
     );
-    simulatedMedia = new SimulatedMedia(samples, () => attached.connected);
+    const simulatedMedia = new SimulatedMedia(samples, () => simulator.connected);
     media = simulatedMedia;
+    simulated = { camera: simulator, media: simulatedMedia, bluetooth: simulatedBluetooth };
   } else {
     bridge = new BridgeClient(bridgeBinary(), log);
     bridge.on('attached', (name) => {
@@ -248,14 +269,17 @@ async function createContext(): Promise<{ context: AppContext; shutdown: () => P
     media = new BridgeMedia(bridge);
   }
 
+  menu();
+
   const clock = { now: () => new Date() };
   const ids = { uuid: () => crypto.randomUUID() };
   const library = new LibraryService({
     store: new FileRecipeStore(path.join(userData, 'rezepte'), log),
     clock,
     ids,
+    untitled: () => t().recipe.untitled,
   });
-  await library.seedIfEmpty();
+  await library.seedIfEmpty(startersIn(t()));
   const backups = new FileBackupStore(path.join(userData, 'backups'));
   const camera = new CameraService({
     camera: observed(port, step, lensLog(log)),
@@ -293,6 +317,7 @@ async function createContext(): Promise<{ context: AppContext; shutdown: () => P
       apps,
       cacheDir: shotCache,
       copyRoot: SIMULATOR ? path.join(userData, 'Aufnahmen') : path.join(app.getPath('pictures'), APP_NAME),
+      noDate: () => t().shots.noDate,
       send,
       log,
       // The simulated camera's samples stand for recipes; a card shows what its photos really carry.
@@ -311,8 +336,9 @@ async function createContext(): Promise<{ context: AppContext; shutdown: () => P
   await shots.start();
   const context: AppContext = {
     version: app.getVersion(),
-    simulator,
-    bridgeState: (): AppInfo['bridge'] => (simulator ? 'simulator' : (bridge?.state ?? 'missing')),
+    simulator: simulated !== undefined,
+    language: () => language,
+    bridgeState: (): AppInfo['bridge'] => (simulated ? 'simulator' : (bridge?.state ?? 'missing')),
     camera,
     bluetooth,
     library,
@@ -367,7 +393,7 @@ function contentSecurityPolicy(): string {
   ].join('; ');
 }
 
-function createWindow(): BrowserWindow {
+function createWindow(language: Language): BrowserWindow {
   const { bounds, maximized } = initialWindow(windowFile);
   const window = new BrowserWindow({
     ...bounds,
@@ -383,6 +409,8 @@ function createWindow(): BrowserWindow {
       sandbox: true,
       webSecurity: true,
       spellcheck: false,
+      // The preload hands it on, so the first picture is already in the right language.
+      additionalArguments: [`${LANGUAGE_ARGUMENT}${language}`],
     },
   });
   if (maximized) window.maximize();
@@ -403,107 +431,6 @@ function createWindow(): BrowserWindow {
   if (dev) void window.loadURL(dev);
   else void window.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`));
   return window;
-}
-
-/** The simulator's card, for the Simulator menu. */
-let simulatedMedia: SimulatedMedia | undefined;
-/** The simulated camera's Bluetooth side, for the Simulator menu. */
-let simulatedBluetooth: SimulatedBluetooth | undefined;
-
-function simulatorMenu(simulator: SimulatedCamera): void {
-  const template: Electron.MenuItemConstructorOptions[] = [
-    { role: 'appMenu' },
-    { role: 'editMenu' },
-    { role: 'viewMenu' },
-    {
-      label: 'Simulator',
-      submenu: [
-        {
-          label: 'Kamera anschließen',
-          click: () => {
-            simulator.plug(true);
-            send('camera.changed', { attached: true, name: 'X-E5' });
-          },
-        },
-        {
-          label: 'Kamera trennen',
-          click: () => {
-            simulator.plug(false);
-            send('camera.changed', { attached: false, name: 'X-E5' });
-          },
-        },
-        {
-          label: 'USB-Modus Kartenleser',
-          type: 'checkbox',
-          click: (item) => {
-            simulator.cardReader = item.checked;
-            send('camera.changed', { attached: true, name: 'X-E5' });
-          },
-        },
-        {
-          label: 'Leere Karte',
-          type: 'checkbox',
-          click: (item) => {
-            if (simulatedMedia) simulatedMedia.empty = item.checked;
-            send('camera.changed', { attached: true, name: 'X-E5' });
-          },
-        },
-        { type: 'separator' },
-        {
-          label: 'Bluetooth: Kamera aus und wieder ein',
-          click: () => {
-            simulatedBluetooth?.powerCycle();
-          },
-        },
-        {
-          label: 'Bluetooth: Koppeln ablehnen',
-          click: () => {
-            if (simulatedBluetooth) simulatedBluetooth.faults.refusePairing = true;
-          },
-        },
-        {
-          label: 'Bluetooth: nächste Übertragung verfälschen',
-          click: () => {
-            if (simulatedBluetooth) simulatedBluetooth.faults.corruptRestores = 1;
-          },
-        },
-        {
-          label: 'Bluetooth: nächste Übertragung abreißen',
-          click: () => {
-            if (simulatedBluetooth) simulatedBluetooth.faults.cutRestore = true;
-          },
-        },
-        {
-          label: 'Bluetooth: Kamera nach der nächsten Übertragung aus',
-          click: () => {
-            if (simulatedBluetooth) simulatedBluetooth.faults.offAfterRestore = true;
-          },
-        },
-        { type: 'separator' },
-        {
-          label: 'Beim nächsten Schreiben Kabel ziehen',
-          click: () => {
-            simulator.faults.disconnectAfterWrites = 3;
-          },
-        },
-        {
-          label: 'Nächsten Wert ablehnen (Schärfe)',
-          click: () => {
-            simulator.faults.refuseCode = '0xD1A0';
-          },
-        },
-        {
-          label: 'Rücklesen verfälschen',
-          type: 'checkbox',
-          click: (item) => {
-            simulator.faults.corruptRestore = item.checked;
-          },
-        },
-      ],
-    },
-    { role: 'windowMenu' },
-  ];
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
 const singleInstance = app.requestSingleInstanceLock();
@@ -536,8 +463,7 @@ void app.whenReady().then(async () => {
   const { context, shutdown } = await createContext();
   protocol.handle(SHOT_SCHEME, (request) => context.shots.serve(request.url));
   registerIpc(context, trusted);
-  if (context.simulator) simulatorMenu(context.simulator);
-  mainWindow = createWindow();
+  mainWindow = createWindow(context.language());
   // Should a card's arrival in /Volumes slip past the watcher, coming back to the window finds it.
   app.on('browser-window-focus', () => {
     void context.shots.rescan();
@@ -548,7 +474,7 @@ void app.whenReady().then(async () => {
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
-      mainWindow = createWindow();
+      mainWindow = createWindow(context.language());
     }
   });
   app.on('before-quit', () => {

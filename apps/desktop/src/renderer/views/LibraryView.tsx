@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useState, type DragEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { FILM_NAMES, type Recipe } from '@frs/domain';
+import type { Recipe } from '@frs/domain';
 import type { ImportPreview } from '@frs/application';
 import { DropHere } from '../components/DropHere';
 import { Icon } from '../components/icons';
 import { Empty, Heading, IconButton, Mark } from '../components/ui';
-import { attempt, pathsOf } from '../lib/api';
+import { attempt, messageOf, pathsOf } from '../lib/api';
+import { strings, useStrings } from '../lib/language';
 import type { SlotTarget } from '../../shared/api';
+import type { Strings } from '../../shared/i18n';
 import { KEYS, useCamera, useRecipes } from '../lib/queries';
 import { CUSTOM_SLOTS, FS_SLOTS, useSlotContents } from '../lib/slots';
 import { placeOf } from '../lib/places';
@@ -14,15 +16,13 @@ import { useUi } from '../lib/store';
 import { ImportSheet } from './ImportSheet';
 import { RecipeEditor } from './RecipeEditor';
 
-const PLACE = placeOf('library');
-
-function matches(recipe: Recipe, query: string): boolean {
+function matches(recipe: Recipe, query: string, t: Strings): boolean {
   if (query === '') return true;
-  const haystack = [recipe.name, FILM_NAMES[recipe.settings.filmSimulation], recipe.notes, ...recipe.tags]
+  const haystack = [recipe.name, t.values.films[recipe.settings.filmSimulation], recipe.notes, ...recipe.tags]
     .join(' ')
-    .toLocaleLowerCase('de');
+    .toLocaleLowerCase(t.locale);
   return query
-    .toLocaleLowerCase('de')
+    .toLocaleLowerCase(t.locale)
     .split(/\s+/)
     .every((word) => haystack.includes(word));
 }
@@ -36,6 +36,8 @@ function isTyping(target: EventTarget | null): boolean {
 }
 
 export function LibraryView() {
+  const t = useStrings();
+  const place = placeOf('library', t);
   const client = useQueryClient();
   const recipes = useRecipes();
   const selectedId = useUi((state) => state.selectedRecipeId);
@@ -59,7 +61,7 @@ export function LibraryView() {
     }
     return map;
   }, [contents, connected]);
-  const shown = useMemo(() => all.filter((recipe) => matches(recipe, query.trim())), [all, query]);
+  const shown = useMemo(() => all.filter((recipe) => matches(recipe, query.trim(), t)), [all, query, t]);
   const selected = all.find((recipe) => recipe.id === selectedId) ?? all[0];
 
   useEffect(() => {
@@ -71,7 +73,7 @@ export function LibraryView() {
       if (paths.length === 0) return;
       const reply = await attempt('library.importFiles', { paths });
       if (reply.ok) setPreviews(reply.value);
-      else toast(reply.error.message, 'bad');
+      else toast(messageOf(reply.error), 'bad');
     },
     [toast],
   );
@@ -85,7 +87,7 @@ export function LibraryView() {
       event.preventDefault();
       void attempt('library.importText', { text }).then((reply) => {
         if (reply.ok) setPreviews([reply.value]);
-        else toast(reply.error.message, 'bad');
+        else toast(messageOf(reply.error), 'bad');
       });
     };
     window.addEventListener('paste', onPaste);
@@ -95,9 +97,9 @@ export function LibraryView() {
   }, [toast]);
 
   const create = async (): Promise<void> => {
-    const reply = await attempt('library.create', { name: 'Neues Rezept' });
+    const reply = await attempt('library.create', { name: strings().recipe.untitled });
     if (!reply.ok) {
-      toast(reply.error.message, 'bad');
+      toast(messageOf(reply.error), 'bad');
       return;
     }
     client.setQueryData<Recipe[]>(KEYS.recipes, (list) => [reply.value, ...(list ?? [])]);
@@ -130,7 +132,7 @@ export function LibraryView() {
     >
       <aside className="flex w-[clamp(304px,27vw,340px)] shrink-0 flex-col">
         <header className="drag shrink-0 pt-9 pr-4 pb-5 pl-10">
-          <Heading title={PLACE.name} line={PLACE.line} />
+          <Heading title={place.name} line={place.line} />
         </header>
         <div className="flex items-center pr-3 pb-4 pl-10">
           <label className="relative min-w-0 flex-1">
@@ -145,19 +147,19 @@ export function LibraryView() {
               onChange={(event) => {
                 setQuery(event.target.value);
               }}
-              placeholder="Suchen"
-              aria-label="Rezepte durchsuchen"
+              placeholder={t.library.search}
+              aria-label={t.library.searchLabel}
               className="field w-full pl-7"
             />
           </label>
-          <IconButton label="Rezepte importieren" className="ml-1" onClick={() => void chooseFiles()}>
+          <IconButton label={t.library.import} className="ml-1" onClick={() => void chooseFiles()}>
             <Icon name="import" />
           </IconButton>
-          <IconButton label="Neues Rezept" className="-ml-1" onClick={() => void create()}>
+          <IconButton label={t.library.add} className="-ml-1" onClick={() => void create()}>
             <Icon name="plus" />
           </IconButton>
         </div>
-        <ul className="scroll-area flex-1 pb-6" aria-label="Rezepte">
+        <ul className="scroll-area flex-1 pb-6" aria-label={t.library.list}>
           {shown.map((recipe) => (
             <li key={recipe.id}>
               <RecipeRow
@@ -171,7 +173,7 @@ export function LibraryView() {
             </li>
           ))}
           {recipes.isSuccess && shown.length === 0 && all.length > 0 && (
-            <li className="px-10 py-4 text-base text-dim">Kein Rezept passt zu „{query}“.</li>
+            <li className="px-10 py-4 text-base text-dim">{t.library.noMatch(query)}</li>
           )}
         </ul>
       </aside>
@@ -180,16 +182,11 @@ export function LibraryView() {
         {selected ? (
           <RecipeEditor key={selected.id} recipe={selected} />
         ) : (
-          recipes.isSuccess && (
-            <Empty title="Noch keine Rezepte">
-              Lege ein neues Rezept an, ziehe Rezeptdateien oder Fotos hierher, oder füge einen Rezepttext mit
-              ⌘V ein.
-            </Empty>
-          )
+          recipes.isSuccess && <Empty title={t.library.emptyTitle}>{t.library.emptyText}</Empty>
         )}
       </section>
 
-      <DropHere show={dropping}>Loslassen zum Importieren</DropHere>
+      <DropHere show={dropping}>{t.library.drop}</DropHere>
 
       <ImportSheet
         previews={previews}
@@ -213,6 +210,7 @@ function RecipeRow({
   active: boolean;
   onSelect: () => void;
 }) {
+  const t = useStrings();
   return (
     <button
       type="button"
@@ -225,21 +223,21 @@ function RecipeRow({
         <span
           className={`min-w-0 truncate text-md font-medium transition-colors ${active ? 'text-chalk' : 'text-plain group-hover:text-chalk'}`}
         >
-          {recipe.name || 'Ohne Namen'}
+          {recipe.name || t.library.unnamed}
         </span>
         {recipe.favorite && (
           <>
             <Icon name="star" size={13} fill className="text-accent" />
-            <span className="sr-only">Favorit</span>
+            <span className="sr-only">{t.library.favorite}</span>
           </>
         )}
       </span>
       <span className="flex min-w-0 items-baseline gap-4 text-sm text-faint">
-        <span className="truncate">{FILM_NAMES[recipe.settings.filmSimulation]}</span>
+        <span className="truncate">{t.values.films[recipe.settings.filmSimulation]}</span>
         {slots.length > 0 && (
           <span
             className={`ml-auto shrink-0 transition-colors ${active ? 'text-accent' : 'text-dim'}`}
-            title={`Auf der Kamera: ${slots.join(', ')}`}
+            title={t.library.onCamera(slots.join(', '))}
           >
             {slots.join(' ')}
           </span>

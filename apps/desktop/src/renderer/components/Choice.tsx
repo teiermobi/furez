@@ -1,4 +1,5 @@
 import { useId, type KeyboardEvent } from 'react';
+import { useStrings } from '../lib/language';
 import { Mark } from './ui';
 
 interface Option<T extends string> {
@@ -93,11 +94,6 @@ export function ChoiceRow<T extends string>(props: {
   );
 }
 
-const ON_OFF = [
-  { value: 'off', label: 'Aus' },
-  { value: 'on', label: 'An' },
-] as const;
-
 /** On or off, said in words as on the camera. */
 export function Toggle({
   checked,
@@ -110,11 +106,15 @@ export function Toggle({
   label: string;
   disabled?: boolean;
 }) {
+  const { common } = useStrings();
   return (
     <Choice
       label={label}
       value={checked ? 'on' : 'off'}
-      options={ON_OFF}
+      options={[
+        { value: 'off', label: common.off },
+        { value: 'on', label: common.on },
+      ]}
       disabled={disabled}
       onChange={(value) => {
         onChange(value === 'on');

@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef } from 'react';
 import type { RecipeSettings } from '@frs/domain';
+import { useStrings } from '../lib/language';
 import { renderPhoto, type PhotoView } from '../lib/photo';
 import { useUi } from '../lib/store';
 
@@ -21,6 +22,7 @@ export const FilmFrame = memo(function FilmFrame({
   title,
   view,
 }: Props) {
+  const t = useStrings();
   const canvas = useRef<HTMLCanvasElement>(null);
   const sample = useUi((state) => state.sample);
   const latest = useRef({ settings, grain, sample, view });
@@ -55,7 +57,7 @@ export const FilmFrame = memo(function FilmFrame({
     <canvas
       ref={canvas}
       role="img"
-      aria-label={title ?? 'Vorschau des Rezepts'}
+      aria-label={title ?? t.recipe.previewLabel}
       className={`photo bg-raised ${className}`}
     />
   );

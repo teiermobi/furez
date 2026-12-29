@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { messages } from '../../shared/i18n';
 import { CAMERA_FIRMWARE, compareVersions, InterfaceError, PACKAGE_FILES, sha256 } from './format';
 import { checkPackage, MAX_FILE, type InterfacePackage } from './packages';
 import { readZip } from './zip';
@@ -47,7 +48,7 @@ export type Fetch = (
 /** The newest release with a package for this camera's firmware and a checksum to hold it against. */
 export function newestRelease(json: unknown): InterfaceRelease | undefined {
   const parsed = releaseSchema.safeParse(json);
-  if (!parsed.success) throw new InterfaceError('Die Liste der Versionen ist nicht lesbar.');
+  if (!parsed.success) throw new InterfaceError(messages.interface.listUnreadable);
   const found = parsed.data.flatMap((release): InterfaceRelease[] => {
     const version = TAG.exec(release.tag_name)?.[1];
     if (version === undefined || release.draft) return [];
@@ -65,7 +66,7 @@ export function newestRelease(json: unknown): InterfaceRelease | undefined {
 /** Takes the install files out of a downloaded archive, after every check there is. */
 export function unpackRelease(archive: Uint8Array, release: InterfaceRelease): InterfacePackage {
   if (archive.length !== release.size || sha256(archive) !== release.sha256)
-    throw new InterfaceError('Der Download ist unvollständig oder verändert.', 'SHA-256 des Archivs');
+    throw new InterfaceError(messages.interface.downloadChanged, 'SHA-256 of the archive');
   const root = `furez-${release.version}-xe5-${CAMERA_FIRMWARE}/`;
   const list = `${root}SHA256SUMS.txt`;
   const wanted = new Map<string, string>(PACKAGE_FILES.map((name) => [`${root}2-install/${name}`, name]));
@@ -74,7 +75,7 @@ export function unpackRelease(archive: Uint8Array, release: InterfaceRelease): I
     entries = readZip(archive, (name) => name === list || wanted.has(name), MAX_FILE);
   } catch (error) {
     throw new InterfaceError(
-      'Das Archiv ist beschädigt.',
+      messages.interface.archiveDamaged,
       error instanceof Error ? error.message : undefined,
     );
   }
@@ -90,7 +91,7 @@ export function unpackRelease(archive: Uint8Array, release: InterfaceRelease): I
   for (const [entry, name] of wanted) {
     const bytes = entries.get(entry);
     if (!bytes || sums.get(`2-install/${name}`) !== sha256(bytes))
-      throw new InterfaceError('Das Archiv ist beschädigt.', `Prüfsumme von ${name}`);
+      throw new InterfaceError(messages.interface.archiveDamaged, `checksum of ${name}`);
     files.set(name, bytes);
   }
   return checkPackage(files, release.version);
@@ -105,7 +106,7 @@ export class InterfaceReleases {
     try {
       json = JSON.parse(new TextDecoder().decode(bytes));
     } catch {
-      throw new InterfaceError('Die Liste der Versionen ist nicht lesbar.');
+      throw new InterfaceError(messages.interface.listUnreadable);
     }
     return newestRelease(json);
   }
@@ -118,16 +119,16 @@ export class InterfaceReleases {
     let bytes: ArrayBuffer;
     try {
       const reply = await this.fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(TIMEOUT_MS) });
-      if (!reply.ok) throw new InterfaceError('GitHub antwortet gerade nicht.', `HTTP ${reply.status}`);
+      if (!reply.ok) throw new InterfaceError(messages.interface.noAnswer, `HTTP ${reply.status}`);
       bytes = await reply.arrayBuffer();
     } catch (error) {
       if (error instanceof InterfaceError) throw error;
       throw new InterfaceError(
-        'Keine Verbindung zu GitHub.',
+        messages.interface.offline,
         error instanceof Error ? error.message : undefined,
       );
     }
-    if (bytes.byteLength > limit) throw new InterfaceError('Die Antwort ist zu groß.');
+    if (bytes.byteLength > limit) throw new InterfaceError(messages.interface.answerTooLarge);
     return new Uint8Array(bytes);
   }
 }

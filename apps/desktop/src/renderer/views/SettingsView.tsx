@@ -1,25 +1,21 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import type { AppSettings } from '../../shared/api';
+import { LANGUAGE_CHOICES } from '../../shared/i18n';
 import { Choice, Toggle } from '../components/Choice';
+import { Marked } from '../components/Marked';
 import { Button, Section, Toolbar } from '../components/ui';
 import { ACCENTS } from '../lib/accent';
-import { attempt } from '../lib/api';
+import { attempt, messageOf } from '../lib/api';
+import { strings, useStrings } from '../lib/language';
 import { KEYS, useInfo, useSettings } from '../lib/queries';
 import { placeOf } from '../lib/places';
 import { useUi } from '../lib/store';
 
-const PLACE = placeOf('settings');
-
-const COLOURS = ACCENTS.map((entry) => ({ value: entry.id, label: entry.name }));
-
-const BRIDGE_NAMES = {
-  running: 'Läuft',
-  starting: 'Startet …',
-  missing: 'Nicht gefunden: das Kamera-Modul fehlt in dieser Installation',
-  simulator: 'Simulator',
-} as const;
-
 export function SettingsView() {
+  const t = useStrings();
+  const words = t.settings;
+  const place = placeOf('settings', t);
   const client = useQueryClient();
   const toast = useUi((state) => state.toast);
   const accent = useUi((state) => state.accent);
@@ -34,26 +30,27 @@ export function SettingsView() {
     const reply = await attempt('claude.setKey', { key: key.trim() });
     setBusy(false);
     if (!reply.ok) {
-      toast(reply.error.message, 'bad');
+      toast(messageOf(reply.error), 'bad');
       return;
     }
     setKey('');
     await client.invalidateQueries({ queryKey: KEYS.info });
-    toast('Schlüssel gespeichert', 'good');
+    toast(strings().settings.keySaved, 'good');
   };
   const clearKey = async (): Promise<void> => {
     const reply = await attempt('claude.clearKey');
     if (!reply.ok) {
-      toast(reply.error.message, 'bad');
+      toast(messageOf(reply.error), 'bad');
       return;
     }
     await client.invalidateQueries({ queryKey: KEYS.info });
-    toast('Schlüssel entfernt');
+    toast(strings().settings.keyRemoved);
   };
-  const setUnverified = async (allow: boolean): Promise<void> => {
-    const reply = await attempt('settings.set', { allowUnverifiedFirmware: allow });
+  const change = async (next: Partial<AppSettings>): Promise<void> => {
+    if (!settings.data) return;
+    const reply = await attempt('settings.set', { ...settings.data, ...next });
     if (!reply.ok) {
-      toast(reply.error.message, 'bad');
+      toast(messageOf(reply.error), 'bad');
       return;
     }
     client.setQueryData(KEYS.settings, reply.value);
@@ -62,39 +59,49 @@ export function SettingsView() {
 
   return (
     <div className="flex h-full flex-col">
-      <Toolbar title={PLACE.name} line={PLACE.line} />
+      <Toolbar title={place.name} line={place.line} />
       <div className="scroll-area min-h-0 flex-1">
         <div className="flex max-w-[860px] flex-col gap-14 page pt-4 pb-16">
-          <Section title="Akzentfarbe">
+          <Section title={words.accent}>
             <div className="flex flex-col gap-2">
-              <p className="max-w-[64ch] text-base text-dim">
-                Dieselben sechs Farben wie in der Kamera, dort unter „Akzentfarbe“.
-              </p>
-              <Choice label="Akzentfarbe" value={accent} options={COLOURS} onChange={setAccent} />
+              <p className="max-w-[64ch] text-base text-dim">{words.accentText}</p>
+              <Choice
+                label={words.accent}
+                value={accent}
+                options={ACCENTS.map(({ id }) => ({ value: id, label: words.accents[id] }))}
+                onChange={setAccent}
+              />
+            </div>
+          </Section>
+
+          <Section title={words.language}>
+            <div className="flex flex-col gap-2">
+              <p className="max-w-[64ch] text-base text-dim">{words.languageText}</p>
+              <Choice
+                label={words.language}
+                value={settings.data?.language ?? 'system'}
+                options={LANGUAGE_CHOICES.map((value) => ({ value, label: words.languages[value] }))}
+                disabled={!settings.data}
+                onChange={(language) => void change({ language })}
+              />
             </div>
           </Section>
 
           <Section
-            title="Claude"
+            title={words.claude}
             aside={
               <span className={`text-base ${info.data?.claudeKey ? 'text-accent' : 'text-faint'}`}>
-                {info.data?.claudeKey ? 'Schlüssel hinterlegt' : 'Kein Schlüssel'}
+                {info.data?.claudeKey ? words.keyStored : words.keyMissing}
               </span>
             }
           >
             <div className="flex flex-col gap-4 text-base text-dim">
+              <p className="max-w-[64ch]">{words.claudeText}</p>
               <p className="max-w-[64ch]">
-                Für „Mit Claude verfeinern“ braucht die App Zugang zur Claude API. Ein Claude-Abo (Pro, Max)
-                enthält diesen Zugang nicht; er läuft über ein eigenes Konto in der Claude Console und wird
-                nach Verbrauch abgerechnet.
-              </p>
-              <p className="max-w-[64ch]">
-                Am einfachsten: im Terminal <code className="font-sans text-chalk">ant auth login</code>{' '}
-                ausführen (installieren mit{' '}
-                <code className="font-sans text-chalk">brew install anthropics/tap/ant</code>
-                ); die App nutzt diese Anmeldung von selbst. Alternativ hier einen API‑Schlüssel von
-                platform.claude.com hinterlegen. Er wird mit dem macOS-Schlüsselbund verschlüsselt und
-                verlässt den Mac nur in Anfragen an Anthropic.
+                <Marked
+                  text={words.claudeHow('ant auth login', 'brew install anthropics/tap/ant')}
+                  mark={(command) => <code className="font-sans text-chalk">{command}</code>}
+                />
               </p>
               <div className="flex max-w-[600px] items-center gap-3 pt-1">
                 <input
@@ -104,7 +111,7 @@ export function SettingsView() {
                   value={key}
                   autoComplete="off"
                   spellCheck={false}
-                  aria-label="API‑Schlüssel"
+                  aria-label={words.key}
                   onChange={(event) => {
                     setKey(event.target.value);
                   }}
@@ -114,48 +121,42 @@ export function SettingsView() {
                   disabled={key.trim().length < 20 || busy}
                   onClick={() => void saveKey()}
                 >
-                  Speichern
+                  {t.common.save}
                 </Button>
                 {info.data?.claudeKey && (
                   <Button tone="quiet" onClick={() => void clearKey()}>
-                    Entfernen
+                    {t.common.remove}
                   </Button>
                 )}
               </div>
             </div>
           </Section>
 
-          <Section title="Für Fortgeschrittene">
+          <Section title={words.advanced}>
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-10">
               <div className="flex flex-col gap-1">
-                <span className="text-md font-medium text-plain">Ungeprüfte Firmware zulassen</span>
-                <span className="max-w-[58ch] text-base text-dim">
-                  Schreibt auch auf Kameras mit einer Firmware, die hier noch nicht erprobt ist. Backup,
-                  Rücklesen und automatischer Rückbau bleiben aktiv; das Risiko liegt trotzdem bei dir.
-                </span>
+                <span className="text-md font-medium text-plain">{words.unverified}</span>
+                <span className="max-w-[58ch] text-base text-dim">{words.unverifiedText}</span>
               </div>
               <div className="-mt-1">
                 <Toggle
-                  label="Ungeprüfte Firmware zulassen"
+                  label={words.unverified}
                   checked={settings.data?.allowUnverifiedFirmware === true}
                   disabled={!settings.data}
-                  onChange={(allow) => void setUnverified(allow)}
+                  onChange={(allow) => void change({ allowUnverifiedFirmware: allow })}
                 />
               </div>
             </div>
           </Section>
 
-          <Section title="Über die App">
+          <Section title={words.about}>
             <dl className="grid grid-cols-[11rem_1fr] gap-y-2 text-base">
-              <dt className="text-plain">Version</dt>
+              <dt className="text-plain">{words.version}</dt>
               <dd className="text-dim">{info.data?.version ?? '–'}</dd>
-              <dt className="text-plain">Kamera-Modul</dt>
-              <dd className="text-dim">{info.data ? BRIDGE_NAMES[info.data.bridge] : '–'}</dd>
+              <dt className="text-plain">{words.module}</dt>
+              <dd className="text-dim">{info.data ? words.modules[info.data.bridge] : '–'}</dd>
             </dl>
-            <p className="max-w-[70ch] text-sm text-faint">
-              Kein Produkt von Fujifilm. Fujifilm, X-E5 und die Namen der Filmsimulationen sind Marken der
-              FUJIFILM Corporation.
-            </p>
+            <p className="max-w-[70ch] text-sm text-faint">{words.notFuji}</p>
           </Section>
         </div>
       </div>

@@ -1,4 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import type { Strings } from '../../shared/i18n';
+import { useStrings } from '../lib/language';
 import { CameraScreen } from './CameraScreen';
 import { Button, Crossfade } from './ui';
 
@@ -15,58 +17,46 @@ interface GuideStep {
 }
 
 /** `from`: the version confirmed last time; the camera then speaks of updating instead of installing. */
-function guideSteps(version: string, from: string | undefined): GuideStep[] {
+function guideSteps({ guide }: Strings, version: string, from: string | undefined): GuideStep[] {
   const update = from !== undefined && from !== version;
-  const verb = update ? 'Aktualisieren' : 'Einbauen';
+  const verb = update ? guide.update : guide.install;
   return [
+    { title: guide.card.title, text: guide.card.text },
     {
-      title: 'Karte in die Kamera',
-      text: 'Kamera ausschalten und das USB-Kabel abziehen. Karte einlegen, dann den Akku kurz herausnehmen und wieder einsetzen. Er sollte voll sein.',
-    },
-    {
-      title: 'Beide Einstellräder drücken und einschalten',
-      text: 'Das vordere und das hintere Einstellrad hineindrücken und halten. Kamera einschalten, noch zwei Sekunden halten, dann loslassen.',
+      title: guide.dials.title,
+      text: guide.dials.text,
       screen: (
         <CameraScreen
-          title="FUREZ einbauen"
-          line={`Version ${version}`}
-          text="Prüft zuerst nur den Speicher der Kamera."
-          keys={[{ key: 'MENU/OK', does: 'Prüfen', main: true }]}
+          title={guide.dials.screen}
+          line={guide.version(version)}
+          text={guide.dials.screenText}
+          keys={[{ key: 'MENU/OK', does: guide.dials.key, main: true }]}
         />
       ),
     },
     {
-      title: 'MENU/OK: Prüfen',
-      text: update
-        ? 'Die Kamera schaut nach, ob alles zusammenpasst. Dabei schreibt sie noch nichts. Steht danach „Alles eingebaut“ da, bist du schon fertig.'
-        : 'Die Kamera schaut nach, ob alles zusammenpasst. Dabei schreibt sie noch nichts. War schon eine Version eingebaut, steht dort „Bereit zum Aktualisieren“ oder, wenn nichts zu tun ist, „Alles eingebaut“.',
+      title: guide.check.title,
+      text: update ? guide.check.textUpdate : guide.check.text,
       screen: (
         <CameraScreen
-          title={update ? 'Bereit zum Aktualisieren' : 'Bereit'}
-          line={update ? `Von ${from} auf ${version}` : `Version ${version}`}
-          text="Schreibt in den Speicher der Kamera. Akku voll?"
+          title={update ? guide.check.screenUpdate : guide.check.screen}
+          line={update ? guide.fromTo(from, version) : guide.version(version)}
+          text={guide.check.screenText}
           keys={[
             { key: 'MENU/OK', does: verb, main: true },
-            ...(update ? [{ key: 'Joystick', does: 'Ausbauen' }] : []),
+            ...(update ? [{ key: guide.joystick, does: guide.remove }] : []),
           ]}
         />
       ),
     },
     {
-      title: `MENU/OK: ${verb}`,
-      text: 'Erst jetzt schreibt die Kamera in ihren Speicher. Nicht ausschalten und nichts drücken, bis „Eingebaut“ dasteht.',
+      title: guide.go.title(verb),
+      text: guide.go.text,
       screen: (
-        <CameraScreen
-          title="Eingebaut"
-          line={`Version ${version}`}
-          text="Ausschalten. Karte herausnehmen, Akku kurz raus, normal starten."
-        />
+        <CameraScreen title={guide.go.screen} line={guide.version(version)} text={guide.go.screenText} />
       ),
     },
-    {
-      title: 'Ausschalten und normal starten',
-      text: 'Kamera ausschalten, Karte herausnehmen, Akku kurz heraus und wieder hinein. Ab jetzt startet sie mit FUREZ, auch ohne Karte.',
-    },
+    { title: guide.start.title, text: guide.start.text },
   ];
 }
 
@@ -79,8 +69,9 @@ export function InterfaceGuide({
   from: string | undefined;
   onDone: () => void;
 }) {
+  const t = useStrings();
   const [at, setAt] = useState(0);
-  const steps = guideSteps(version, from);
+  const steps = guideSteps(t, version, from);
   const step = steps[at];
   const last = at === steps.length - 1;
 
@@ -97,12 +88,12 @@ export function InterfaceGuide({
 
   return (
     <div className="flex min-h-full page max-w-[1080px] flex-col pt-2 pb-9">
-      <ol className="flex gap-2" aria-label="Schritte an der Kamera">
+      <ol className="flex gap-2" aria-label={t.guide.label}>
         {steps.map((entry, index) => (
           <li key={entry.title} className="flex-1">
             <button
               type="button"
-              aria-label={`Schritt ${index + 1}: ${entry.title}`}
+              aria-label={t.guide.step(index + 1, entry.title)}
               aria-current={index === at ? 'step' : undefined}
               onClick={() => {
                 setAt(index);
@@ -123,16 +114,14 @@ export function InterfaceGuide({
           aria-live="polite"
         >
           <div className="flex flex-col gap-3">
-            <p className="text-base text-faint">
-              Schritt {at + 1} von {steps.length}
-            </p>
+            <p className="text-base text-faint">{t.guide.at(at + 1, steps.length)}</p>
             <h2 className="text-xl font-medium text-balance text-chalk">{step?.title}</h2>
             <p className="max-w-[48ch] text-md text-dim">{step?.text}</p>
           </div>
           {step?.screen && (
             <div className="flex max-w-[390px] flex-col gap-3">
               {step.screen}
-              <p className="text-sm text-faint">Das steht dann auf der Kamera.</p>
+              <p className="text-sm text-faint">{t.guide.shows}</p>
             </div>
           )}
         </section>
@@ -148,7 +137,7 @@ export function InterfaceGuide({
               setAt(at - 1);
             }}
           >
-            Zurück
+            {t.common.back}
           </Button>
           <Button
             tone="primary"
@@ -158,13 +147,10 @@ export function InterfaceGuide({
               else setAt(at + 1);
             }}
           >
-            {last ? 'Fertig, FUREZ läuft' : 'Weiter'}
+            {last ? t.guide.finish : t.common.next}
           </Button>
         </div>
-        <p className="max-w-[80ch] text-sm text-dim">
-          Steht auf der Kamera „Unbekannter Zustand“ oder „Fehler“ mit einer Nummer: nichts weiter drücken,
-          ein Foto vom Bildschirm machen und erst nachfragen, bevor es weitergeht.
-        </p>
+        <p className="max-w-[80ch] text-sm text-dim">{t.guide.trouble}</p>
       </footer>
     </div>
   );

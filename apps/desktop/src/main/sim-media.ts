@@ -4,6 +4,7 @@ import { nativeImage } from 'electron';
 import { err, ok, type Recipe, type RecipeSettings, type Result } from '@frs/domain';
 import { cameraError, type CameraError, type CameraFile, type MediaPort } from '@frs/application';
 import type { ShotFacts } from '../shared/api';
+import { messages } from '../shared/i18n';
 
 /*
  * The simulator's card: the app's three sample photos taken again and again over a few days, every other one also
@@ -108,15 +109,13 @@ export class SimulatedMedia implements MediaPort {
   }
 
   private async entry(handle: number): Promise<Result<Entry, CameraError>> {
-    if (!this.attached()) return err(cameraError('NO_CAMERA', 'Keine Kamera angeschlossen (Simulator).'));
+    if (!this.attached()) return err(cameraError('NO_CAMERA', messages.simulator.none));
     const found = (await this.card()).find((entry) => entry.file.handle === handle);
-    return found
-      ? ok(found)
-      : err(cameraError('MEDIA_NOT_FOUND', 'Die Aufnahme ist nicht mehr auf der Karte.'));
+    return found ? ok(found) : err(cameraError('MEDIA_NOT_FOUND', messages.simulator.shotGone));
   }
 
   async list(): Promise<Result<CameraFile[], CameraError>> {
-    if (!this.attached()) return err(cameraError('NO_CAMERA', 'Keine Kamera angeschlossen (Simulator).'));
+    if (!this.attached()) return err(cameraError('NO_CAMERA', messages.simulator.none));
     if (this.empty) return ok([]);
     return ok((await this.card()).map((entry) => entry.file));
   }

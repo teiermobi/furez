@@ -1,25 +1,27 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { CameraView as Camera, SlotTarget } from '../../shared/api';
+import { say } from '../../shared/i18n';
 import { Note } from '../components/Flow';
 import { Icon } from '../components/icons';
+import { Marked } from '../components/Marked';
 import { ReadAgain, Reading, SlotDetail, SlotHeader, SlotsLayout } from '../components/SlotParts';
 import { Button, Empty, TextLink, Toolbar } from '../components/ui';
 import { UsbModeGuide } from '../components/UsbModeGuide';
-import { attempt } from '../lib/api';
+import { attempt, messageOf } from '../lib/api';
+import { formatTime } from '../lib/format';
+import { strings, useStrings } from '../lib/language';
 import { KEYS, useCamera, useInfo } from '../lib/queries';
 import { useLastCamera, useSlotContents } from '../lib/slots';
 import { nameOf, placeOf } from '../lib/places';
-import { BLUETOOTH_NAME, useUi } from '../lib/store';
-
-const PLACE = placeOf('camera');
-
-const TIME = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' });
+import { useUi } from '../lib/store';
 
 /** Why the camera view shows an earlier reading instead of the camera. */
 type Offline = 'unplugged' | 'wrongMode' | 'cardReader';
 
 export function CameraView() {
+  const t = useStrings();
+  const place = placeOf('camera', t);
   const camera = useCamera();
   const info = useInfo();
   const last = useLastCamera((state) => state.last);
@@ -29,7 +31,7 @@ export function CameraView() {
 
   return (
     <div className="flex h-full flex-col">
-      <Toolbar title={PLACE.name} line={PLACE.line}>
+      <Toolbar title={place.name} line={place.line}>
         {ready && <ReadButton view={view} />}
         <BluetoothButton />
         {ready && <BackupButton />}
@@ -40,17 +42,13 @@ export function CameraView() {
         <Connected view={last} offline={!view ? 'unplugged' : view.cardReader ? 'cardReader' : 'wrongMode'} />
       ) : !view ? (
         <Guide
-          title={camera.isError ? 'Das Kamera-Modul startet neu' : 'Keine Kamera verbunden'}
+          title={camera.isError ? t.camera.moduleRestarts : t.camera.none}
           simulator={simulator}
           failed={camera.isError}
         />
       ) : (
         <Guide
-          title={
-            view.cardReader
-              ? `Die ${view.model} ist im Kartenleser-Modus`
-              : `Die ${view.model} steht im falschen USB-Modus`
-          }
+          title={view.cardReader ? t.camera.cardReader(view.model) : t.camera.wrongMode(view.model)}
           simulator={simulator}
           wrongMode
           cardReader={view.cardReader}
@@ -75,6 +73,7 @@ function ReadButton({ view }: { view: Camera }) {
 
 /** The way without a cable, for as long as it is on trial a quiet one. */
 function BluetoothButton() {
+  const { bluetooth } = useStrings().camera;
   const go = useUi((state) => state.go);
   return (
     <Button
@@ -84,12 +83,13 @@ function BluetoothButton() {
       }}
     >
       <Icon name="bluetooth" size={18} />
-      {BLUETOOTH_NAME}
+      {bluetooth}
     </Button>
   );
 }
 
 function BackupButton() {
+  const t = useStrings();
   const client = useQueryClient();
   const toast = useUi((state) => state.toast);
   const [busy, setBusy] = useState(false);
@@ -98,15 +98,15 @@ function BackupButton() {
     const reply = await attempt('camera.backup');
     setBusy(false);
     if (!reply.ok) {
-      toast(reply.error.message, 'bad');
+      toast(messageOf(reply.error), 'bad');
       return;
     }
     await client.invalidateQueries({ queryKey: KEYS.backups });
-    toast('Backup gesichert', 'good');
+    toast(strings().backups.stored, 'good');
   };
   return (
     <Button tone="quiet" disabled={busy} onClick={() => void backup()}>
-      {busy ? 'Sichere …' : 'Jetzt sichern'}
+      {busy ? t.backups.saving : t.backups.now}
     </Button>
   );
 }
@@ -125,18 +125,9 @@ function Guide({
   wrongMode?: boolean;
   cardReader?: boolean;
 }) {
-  if (failed)
-    return (
-      <Empty title={title}>
-        Die Verbindung zur Kamera wird gerade neu aufgebaut. Das dauert ein paar Sekunden.
-      </Empty>
-    );
-  if (simulator && !wrongMode)
-    return (
-      <Empty title={title}>
-        Die App läuft im Simulator. Im Menü Simulator lässt sich eine Kamera einstecken.
-      </Empty>
-    );
+  const t = useStrings();
+  if (failed) return <Empty title={title}>{t.camera.moduleRestartsText}</Empty>;
+  if (simulator && !wrongMode) return <Empty title={title}>{t.camera.simulatorPlug}</Empty>;
   return (
     <div className="scroll-area flex-1">
       <div className="page flex max-w-[790px] flex-col gap-3 pt-8 pb-16">
@@ -144,11 +135,7 @@ function Guide({
         {cardReader && <CardReaderNote />}
         <div className="flex flex-col gap-6 pt-3">
           <UsbModeGuide target="settings" plugged={wrongMode === true} />
-          <p className="text-base text-dim">
-            {simulator
-              ? 'Die App läuft im Simulator. Im Menü Simulator schaltest du den Kartenleser-Modus wieder aus.'
-              : 'FUJIFILM TETHER APP und Fotos sollten dabei geschlossen sein.'}
-          </p>
+          <p className="text-base text-dim">{simulator ? t.camera.simulatorMode : t.camera.otherApps}</p>
         </div>
       </div>
     </div>
@@ -157,23 +144,28 @@ function Guide({
 
 /** In the card-reader mode the camera shows its photos, but keeps its settings to itself. */
 function CardReaderNote() {
+  const t = useStrings();
   const go = useUi((state) => state.go);
   return (
     <p className="max-w-[60ch] text-md text-dim">
-      So zeigt die Kamera ihre Fotos: Du findest sie unter{' '}
-      <TextLink
-        onClick={() => {
-          go('shots');
-        }}
-      >
-        {nameOf('shots')}
-      </TextLink>
-      . Rezepte und Slots gibt sie in diesem Modus nicht frei. Für Rezepte stellst du so um:
+      <Marked
+        text={t.camera.cardReaderNote(nameOf('shots', t))}
+        mark={(name) => (
+          <TextLink
+            onClick={() => {
+              go('shots');
+            }}
+          >
+            {name}
+          </TextLink>
+        )}
+      />
     </p>
   );
 }
 
 function Connected({ view, offline }: { view: Camera; offline?: Offline }) {
+  const t = useStrings();
   const slot = useUi((state) => state.slot);
   const { contents, fs, custom } = useSlotContents(view, !offline);
   const readAt = Math.max(fs.dataUpdatedAt, custom.dataUpdatedAt);
@@ -194,12 +186,7 @@ function Connected({ view, offline }: { view: Camera; offline?: Offline }) {
         (offline ?? view.unverifiedFirmware) && (
           <>
             {offline && <OfflineLine offline={offline} model={view.model} readAt={readAt} />}
-            {view.unverifiedFirmware && (
-              <Note tone="warn">
-                Diese Firmware ist nicht geprüft. Geschrieben wird nur, weil du es in den Einstellungen
-                erlaubt hast; Backup, Prüfung und Rückbau bleiben aktiv.
-              </Note>
-            )}
+            {view.unverifiedFirmware && <Note tone="warn">{t.camera.unverified}</Note>}
           </>
         )
       }
@@ -207,19 +194,17 @@ function Connected({ view, offline }: { view: Camera; offline?: Offline }) {
     >
       {!support.ok ? (
         <SlotHeader slot={slot}>
-          <p className="max-w-[56ch] text-base text-dim">{support.reason}</p>
+          <p className="max-w-[56ch] text-base text-dim">{say(support.reason, t)}</p>
         </SlotHeader>
       ) : !content && offline ? (
         <SlotHeader slot={slot}>
-          <p className="max-w-[56ch] text-base text-dim">
-            {slot} wurde nicht gelesen, solange die Kamera verbunden war.
-          </p>
+          <p className="max-w-[56ch] text-base text-dim">{t.camera.neverRead(slot)}</p>
         </SlotHeader>
       ) : query.isError && !content ? (
         <SlotHeader slot={slot}>
-          <p className="text-base text-warn">{query.error.message}</p>
+          <p className="text-base text-warn">{say(query.error.message, t)}</p>
           <Button className="w-fit" onClick={() => void query.refetch()}>
-            Erneut lesen
+            {t.common.retry}
           </Button>
         </SlotHeader>
       ) : !content ? (
@@ -235,13 +220,14 @@ function Connected({ view, offline }: { view: Camera; offline?: Offline }) {
 
 /** Which camera this is, for whoever wants to know. */
 function About({ view }: { view: Camera }) {
+  const { camera } = useStrings();
   return (
     <p className="text-sm text-faint">
-      {view.lens ?? 'Objektiv nicht erkannt'}
+      {view.lens ?? camera.noLens}
       <br />
-      Firmware {view.firmware}
+      {camera.firmware(view.firmware)}
       <br />
-      Seriennummer {view.serialMasked}
+      {camera.serial(view.serialMasked)}
     </p>
   );
 }
@@ -251,22 +237,22 @@ function About({ view }: { view: Camera }) {
  * camera only shows while no cable is in.
  */
 function OfflineLine({ offline, model, readAt }: { offline: Offline; model: string; readAt: number }) {
+  const t = useStrings();
   const [guide, setGuide] = useState(false);
-  const when = readAt > 0 ? ` um ${TIME.format(readAt)}` : '';
+  const { camera } = t;
+  const at = readAt > 0 ? formatTime(readAt, t) : undefined;
   const plugged = offline !== 'unplugged';
+  const seen = plugged
+    ? at === undefined
+      ? camera.seenPlugged
+      : camera.seenPluggedAt(at)
+    : at === undefined
+      ? camera.seenUnplugged
+      : camera.seenUnpluggedAt(at);
   return (
     <div className="flex flex-col gap-6">
       <p className="max-w-[80ch] text-base text-dim">
-        <span className="text-chalk">
-          {offline === 'unplugged'
-            ? `${model} nicht verbunden.`
-            : offline === 'cardReader'
-              ? `${model} im Kartenleser-Modus.`
-              : `${model} im falschen USB-Modus.`}
-        </span>{' '}
-        {plugged
-          ? `Du siehst, was${when} gelesen wurde. Für Rezepte an der Kamera umstellen.`
-          : `Du siehst, was${when} aus der Kamera gelesen wurde. Zum Übertragen wieder anstecken.`}{' '}
+        <span className="text-chalk">{camera.offline[offline](model)}</span> {seen}{' '}
         {plugged && (
           <TextLink
             aria-expanded={guide}
@@ -274,7 +260,7 @@ function OfflineLine({ offline, model, readAt }: { offline: Offline; model: stri
               setGuide((open) => !open);
             }}
           >
-            {guide ? 'Anleitung schließen' : 'So stellst du um'}
+            {guide ? camera.guideClose : camera.guideOpen}
           </TextLink>
         )}
       </p>

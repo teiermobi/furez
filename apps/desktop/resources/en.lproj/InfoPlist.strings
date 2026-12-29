@@ -1,0 +1,3 @@
+/* What macOS asks with when the app wants to reach the camera. The German texts are in ../de.lproj. */
+"NSCameraUsageDescription" = "FUREZ reads and writes film recipes in your Fujifilm camera over USB.";
+"NSBluetoothAlwaysUsageDescription" = "FUREZ transfers film recipes to your Fujifilm camera without a cable.";

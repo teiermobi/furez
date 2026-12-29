@@ -298,10 +298,10 @@ export function formatExposure(ev: number): string {
   return `${sign}${whole > 0 ? String(whole) : rest ? '' : '0'}${rest} EV`;
 }
 
-/** How close a colour came, in words. */
-export function closeness(miss: number): string {
-  if (miss < CLOSE.exact) return 'Genau getroffen';
-  if (miss < CLOSE.near) return 'Sehr nah dran';
-  if (miss < CLOSE.rough) return 'Nah dran';
-  return 'Nur die Richtung stimmt';
+/** How close a colour came; the words are in the tables. */
+export function closeness(miss: number): 'exact' | 'near' | 'rough' | 'far' {
+  if (miss < CLOSE.exact) return 'exact';
+  if (miss < CLOSE.near) return 'near';
+  if (miss < CLOSE.rough) return 'rough';
+  return 'far';
 }

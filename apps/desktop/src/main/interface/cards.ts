@@ -4,6 +4,7 @@ import type { DiskInfo, Disks } from './disks';
 import { InterfaceError, interfaceVersion, OWN_FILES, PACKAGE_FILES, readsExfat } from './format';
 import { MAX_FILE, type InterfacePackage } from './packages';
 import type { InterfaceStep } from '../../shared/api';
+import { messages } from '../../shared/i18n';
 
 /*
  * Putting the interface on a camera's memory card, with the checks of karte-klein-schreiben.sh: only the package's own
@@ -79,9 +80,9 @@ export class InterfaceCards {
     step: (step: InterfaceStep) => void,
   ): Promise<CardOutcome> {
     const card = (await this.list()).find((entry) => entry.id === id);
-    if (!card) throw new InterfaceError('Die Karte ist nicht mehr da.');
+    if (!card) throw new InterfaceError(messages.interface.cardGone);
     if (this.problem(card, found.version) !== undefined)
-      throw new InterfaceError('Auf diese Karte lässt sich gerade nicht schreiben.');
+      throw new InterfaceError(messages.interface.notWritable);
     const { root, disk } = card;
     const photos = await isFolder(path.join(root, DCIM));
     const before = await otherFiles(root);
@@ -94,20 +95,14 @@ export class InterfaceCards {
     for (const name of PACKAGE_FILES) {
       const back = await readFile(path.join(root, name)).catch(() => undefined);
       if (!back?.equals(found.files[name]))
-        throw new InterfaceError(
-          'Auf der Karte steht nicht, was geschrieben wurde. Bitte noch einmal übertragen oder eine andere Karte nehmen.',
-          `${name} weicht nach dem Neuanmelden ab`,
-        );
+        throw new InterfaceError(messages.interface.differs, `${name} differs after mounting again`);
     }
     const after = await otherFiles(root);
     const changed = [...new Set([...before.keys(), ...after.keys()])].filter(
       (name) => before.get(name) !== after.get(name),
     );
     if (changed.length > 0 || photos !== (await isFolder(path.join(root, DCIM))))
-      throw new InterfaceError(
-        'Auf der Karte haben sich inzwischen andere Dateien geändert. Bitte die Karte prüfen, bevor du sie benutzt.',
-        `${changed.length} andere Dateien`,
-      );
+      throw new InterfaceError(messages.interface.othersChanged, `${changed.length} other files`);
 
     step('eject');
     const stuck = await this.retry(() => this.disks.eject(disk));
@@ -116,19 +111,12 @@ export class InterfaceCards {
 
   private async remount(disk: DiskInfo, root: string): Promise<void> {
     const held = await this.retry(() => this.disks.unmount(disk));
-    if (held !== undefined)
-      throw new InterfaceError(
-        'Ein anderes Programm hält die Karte fest. Bitte Fenster schließen, die sie zeigen, und noch einmal übertragen.',
-        held,
-      );
+    if (held !== undefined) throw new InterfaceError(messages.interface.held, held);
     const lost = await this.retry(() => this.disks.mount(disk, root));
     // The same place and the same device, or it is not the card that was written.
     const again = lost === undefined ? await this.disks.info(root) : undefined;
     if (again?.device !== disk.device)
-      throw new InterfaceError(
-        'Die Karte ließ sich zum Prüfen nicht wieder anmelden. Bitte neu einstecken.',
-        lost ?? 'andere Karte am selben Platz',
-      );
+      throw new InterfaceError(messages.interface.notMounted, lost ?? 'another card in the same place');
   }
 
   /** Tries a few times; the text of the last failure, or undefined when it worked. */
@@ -162,11 +150,7 @@ async function writeOwn(root: string, name: string, bytes: Uint8Array): Promise<
   const target = path.join(root, name);
   const note = path.join(root, `._${name}`);
   const there = await lstat(target).catch(() => undefined);
-  if (there && !there.isFile())
-    throw new InterfaceError(
-      'Auf der Karte liegt etwas anderes unter dem Namen einer Datei von FUREZ.',
-      name,
-    );
+  if (there && !there.isFile()) throw new InterfaceError(messages.interface.nameTaken, name);
   if (there?.size === bytes.length && (await readFile(target)).equals(bytes)) return;
   const noted = (await lstat(note).catch(() => undefined)) !== undefined;
   try {
@@ -179,7 +163,7 @@ async function writeOwn(root: string, name: string, bytes: Uint8Array): Promise<
     }
   } catch (error) {
     throw new InterfaceError(
-      'Die Karte nimmt die Dateien nicht an. Steckt sie noch, und steht ihr Schieber nicht auf LOCK?',
+      messages.interface.notAccepted,
       error instanceof Error && 'code' in error ? `${name}: ${String(error.code)}` : name,
     );
   }

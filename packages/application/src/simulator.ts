@@ -17,6 +17,7 @@ import {
   type BankMap,
   type ByteEdit,
   type FsMap,
+  type NewRecipe,
   type Result,
   type SlotWrite,
 } from '@frs/domain';
@@ -49,6 +50,8 @@ export interface SimulatorOptions {
   /** Keeps C1–C7 in the settings file as well, as the body does; without it the file only holds FS1–FS3. */
   bankMap?: BankMap;
   firmware?: string;
+  /** What is on the slots at the start. */
+  starters?: readonly NewRecipe[];
   /** Milliseconds per PTP-like step, so progress is visible in the app. */
   latency?: number;
   serialNumber?: string;
@@ -79,6 +82,7 @@ export class SimulatedCamera implements CameraPort {
   private file: Uint8Array;
   private readonly map: FsMap;
   private readonly bankMap: BankMap | undefined;
+  private readonly starters: readonly NewRecipe[];
   readonly firmware: string;
   private readonly latency: number;
   private readonly serialNumber: string;
@@ -87,12 +91,13 @@ export class SimulatedCamera implements CameraPort {
   constructor(options: SimulatorOptions) {
     this.map = options.map;
     this.bankMap = options.bankMap;
+    this.starters = options.starters ?? STARTER_RECIPES;
     this.firmware = options.firmware ?? options.map.firmware.verifiedBySource[0] ?? '1.00';
     this.latency = options.latency ?? 0;
     this.serialNumber = options.serialNumber ?? '5AB12345XE50';
     this.lens = options.lens ?? null;
     this.slots = Array.from({ length: CUSTOM_SLOTS }, (_, offset) => {
-      const starter = STARTER_RECIPES[offset % STARTER_RECIPES.length];
+      const starter = this.starters[offset % this.starters.length];
       const settings = normalizeSettings(starter?.settings ?? DEFAULT_SETTINGS);
       return {
         index: offset + 1,
@@ -271,7 +276,7 @@ export class SimulatedCamera implements CameraPort {
     for (let offset = CHECKSUM_START; offset < file.length; offset++) sum += file[offset] ?? 0;
     new DataView(file.buffer).setUint32(SETTINGS_FILE.checksumOffset, sum, true);
     this.map.slots.forEach((_, slotIndex) => {
-      const starter = STARTER_RECIPES[(slotIndex + 1) % STARTER_RECIPES.length];
+      const starter = this.starters[(slotIndex + 1) % this.starters.length];
       if (starter?.settings)
         file = patchFsSlot(this.map, file, slotIndex, starter.settings, {
           includeUnverified: true,
