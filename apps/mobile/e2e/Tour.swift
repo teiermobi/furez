@@ -75,6 +75,28 @@ final class Tour: XCTestCase {
     settle()
   }
 
+  /// However it is flicked, the dial knows where it stands: at both ends, after a bounce, and when it is caught.
+  func testDial() {
+    settle(1.5)
+    begin()
+    let (first, last) = (say("Stadt am Tag", "City by Day"), say("Klares Schwarz", "Clear Black"))
+    func stands(on name: String, _ how: String) {
+      settle(0.6)
+      XCTAssertTrue("\(dial.value ?? "")".contains(name), "\(how): \(dial.value ?? "")")
+    }
+    for round in 1...6 {
+      dial.swipeUp(velocity: .fast)
+      stands(on: last, "\(round) up")
+      dial.swipeUp(velocity: round.isMultiple(of: 2) ? .slow : .fast)
+      stands(on: last, "\(round) over the end")
+      dial.swipeDown(velocity: .fast)
+      stands(on: first, "\(round) down")
+      dial.swipeDown(velocity: round.isMultiple(of: 2) ? .fast : .slow)
+      stands(on: first, "\(round) over the start")
+    }
+    openRecipe()
+  }
+
   func testRecipes() {
     settle(1.5)
     shot("anfang")
