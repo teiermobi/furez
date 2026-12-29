@@ -20,6 +20,7 @@ import {
   readFsSlots,
   sameUnproven,
   SETTING_NAMES,
+  settingsFileSerial,
   type BankMap,
   type Clock,
   type FsMap,
