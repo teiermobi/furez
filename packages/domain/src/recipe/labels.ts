@@ -145,6 +145,7 @@ export function formatWhiteBalance(wb: RecipeSettings['whiteBalance'], labels: L
       : labels.values.whiteBalance[wb.mode];
   return `${mode}, R ${formatSigned(wb.shiftRed, labels)} · B ${formatSigned(wb.shiftBlue, labels)}`;
 }
+
 export interface SettingRow {
   path: SettingsPath;
   label: string;

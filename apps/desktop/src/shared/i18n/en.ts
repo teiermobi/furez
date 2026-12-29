@@ -185,7 +185,7 @@ export const en: Strings = {
     exported: 'Exported',
     exportedPdf: 'PDF saved',
     more: 'More actions',
-    revert: 'Undo changes',
+    revert: 'Discard changes',
     revertHint: 'Back to how it was when opened',
     duplicate: 'Duplicate',
     duplicated: 'Recipe duplicated',
@@ -297,7 +297,7 @@ export const en: Strings = {
     turnsMono:
       'Only toning, highlights and shadows are adjusted. Grain effect, Sharpness, Clarity and Dynamic range stay as they are.',
     turnsColour:
-      'Only white balance shift, Color, highlights, shadows and Color Chrome are adjusted. Grain effect, Sharpness, Clarity and Dynamic range stay as they are.',
+      'Only WB shift, Color, Highlights, Shadows and Color Chrome are adjusted. Grain effect, Sharpness, Clarity and Dynamic range stay as they are.',
     field: 'Colourfulness and brightness',
     fieldValue: (chroma, light) => `Colourfulness ${chroma}%, brightness ${light}%`,
     hue: 'Hue',
@@ -329,7 +329,7 @@ export const en: Strings = {
     cardReaderDone: 'Plug the cable back in. The photos then appear by themselves.',
     plugIn:
       'Connect the camera to the Mac with a USB-C data cable and switch it on. The app finds it by itself.',
-    otherLanguage: (tab, entry, option) => `Camera in German: ${tab}, ${entry}, ${option}.`,
+    otherLanguage: (tab, entry, option) => `Camera in German: ${tab}, ${entry}, ${option}`,
   },
   slots: {
     onCamera: 'On the camera',
@@ -636,7 +636,7 @@ export const en: Strings = {
     restored: 'Backup restored and checked',
   },
   interface: {
-    loaded: (version) => `Version ${version} is loaded and checked`,
+    loaded: (version) => `Version ${version} is downloaded and checked`,
     inCamera: (version) => `FUREZ ${version} is in the camera`,
     overview: 'Back to overview',
     isThere: (version) => `Version ${version} is out`,
@@ -662,9 +662,9 @@ export const en: Strings = {
     untested: (version) =>
       `Version ${version} is already here. It is offered once it has been tested on a camera.`,
     newVersion: 'New version',
-    loadText: 'It is loaded and checked byte by byte before it goes onto a card.',
-    load: (version) => `Load ${version}`,
-    loading: 'Loading …',
+    loadText: 'It is downloaded and checked byte by byte before it goes onto a card.',
+    load: (version) => `Download ${version}`,
+    loading: 'Downloading …',
     card: 'Card',
     wrongCamera: (camera, model, firmware) =>
       `Your camera: ${camera}. This interface only fits the ${model} with firmware ${firmware}, so it can’t be transferred here.`,
