@@ -27,10 +27,21 @@ public protocol CameraProvider: Sendable {
 /// | bluetooth.disconnect         | –                              | {}                  |
 /// | bluetooth.backup             | –                              | BluetoothPayload    |
 /// | bluetooth.restore            | { base64, confirm: true }      | {}                  |
+/// | photos.open                  | –                              | PhotosOpened        |
+/// | photos.close                 | –                              | {}                  |
+/// | photos.list                  | { start, count }               | PhotoPage           |
+/// | photos.thumbnail             | { handle }                     | MediaBytes          |
+/// | photos.preview               | { handle }                     | MediaBytes          |
+/// | photos.read                  | { handle, offset, length }     | MediaBytes          |
+/// | photos.download              | { handle, directory, name }    | MediaSaved          |
+///
+/// The photos.* methods are the media methods without a cable: `photos.open` moves the Mac onto the camera's own Wi-Fi,
+/// `photos.close` brings it back.
 ///
 /// Bluetooth starts with the first `bluetooth.*` call, so macOS asks for permission only when it is wanted.
 /// The media methods only read the card; none of them deletes or changes a file there.
-/// Notifications from the bridge: `camera.attached` and `camera.detached`, params `{ name }`.
+/// Notifications from the bridge: `camera.attached` and `camera.detached`, params `{ name }`; `photos.stage`, params
+/// `{ stage }`; `photos.progress`, params `{ handle, received, size }`.
 public final class BridgeService: Sendable {
     public static let protocolVersion = 1
     public static let name = "fuji-bridge"
@@ -39,15 +50,18 @@ public final class BridgeService: Sendable {
     private let version: String
     private let cameraWait: Duration
     private let bluetooth: BluetoothSession?
+    private let photos: PhotoSession?
 
     public init(
         provider: any CameraProvider,
         version: String,
         cameraWait: Duration = .seconds(2),
-        bluetooth: BluetoothSession? = nil
+        bluetooth: BluetoothSession? = nil,
+        photos: PhotoSession? = nil
     ) {
         self.provider = provider
         self.bluetooth = bluetooth
+        self.photos = photos
         self.version = version
         self.cameraWait = cameraWait
     }
@@ -127,20 +141,14 @@ public final class BridgeService: Sendable {
             }
             return MediaBytes(try await requireCamera().mediaThumbnail(handle: params.handle, maxPixels: params.maxPixels))
         case "media.read":
-            guard let params = try Self.params(ReadParams.self, from: line) else { throw BridgeError.invalidParams("handle, offset und length fehlen") }
-            guard params.offset >= 0 else { throw BridgeError.invalidParams("offset darf nicht negativ sein") }
-            guard (1...MediaLimits.maxRead).contains(params.length) else {
-                throw BridgeError.invalidParams("length muss zwischen 1 und \(MediaLimits.maxRead) liegen")
-            }
+            let params = try Self.readParams(from: line)
             return MediaBytes(try await requireCamera().mediaRead(handle: params.handle, offset: params.offset, length: params.length))
         case "media.download":
-            guard let params = try Self.params(DownloadParams.self, from: line) else { throw BridgeError.invalidParams("handle, directory und name fehlen") }
-            let directory = try Self.directory(params.directory)
-            let name = try Self.fileName(params.name)
-            return MediaSaved(name: try await requireCamera().mediaDownload(handle: params.handle, to: directory, as: name))
+            let (handle, directory, name) = try Self.downloadParams(from: line)
+            return MediaSaved(name: try await requireCamera().mediaDownload(handle: handle, to: directory, as: name))
         case "bluetooth.state":
             let state = await bluetooth?.state()
-            return BluetoothStatus(power: state?.power ?? .unsupported, camera: state?.camera)
+            return BluetoothStatus(power: state?.power ?? .unsupported, camera: state?.camera, known: await bluetooth?.known())
         case "bluetooth.scan":
             return BluetoothFindings(cameras: try await requireBluetooth().scan())
         case "bluetooth.connect":
@@ -163,9 +171,51 @@ public final class BridgeService: Sendable {
             }
             try await requireBluetooth().restore(wire)
             return Nothing()
+        case "photos.open":
+            return PhotosOpened(total: try await requirePhotos().open())
+        case "photos.close":
+            await photos?.close()
+            return Nothing()
+        case "photos.list":
+            guard let params = try Self.params(PhotoListParams.self, from: line), params.start >= 0,
+                  (1...MediaLimits.maxPage).contains(params.count) else {
+                throw BridgeError.invalidParams("start und count fehlen oder passen nicht")
+            }
+            return try await requirePhotos().files(from: params.start, count: params.count)
+        case "photos.thumbnail":
+            guard let params = try Self.params(ThumbnailParams.self, from: line) else { throw BridgeError.invalidParams("handle fehlt") }
+            return MediaBytes(try await requirePhotos().thumbnail(handle: params.handle))
+        case "photos.preview":
+            guard let params = try Self.params(ThumbnailParams.self, from: line) else { throw BridgeError.invalidParams("handle fehlt") }
+            return MediaBytes(try await requirePhotos().preview(handle: params.handle))
+        case "photos.read":
+            let params = try Self.readParams(from: line)
+            return MediaBytes(try await requirePhotos().read(handle: params.handle, offset: params.offset, length: params.length))
+        case "photos.download":
+            let (handle, directory, name) = try Self.downloadParams(from: line)
+            return MediaSaved(name: try await requirePhotos().download(handle: handle, to: directory, as: name))
         default:
             throw MethodNotFound(method: method)
         }
+    }
+
+    private static func readParams(from line: Data) throws -> ReadParams {
+        guard let params = try params(ReadParams.self, from: line) else { throw BridgeError.invalidParams("handle, offset und length fehlen") }
+        guard params.offset >= 0 else { throw BridgeError.invalidParams("offset darf nicht negativ sein") }
+        guard (1...MediaLimits.maxRead).contains(params.length) else {
+            throw BridgeError.invalidParams("length muss zwischen 1 und \(MediaLimits.maxRead) liegen")
+        }
+        return params
+    }
+
+    private static func downloadParams(from line: Data) throws -> (handle: UInt32, directory: URL, name: String) {
+        guard let params = try params(DownloadParams.self, from: line) else { throw BridgeError.invalidParams("handle, directory und name fehlen") }
+        return (params.handle, try directory(params.directory), try fileName(params.name))
+    }
+
+    private func requirePhotos() throws -> PhotoSession {
+        guard let photos else { throw BridgeError.mediaUnavailable }
+        return photos
     }
 
     private func requireBluetooth() throws -> BluetoothSession {
@@ -257,6 +307,11 @@ struct DownloadParams: Decodable {
     var name: String
 }
 
+struct PhotoListParams: Decodable {
+    var start: Int
+    var count: Int
+}
+
 struct BluetoothConnectParams: Decodable {
     var id: String
 }
@@ -266,6 +321,8 @@ struct Nothing: Encodable {}
 public struct BluetoothStatus: Codable, Equatable, Sendable {
     public var power: BluetoothPower
     public var camera: BluetoothIdentity?
+    /// The id of the camera connected last.
+    public var known: String?
 }
 
 public struct BluetoothFindings: Codable, Equatable, Sendable {
@@ -281,6 +338,10 @@ public struct BluetoothPayload: Codable, Equatable, Sendable {
         size = file.size
         base64 = file.wire.base64EncodedString()
     }
+}
+
+public struct PhotosOpened: Codable, Equatable, Sendable {
+    public var total: Int
 }
 
 public struct MediaListResult: Codable, Equatable, Sendable {

@@ -33,6 +33,7 @@ export class SimulatedBluetooth implements BluetoothPort {
   /** Backups and restores the app asked for, for tests. */
   readonly calls: string[] = [];
   private linked = false;
+  private paired = false;
   private asleep = false;
 
   constructor(
@@ -47,6 +48,7 @@ export class SimulatedBluetooth implements BluetoothPort {
       ok({
         power: this.faults.power ?? 'on',
         camera: this.linked ? this.identity() : null,
+        ...(this.paired ? { known: FINDING_ID } : {}),
       }),
     );
   }
@@ -67,6 +69,7 @@ export class SimulatedBluetooth implements BluetoothPort {
       return err(cameraError('PAIRING_FAILED', 'Das Koppeln wurde abgelehnt.'));
     }
     this.linked = true;
+    this.paired = true;
     return ok(this.identity());
   }
 

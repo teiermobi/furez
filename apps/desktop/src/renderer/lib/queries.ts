@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Recipe } from '@frs/domain';
-import type { AppInfo, Events, ShotMetaView, ShotSourceView, ShotsView } from '../../shared/api';
+import type {
+  AppInfo,
+  Events,
+  ShotMetaView,
+  ShotSourceView,
+  ShotsView,
+  WirelessView,
+} from '../../shared/api';
 import { call, errorText, useEvent } from './api';
 import { speak, strings } from './language';
 import { useUi } from './store';
@@ -17,6 +24,7 @@ export const KEYS = {
   backups: ['backups'],
   shots: ['shots'],
   shotSources: ['shots', 'sources'],
+  wireless: ['wireless'],
   interface: ['interface'],
   bluetooth: ['bluetooth'],
   bluetoothSlots: ['bluetooth', 'slots'],
@@ -153,6 +161,16 @@ export function useShots(source: string, enabled = true) {
   });
 }
 
+/** The way to the camera's photos without a cable; main reports every change. */
+export function useWireless(): WirelessView {
+  const wireless = useQuery({
+    queryKey: KEYS.wireless,
+    queryFn: () => call('wireless.status'),
+    staleTime: Infinity,
+  });
+  return wireless.data ?? { stage: 'closed' };
+}
+
 /** How long shots read in a row are collected before the list is redrawn once for all of them. */
 const META_BATCH_MS = 80;
 
@@ -193,6 +211,18 @@ export function useShotEvents(): void {
     [client],
   );
   useEvent('shots.meta', onMeta);
+
+  const onWireless = useCallback(
+    (view: WirelessView) => {
+      client.setQueryData(KEYS.wireless, view);
+      // Every way there starts a list of its own.
+      if (view.stage === 'open' || view.stage === 'closed')
+        for (const kind of ['list', 'details'])
+          client.removeQueries({ queryKey: [...KEYS.shots, kind, 'wireless'] });
+    },
+    [client],
+  );
+  useEvent('wireless.changed', onWireless);
 
   const onSources = useCallback(
     (sources: ShotSourceView[]) => {

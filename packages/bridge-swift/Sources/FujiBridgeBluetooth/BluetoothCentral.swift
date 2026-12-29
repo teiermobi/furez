@@ -62,7 +62,10 @@ public final class BluetoothCentral: NSObject, BluetoothRadio {
 
     public func remember(_ id: String) { UserDefaults.standard.set(id, forKey: Self.lastCamera) }
 
-    /// Whoever goes straight to this camera is there within seconds: in live view a search often does not hear it.
+    public func remembered() -> String? { lastPeripheral()?.identifier.uuidString }
+
+    /// The same without asking the system whether it still knows the camera. Whoever goes straight to it is there within
+    /// seconds: in live view a search often does not hear it.
     public nonisolated static var remembered: String? { UserDefaults.standard.string(forKey: lastCamera) }
 
     private func lastPeripheral() -> CBPeripheral? {

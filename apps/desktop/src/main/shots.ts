@@ -43,6 +43,8 @@ const RAF_HEADER_BYTES = 4096;
 const CHUNK = 8 * 1024 * 1024;
 /** A file read whole for its preview; anything larger shows macOS's preview instead. */
 const MAX_WHOLE = 160 * 1024 * 1024;
+/** A camera's small copy is well below this. Above it, copies are only fetched for a shot someone opens. */
+const SMALL_COPY = 4 * 1024 * 1024;
 const THUMB_EDGE = 640;
 const PREVIEW_EDGE = 2048;
 const THUMB_QUALITY = 84;
@@ -65,6 +67,8 @@ interface StoredMeta {
   facts: ShotMetaView['facts'];
   look?: ShotMetaView['look'];
   thumb: boolean;
+  /** The thumbnail is the camera's tiny one, until a larger picture has been fetched. */
+  coarse?: true;
 }
 
 /** A failed card request, carried through the steps of one shot. */
@@ -84,6 +88,8 @@ const exists = (file: string): Promise<boolean> =>
     () => true,
     () => false,
   );
+
+const isJpeg = (bytes: Uint8Array): boolean => bytes[0] === 0xff && bytes[1] === 0xd8;
 
 function extensionOf(name: string): string {
   return path.extname(name).slice(1).toLowerCase() || 'bin';
@@ -115,6 +121,8 @@ export interface ShotServiceDeps {
   log: (message: string) => void;
   /** Simulator only: the recipe and settings a sample photo stands for, as the real camera would have written. */
   demo?: (index: number, recipes: readonly Recipe[]) => Pick<StoredMeta, 'facts' | 'look'> | undefined;
+  /** The source gives its shots in portions and has older ones. */
+  older?: () => boolean;
   /** Simulator only: the library, for demo. */
   recipes?: () => Promise<Recipe[]>;
 }
@@ -128,6 +136,10 @@ export class ShotService {
   /** Learned from the first portrait shot: whether the camera's thumbnails already stand upright. */
   private thumbsUpright: boolean | undefined;
   private pruned = false;
+  private copies: { done: number; total: number; handle: number } | undefined;
+  private stopping = false;
+  /** The camera's small copies turned out large: fetching one for every shot would take minutes. */
+  private slowCopies = false;
 
   constructor(private readonly deps: ShotServiceDeps) {}
 
@@ -145,9 +157,11 @@ export class ShotService {
     const shots = groupShots(files.value);
     this.shots = new Map(shots.map((shot) => [shot.id, shot]));
     this.order = new Map(shots.map((shot, index) => [shot.id, index]));
+    const coarse: string[] = [];
     const views: ShotView[] = await Promise.all(
       shots.map(async (shot) => {
         const stored = await this.stored(shot);
+        if (stored?.coarse) coarse.push(shot.id);
         return {
           id: shot.id,
           base: shot.base,
@@ -157,9 +171,9 @@ export class ShotService {
         };
       }),
     );
-    this.read(views.filter((view) => !view.meta).map((view) => view.id));
+    this.read([...views.filter((view) => !view.meta).map((view) => view.id), ...coarse]);
     void this.prune(new Set(shots.map((shot) => this.key(shot))));
-    return ok({ state: 'ready', shots: views });
+    return ok({ state: 'ready', shots: views, ...(this.deps.older?.() ? { older: true } : {}) });
   }
 
   /** A shot with its large preview, made now if it is not cached yet. */
@@ -167,8 +181,9 @@ export class ShotService {
     const shot = this.shots.get(id);
     if (!shot) return err(cameraError('MEDIA_NOT_FOUND', messages.shots.shotGone));
     try {
-      const stored = await this.meta(shot);
+      const known = await this.meta(shot);
       const preview = await this.preview(shot);
+      const stored = known?.coarse && preview ? await this.sharpen(shot, known) : known;
       return ok({
         id,
         ...(preview ? { preview: this.address('preview', shot) } : {}),
@@ -192,7 +207,7 @@ export class ShotService {
     if (appPath !== undefined && !this.deps.apps.offers(appPath))
       return err(cameraError('INVALID_PARAMS', messages.shots.appNotOffered));
     const copied = await this.copy(ids, formats);
-    if (!copied.ok) return copied;
+    if (!copied.ok || this.stopping) return copied;
     // Absolute paths only, so none can pass for an option; no shell in between.
     await run('/usr/bin/open', [...(appPath ? ['-a', appPath] : []), ...copied.value], { timeout: 30_000 });
     return copied;
@@ -206,20 +221,40 @@ export class ShotService {
     });
     if (jobs.length === 0) return err(cameraError('MEDIA_NOT_FOUND', messages.shots.shotsGone));
     const copies: string[] = [];
+    this.stopping = false;
     this.deps.send('shots.copy', { done: 0, total: jobs.length });
     for (const [index, { shot, file }] of jobs.entries()) {
+      if (this.isStopping()) break;
       const folder = path.join(this.deps.copyRoot, dayOf(shot.takenAt) ?? this.deps.noDate());
       await mkdir(folder, { recursive: true });
       const target = await this.target(folder, file);
       if ('existing' in target) copies.push(target.existing);
       else {
+        this.copies = { done: index, total: jobs.length, handle: file.handle };
         const saved = await this.deps.media.download(file.handle, folder, target.name);
+        this.copies = undefined;
         if (!saved.ok) return saved;
         copies.push(path.join(folder, saved.value));
       }
       this.deps.send('shots.copy', { done: index + 1, total: jobs.length });
     }
     return ok(copies);
+  }
+
+  /** Ends a copy after the file it is at; what is on the Mac by then stays there. */
+  stop(): void {
+    this.stopping = true;
+  }
+
+  private isStopping(): boolean {
+    return this.stopping;
+  }
+
+  /** How far the file under way has come, where the source tells. */
+  progress(handle: number, received: number, size: number): void {
+    if (this.copies?.handle !== handle || size <= 0) return;
+    const { done, total } = this.copies;
+    this.deps.send('shots.copy', { done, total, part: Math.min(received / size, 1) });
   }
 
   /** Answers a furez-shot://thumb/<key> or furez-shot://preview/<key> request from the cache; 404 otherwise. */
@@ -254,8 +289,11 @@ export class ShotService {
         const shot = this.shots.get(id);
         if (!shot) continue;
         try {
-          const stored = await this.meta(shot);
+          const known = await this.stored(shot);
+          const stored = known?.coarse ? await this.sharpen(shot, known) : await this.meta(shot);
           if (stored) this.deps.send('shots.meta', { source: this.deps.source, ...this.view(shot, stored) });
+          // Every shot has something to show before the first one is fetched larger.
+          if (!known && stored?.coarse) this.queue.push(id);
         } catch (error) {
           if (error instanceof CardFailure) {
             if (STOP.has(error.failure.kind)) {
@@ -287,7 +325,8 @@ export class ShotService {
     return {
       id: shot.id,
       facts: stored.facts,
-      ...(stored.thumb ? { thumb: this.address('thumb', shot) } : {}),
+      // Pictures are kept for good under their address: the better one needs its own.
+      ...(stored.thumb ? { thumb: this.address('thumb', shot) + (stored.coarse ? '?coarse' : '') } : {}),
       ...(stored.look ? { look: stored.look } : {}),
     };
   }
@@ -316,6 +355,37 @@ export class ShotService {
     return this.once(`meta:${this.key(shot)}`, async () => (await this.stored(shot)) ?? this.readMeta(shot));
   }
 
+  /** Replaces the camera's tiny thumbnail by one from a larger picture, where that comes quickly. */
+  private sharpen(shot: Shot, stored: StoredMeta): Promise<StoredMeta | undefined> {
+    return this.once(`thumb:${this.key(shot)}`, async () => {
+      if (!this.deps.media.preview) return this.readMeta(shot);
+      const folder = path.join(this.deps.cacheDir, this.key(shot));
+      const picture = path.join(folder, 'preview.jpg');
+      if (!(await exists(picture))) {
+        const small = shot.files.some((file) => file.format === 'jpeg' || file.format === 'heif');
+        if (!small || this.slowCopies || !(await this.preview(shot))) return stored;
+      }
+      await run(
+        '/usr/bin/sips',
+        [
+          '-Z',
+          String(THUMB_EDGE),
+          '-s',
+          'formatOptions',
+          String(THUMB_QUALITY),
+          picture,
+          '--out',
+          path.join(folder, 'thumb.jpg'),
+        ],
+        { timeout: 30_000 },
+      );
+      const sharp: StoredMeta = { ...stored, thumb: true };
+      delete sharp.coarse;
+      await writeFile(path.join(folder, 'meta.json'), JSON.stringify(sharp));
+      return sharp;
+    });
+  }
+
   private async readMeta(shot: Shot): Promise<StoredMeta | undefined> {
     const display = displayFile(shot);
     if (!display) return undefined;
@@ -332,6 +402,7 @@ export class ShotService {
         v: CACHE_VERSION,
         facts: factsFrom(tags),
         thumb,
+        ...(this.deps.media.preview && display.format !== 'movie' ? { coarse: true as const } : {}),
         ...(recipe
           ? {
               look: {
@@ -482,6 +553,17 @@ export class ShotService {
     const other = shot.files.find((file) => file.format === 'heif' || file.format === 'tiff');
     const raw = shot.files.find((file) => file.format === 'raw');
     const whole = jpeg ?? other;
+    if (media.preview && whole) {
+      const small = await media.preview(whole.handle);
+      if (small.ok) {
+        this.slowCopies = small.value.length > SMALL_COPY;
+        const file = path.join(temp, `bild.${isJpeg(small.value) ? 'jpg' : extensionOf(whole.name)}`);
+        await writeFile(file, small.value);
+        return file;
+      }
+      if (STOP.has(small.error.kind)) throw new CardFailure(small.error);
+      this.slowCopies = true;
+    }
     if (whole && whole.size <= MAX_WHOLE) {
       const file = path.join(temp, `bild.${extensionOf(whole.name)}`);
       await writeFile(file, await this.readRange(whole.handle, 0, whole.size));

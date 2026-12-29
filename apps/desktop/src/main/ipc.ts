@@ -33,6 +33,7 @@ import { recipesToPdf } from './pdf';
 import { PHOTO_EXTENSIONS, type PhotoReader } from './photos';
 import type { SecretStore } from './secrets';
 import type { ShotSources } from './shot-sources';
+import { WIRELESS_SOURCE, type WirelessMedia } from './wireless-media';
 
 export interface AppContext {
   version: string;
@@ -45,6 +46,7 @@ export interface AppContext {
   library: LibraryService;
   photos: PhotoReader;
   shots: ShotSources;
+  wireless: WirelessMedia;
   interface: InterfaceService;
   secrets: SecretStore;
   settings: { get(): Promise<AppSettings>; set(next: AppSettings): Promise<AppSettings> };
@@ -147,11 +149,16 @@ export function registerIpc(context: AppContext, trusted: (event: IpcMainInvokeE
 }
 
 function createHandlers(context: AppContext): Handlers {
-  const { camera, bluetooth, library } = context;
+  const { camera, bluetooth, library, wireless } = context;
   const t = () => TABLES[context.language()];
   const plans = new Plans<WritePlan>();
   const bluetoothPlans = new Plans<BluetoothPlan>();
   const stalePlan = (): Reply<never> => fail('STALE_PLAN', messages.app.previewExpired);
+  /** For everything the camera cannot do while it shows its photos without a cable. */
+  const unlessPhotos = <T>(work: () => Promise<Reply<T>>): Promise<Reply<T>> =>
+    wireless.view().stage === 'closed'
+      ? work()
+      : Promise.resolve(fail('CAMERA_BUSY', messages.shots.photosOpen));
   /** Carries a preview out while the window is told each step. */
   const carryOut = async <T>(planId: string, execute: () => Promise<Reply<T>>): Promise<Reply<T>> => {
     context.executing(planId);
@@ -417,6 +424,34 @@ function createHandlers(context: AppContext): Handlers {
       if (first) shell.showItemInFolder(first);
       return ok({ files: copied.value });
     },
+    'shots.older': async (input) => {
+      const source = context.shots.service(input.source);
+      if (!source) return err(cardGone());
+      if (input.source === WIRELESS_SOURCE) wireless.more();
+      return source.list();
+    },
+    'shots.download': async (input) => {
+      const source = context.shots.service(input.source);
+      if (!source) return err(cardGone());
+      const copied = await source.copy(input.ids, input.formats);
+      return copied.ok ? ok({ files: copied.value }) : copied;
+    },
+    'shots.stop': (input) => {
+      context.shots.service(input.source)?.stop();
+      return Promise.resolve(ok(true as const));
+    },
+
+    'wireless.status': () => Promise.resolve(ok(wireless.view())),
+    'wireless.open': async () => {
+      const overview = await bluetooth.overview();
+      if (overview.ok && overview.value.busy) return fail('CAMERA_BUSY', messages.bluetooth.busy);
+      const opened = await wireless.open();
+      return opened.ok ? ok({ open: opened.value }) : opened;
+    },
+    'wireless.close': async () => {
+      await wireless.close();
+      return ok(true as const);
+    },
 
     'bluetooth.status': async () => {
       const overview = await bluetooth.overview();
@@ -429,17 +464,21 @@ function createHandlers(context: AppContext): Handlers {
         reconnected,
         pending: pending ?? null,
         busy,
+        known: state.known ?? null,
+        photos: wireless.view().stage !== 'closed',
       });
     },
-    'bluetooth.scan': () => bluetooth.scan(),
-    'bluetooth.connect': (input) => logged(context, 'connection', bluetooth.connect(input.id)),
+    'bluetooth.scan': () => unlessPhotos(() => bluetooth.scan()),
+    'bluetooth.connect': (input) =>
+      unlessPhotos(() => logged(context, 'connection', bluetooth.connect(input.id))),
     'bluetooth.disconnect': async () => {
-      await bluetooth.disconnect();
+      if (wireless.view().stage === 'closed') await bluetooth.disconnect();
       return ok(true as const);
     },
-    'bluetooth.tryOut': () => logged(context, 'trial', bluetooth.tryOut()),
-    'bluetooth.confirm': () => logged(context, 'comparison after switching on', bluetooth.confirmTrial()),
-    'bluetooth.slots': () => logged(context, 'slots', bluetooth.readSlots()),
+    'bluetooth.tryOut': () => unlessPhotos(() => logged(context, 'trial', bluetooth.tryOut())),
+    'bluetooth.confirm': () =>
+      unlessPhotos(() => logged(context, 'comparison after switching on', bluetooth.confirmTrial())),
+    'bluetooth.slots': () => unlessPhotos(() => logged(context, 'slots', bluetooth.readSlots())),
     'bluetooth.prepare': async (input) => {
       const recipe = (await library.list()).find((entry) => entry.id === input.recipeId);
       if (!recipe) return fail('INVALID_PARAMS', messages.app.recipeGone);
@@ -467,9 +506,12 @@ function createHandlers(context: AppContext): Handlers {
     'bluetooth.execute': async (input) => {
       const plan = bluetoothPlans.take(input.planId);
       if (!plan) return stalePlan();
-      return carryOut(plan.id, () => logged(context, plan.label, bluetooth.execute(plan)));
+      return unlessPhotos(() =>
+        carryOut(plan.id, () => logged(context, plan.label, bluetooth.execute(plan))),
+      );
     },
-    'bluetooth.recover': (input) => logged(context, 'backup restored', bluetooth.recover(input.operationId)),
+    'bluetooth.recover': (input) =>
+      unlessPhotos(() => logged(context, 'backup restored', bluetooth.recover(input.operationId))),
     'bluetooth.dismiss': async (input) => {
       await bluetooth.dismiss(input.operationId);
       return ok(true as const);

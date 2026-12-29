@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { BluetoothStatus } from '../../shared/api';
 import { call } from '../lib/api';
 import { useStrings } from '../lib/language';
-import { KEYS, useCamera, useInfo } from '../lib/queries';
+import { KEYS, useCamera, useInfo, useWireless } from '../lib/queries';
 import { nameOf, PLACE_GROUPS, placeForKey } from '../lib/places';
 import { useRememberCamera } from '../lib/slots';
 import { useUi, type View } from '../lib/store';
@@ -36,6 +36,7 @@ function CameraStatus() {
     queryFn: () => call('bluetooth.status'),
     enabled: false,
   }).data?.camera;
+  const photos = useWireless().stage;
   const view = camera.data ?? undefined;
   const simulator = info.data?.simulator === true;
   useRememberCamera();
@@ -58,6 +59,10 @@ function CameraStatus() {
       : view.cardReader
         ? t.status.cardReader
         : t.status.wrongMode;
+  } else if (photos === 'open') {
+    lamp = 'connected';
+    title = 'Fujifilm X-E5';
+    detail = t.status.overWifi;
   } else if (inBluetooth && wireless) {
     lamp = 'connected';
     title = `Fujifilm ${wireless.model}`;

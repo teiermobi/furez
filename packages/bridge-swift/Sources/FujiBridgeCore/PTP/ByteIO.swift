@@ -42,6 +42,15 @@ public struct ByteReader: Sendable {
         return try (0..<count).map { _ in try u16() }
     }
 
+    /// A PTP array of u32: a u32 element count, then the elements.
+    public mutating func u32Array() throws -> [UInt32] {
+        let count = Int(try u32())
+        guard count <= remaining / 4 else {
+            throw BridgeError.malformed("Liste mit \(count) Einträgen, aber nur \(remaining) Bytes")
+        }
+        return try (0..<count).map { _ in try u32() }
+    }
+
     /// A PTP string: a u8 character count including the terminating NUL, then UCS-2LE. Count 0 is the empty string.
     public mutating func ptpString() throws -> String {
         let count = Int(try u8())

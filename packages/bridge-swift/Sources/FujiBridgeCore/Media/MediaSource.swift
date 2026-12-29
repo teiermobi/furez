@@ -47,6 +47,8 @@ public struct MediaFile: Codable, Equatable, Sendable {
 public enum MediaLimits {
     /// Largest `media.read`: an embedded RAW preview fits, a whole RAW file does not.
     public static let maxRead = 8 * 1024 * 1024
+    /// Most files one page of `photos.list` holds: the camera is asked about each of them.
+    public static let maxPage = 200
     /// Largest preview edge a thumbnail request may ask for.
     public static let maxThumbnailPixels = 4096
 }

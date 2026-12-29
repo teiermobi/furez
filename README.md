@@ -49,16 +49,19 @@ step-by-step instructions in English and German. Please read
 
 - **Recipes:** write and change them on sample photos, or import them from text or
   from a photo that was taken with one.
-- **To the camera:** over USB into FS1 to FS3 and C1 to C7, with their names. The
-  app saves all settings of the camera first, reads back what it wrote, and puts
+- **To the camera:** over USB or Bluetooth into FS1 to FS3 and C1 to C7, with their
+  names. The app saves all settings of the camera first, reads back what it wrote, and puts
   the old state back if something does not match.
 - **Backups:** every earlier state of the camera's settings, ready to restore.
-- **Photos:** look at the pictures on the card and copy them to the Mac. The app
-  never deletes or changes anything on the card.
+- **Photos:** look at the pictures on the card and copy them to the Mac, over the
+  cable, without one or from a card reader. The app never deletes or changes
+  anything on the card.
 - **The interface:** the app prepares the card and guides you through installing
   or updating it on the camera.
-- **Without a cable:** recipes over Bluetooth are built and being tested. They
-  have not run with a real camera yet.
+- **Without a cable:** pair the camera once, and from then on the app finds it by
+  itself. Recipes go over Bluetooth, which works on a real X-E5. Photos come over
+  the camera's own Wi-Fi, which the app wakes by Bluetooth. That part is new and
+  has only run with a simulated camera so far.
 - **English and German:** the app follows the language of your Mac, or the one you
   choose in its settings.
 
@@ -128,16 +131,15 @@ are named in [THIRD-PARTY.md](THIRD-PARTY.md).
 
 ## Where this is going
 
-1. **Recipes without a cable.** First over Bluetooth from the Mac.
-2. **The app for the phone.** The iPhone app is here, its way to the camera has to prove itself; Android comes later.
-3. **More Fujifilm cameras.** The interface and the app are meant to come to other
+1. **The app for the phone.** The iPhone app is here, its way to the camera has to prove itself; Android comes later.
+2. **More Fujifilm cameras.** The interface and the app are meant to come to other
    models. Each needs its own findings about its firmware and someone who tests on
    a real camera, so this takes time.
 
 Reports from other X-E5 owners help most right now. Please open an
 [issue](https://github.com/teiermobi/furez/issues) and say which firmware the
 camera has. Leave out serial numbers and settings files: a settings file contains
-the serial number of your camera.
+the serial number of your camera and the keys of the devices it is paired with.
 
 ## Repository
 

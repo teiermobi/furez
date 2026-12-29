@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { BluetoothFinding, PendingOperation } from '@frs/application';
 import { INTERFACE_FOR, type AppError, type BluetoothStatus, type BluetoothStep } from '../../shared/api';
@@ -18,16 +18,21 @@ import { useUi } from '../lib/store';
 /*
  * Recipes without a cable. The first time is a short way of four steps: pair, send the settings back unchanged,
  * switch the camera off and on, compare. Only then can a recipe be written, and the view is just the camera's slots.
+ * From then on the camera is known: opening the view connects it.
  * Labels are the ones of the X-E5 since firmware 1.10 (German supplement to the manual, page 255).
  */
 
 const POLL_MS = 1500;
+
+/** The camera is off or out of reach: now a search is worth it. */
+const AWAY: ReadonlySet<AppError['kind']> = new Set(['NO_CAMERA', 'DISCONNECTED', 'TIMEOUT']);
 
 type RunStep = Exclude<BluetoothStep, 'waiting'>;
 type Work = 'scan' | 'connect' | 'trial' | 'compare' | 'recover';
 
 /** Which page the state of things calls for. */
 type Page =
+  | 'photos'
   | 'power'
   | 'backupFirst'
   | 'connect'
@@ -49,6 +54,7 @@ const WAY_INDEX: Partial<Record<Page, number>> = {
 };
 
 function pageOf(status: BluetoothStatus, hasUsbBackup: boolean, work: Work | undefined): Page {
+  if (status.photos) return 'photos';
   if (status.busy && work === undefined) return 'running';
   if (status.power !== 'on') return 'power';
   if (!status.camera) {
@@ -74,6 +80,8 @@ export function BluetoothView() {
   const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState<AppError>();
   const [found, setFound] = useState<BluetoothFinding[]>();
+  /** Another camera than the known one is to be paired. */
+  const [another, setAnother] = useState(false);
   const cabled = Boolean(useCamera().data);
   const backups = useQuery({ queryKey: KEYS.backups, queryFn: () => call('camera.backups') });
   const status = useQuery({
@@ -121,15 +129,24 @@ export function BluetoothView() {
     const now = await attempt('bluetooth.status');
     return now.ok && now.value.reconnected ? compare() : undefined;
   };
-  const search = (): Promise<void> =>
-    run('scan', async () => {
-      setFound(undefined);
-      const reply = await attempt('bluetooth.scan');
-      if (!reply.ok) return reply.error;
-      const [only] = reply.value;
-      if (only && reply.value.length === 1) return connectTo(only.id);
-      setFound(reply.value);
-      return undefined;
+  const find = async (called?: string): Promise<AppError | undefined> => {
+    setWork('scan');
+    setFound(undefined);
+    const reply = await attempt('bluetooth.scan');
+    if (!reply.ok) return reply.error;
+    // A search also names the known camera when it has not heard it, without any signal. That one was just called.
+    const heard = reply.value.filter(({ id, signal }) => id !== called || signal !== 0);
+    const [only] = heard;
+    if (only && heard.length === 1) return connectTo(only.id);
+    setFound(heard);
+    return undefined;
+  };
+  const search = (): Promise<void> => run('scan', () => find());
+  /** In live view a search often does not hear the camera, but it answers within two seconds when it is called. */
+  const callKnown = (id: string): Promise<void> =>
+    run('connect', async () => {
+      const failure = await connectTo(id);
+      return failure && AWAY.has(failure.kind) ? find(id) : failure;
     });
   const connect = (id: string): Promise<void> => run('connect', () => connectTo(id));
   const tryOut = (): Promise<void> =>
@@ -148,15 +165,20 @@ export function BluetoothView() {
       const reply = await attempt('bluetooth.dismiss', { operationId: operation.id });
       return reply.ok ? undefined : reply.error;
     });
+  const disconnectPhotos = async (): Promise<void> => {
+    await attempt('wireless.close');
+    await client.invalidateQueries({ queryKey: KEYS.bluetooth, exact: true });
+  };
   const disconnect = async (): Promise<void> => {
     setError(undefined);
     await attempt('bluetooth.disconnect');
     await client.invalidateQueries({ queryKey: KEYS.bluetooth, exact: true });
   };
 
+  const known = another ? null : (status.data?.known ?? null);
   const hasUsbBackup = backups.data?.some((entry) => entry.transport !== 'bluetooth') ?? true;
   const page = status.data && pageOf(status.data, hasUsbBackup, work);
-  const at = page && WAY_INDEX[page];
+  const at = page && !(page === 'connect' && known) ? WAY_INDEX[page] : undefined;
   const { connect: first, trial, offOn, ready } = words.steps;
   const way = [first, trial, offOn, ready];
   const cable = cabled ? (
@@ -164,6 +186,15 @@ export function BluetoothView() {
   ) : (
     waiting && <Note tone="warn">{words.waitingText}</Note>
   );
+  // Whoever opens this view wants to the camera: the known one is called at once, and only once.
+  const isCalled = useRef(false);
+  useEffect(() => {
+    if (page === undefined || status.isFetching || backups.isPending || isCalled.current) return;
+    isCalled.current = true;
+    if (page !== 'connect' || !known || cabled || status.data?.pending) return;
+    queueMicrotask(() => void callKnown(known));
+  });
+
   // The note about the cable already says it.
   const told = cabled && error?.kind === 'CAMERA_BUSY';
   const failure = error && !told && work === undefined && <Note tone="warn">{say(error.message, t)}</Note>;
@@ -173,7 +204,7 @@ export function BluetoothView() {
       <Toolbar title={t.camera.bluetooth} line={words.line}>
         {page === 'ready' && <ReadButton />}
         {/* Not while the camera has to switch itself off: letting go here would look the same. */}
-        {status.data?.camera && page !== 'switchOff' && (
+        {status.data?.camera && page !== 'switchOff' && page !== 'photos' && (
           <Button tone="quiet" disabled={work !== undefined} onClick={() => void disconnect()}>
             {words.disconnect}
           </Button>
@@ -200,6 +231,19 @@ export function BluetoothView() {
 
               {page === 'power' && status.data && <Power power={status.data.power} />}
 
+              {page === 'photos' && (
+                <Part
+                  title={words.photosTitle}
+                  action={
+                    <Button tone="primary" onClick={() => void disconnectPhotos()}>
+                      {words.disconnect}
+                    </Button>
+                  }
+                >
+                  {words.photosText}
+                </Part>
+              )}
+
               {page === 'running' && <Part title={words.runningTitle}>{t.write.keepOn}</Part>}
 
               {page === 'backupFirst' && (
@@ -222,36 +266,61 @@ export function BluetoothView() {
 
               {(page === 'connect' || page === 'switchOn') &&
                 (work === 'connect' || work === 'compare' ? (
-                  <Connecting waiting={waiting} comparing={work === 'compare'} paired={page === 'switchOn'} />
+                  <Connecting
+                    waiting={waiting}
+                    comparing={work === 'compare'}
+                    paired={page === 'switchOn' || known !== null}
+                  />
                 ) : (
                   <Part
                     title={page === 'switchOn' ? words.onTitle : words.connectTitle}
                     action={
-                      <Button
-                        tone="primary"
-                        disabled={work === 'scan' || cabled}
-                        onClick={() => void search()}
-                      >
-                        {work === 'scan'
-                          ? t.common.searching
-                          : page === 'switchOn'
-                            ? words.onAgain
-                            : found
-                              ? words.searchAgain
-                              : words.search}
-                      </Button>
+                      <>
+                        <Button
+                          tone="primary"
+                          disabled={work === 'scan' || cabled}
+                          onClick={() => void (known ? callKnown(known) : search())}
+                        >
+                          {work === 'scan'
+                            ? t.common.searching
+                            : page === 'switchOn'
+                              ? words.onAgain
+                              : known
+                                ? words.connect
+                                : found
+                                  ? words.searchAgain
+                                  : words.search}
+                        </Button>
+                        {page === 'connect' && known && (
+                          <Button
+                            tone="quiet"
+                            disabled={work === 'scan'}
+                            onClick={() => {
+                              setAnother(true);
+                              setFound(undefined);
+                              setError(undefined);
+                            }}
+                          >
+                            {words.pairAnother}
+                          </Button>
+                        )}
+                      </>
                     }
                     more={
                       <>
                         {failure}
                         {cable}
                         {status.data?.pending && <Interrupted operation={status.data.pending} />}
-                        {page === 'connect' && <PairingSteps />}
+                        {page === 'connect' && !known && <PairingSteps />}
                         {found && <Found cameras={found} onConnect={(id) => void connect(id)} />}
                       </>
                     }
                   >
-                    {page === 'switchOn' ? words.onText : words.connectText(INTERFACE_FOR.model)}
+                    {page === 'switchOn'
+                      ? words.onText
+                      : known
+                        ? words.knownText
+                        : words.connectText(INTERFACE_FOR.model)}
                   </Part>
                 ))}
 

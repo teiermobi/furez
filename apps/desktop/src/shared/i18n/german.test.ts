@@ -23,8 +23,8 @@ describe('German text outside the German table', () => {
     const left = files
       .filter((file) => !TABLE.test(file))
       .flatMap(literalsOf)
-      // The style sheet of the PDF names a font.
-      .filter(({ text }) => isGerman(text.replace(/<style>.*<\/style>/, '')))
+      // The style sheet of the PDF names a font, and the attribute for the language is a German word.
+      .filter(({ text }) => isGerman(text.replace(/<style>.*<\/style>| lang=/g, '')))
       .filter(({ file, text }) => !ALLOWED.some(([where, what]) => file === where && text === what))
       .map(({ file, line, text }) => `${file}:${line} ${text}`);
     expect(left).toEqual([]);

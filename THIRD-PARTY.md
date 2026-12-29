@@ -35,9 +35,9 @@ No code was taken from these projects. Their documentation and tests told us how
 the camera stores and transfers its settings:
 
 - [libfuji](https://github.com/petabyt/libfuji) (MIT): Fujifilm's additions to
-  PTP, and pairing
+  PTP, pairing, and the photos over the camera's Wi-Fi
 - [fujikit](https://github.com/maam00/fujikit) (MIT): the settings file over
-  Bluetooth
+  Bluetooth, and how Bluetooth wakes the camera's Wi-Fi
 - [fuji-recipes](https://github.com/vekaev/fuji-recipes) (MIT): the settings file
   of the X-E5 and how to write it safely
 - [fujifilm-ptp-reference](https://github.com/zgrimz/fujifilm-ptp-reference) by

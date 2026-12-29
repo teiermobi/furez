@@ -11,6 +11,8 @@
     <key>NSCameraUsageDescription</key>
     <string>Liest und schreibt die Film-Rezepte deiner Fujifilm-Kamera über USB.</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>Überträgt Filmrezepte ohne Kabel auf deine Fujifilm-Kamera.</string>
+    <string>Überträgt Filmrezepte ohne Kabel auf deine Fujifilm-Kamera und weckt ihr WLAN für die Fotos.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Holt die Fotos deiner Fujifilm-Kamera über ihr WLAN.</string>
 </dict>
 </plist>

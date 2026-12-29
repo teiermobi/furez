@@ -3,17 +3,19 @@ import type { SimulatedBluetooth, SimulatedCamera } from '@frs/application';
 import type { EventName, Events } from '../shared/api';
 import type { Strings } from '../shared/i18n';
 import type { SimulatedMedia } from './sim-media';
+import type { SimulatedWireless } from './sim-wireless';
 
 export interface Simulated {
   camera: SimulatedCamera;
   /** The simulated camera's card. */
   media: SimulatedMedia;
   bluetooth: SimulatedBluetooth;
+  wireless: SimulatedWireless;
 }
 
 /** The Simulator menu: what one would do to a real camera by hand, and the faults one would rather not. */
 export function simulatorMenu(
-  { camera, media, bluetooth }: Simulated,
+  { camera, media, bluetooth, wireless }: Simulated,
   t: Strings,
   send: <E extends EventName>(name: E, payload: Events[E]) => void,
 ): MenuItemConstructorOptions {
@@ -85,6 +87,20 @@ export function simulatorMenu(
         label: simulated.offAfterTransfer,
         click: () => {
           bluetooth.faults.offAfterRestore = true;
+        },
+      },
+      {
+        label: simulated.askForOk,
+        type: 'checkbox',
+        checked: wireless.asks,
+        click: (item) => {
+          wireless.asks = item.checked;
+        },
+      },
+      {
+        label: simulated.loseWifi,
+        click: () => {
+          wireless.lose();
         },
       },
       { type: 'separator' },

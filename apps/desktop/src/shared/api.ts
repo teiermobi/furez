@@ -24,6 +24,7 @@ import type {
   ImportPreview,
   PendingOperation,
   ShotFormat,
+  WirelessStage,
   Support,
   WriteOutcome,
 } from '@frs/application';
@@ -90,6 +91,10 @@ export interface BluetoothStatus {
   reconnected: boolean;
   pending: PendingOperation | null;
   busy: boolean;
+  /** The camera connected last, for connecting without a search. */
+  known: string | null;
+  /** The photos are being looked at without a cable: until that is over, the camera takes no recipes. */
+  photos: boolean;
 }
 
 export interface PhotoInfo {
@@ -173,6 +178,8 @@ export interface ShotsView {
   state: 'ready' | 'noCamera' | 'unavailable';
   message?: string;
   shots: ShotView[];
+  /** The card holds older ones that are not listed yet. */
+  older?: boolean;
 }
 
 export interface ShotDetails {
@@ -182,11 +189,18 @@ export interface ShotDetails {
   meta?: ShotMetaView;
 }
 
-/** Where shots are read from: the camera over USB, or a memory card the Mac has mounted. */
+/** The way to the camera's photos over its own Wi-Fi. */
+export interface WirelessView {
+  stage: WirelessStage;
+  /** Why it closed by itself: nobody asked for anything for a while, or the camera is gone. */
+  ended?: 'rest' | 'lost';
+}
+
+/** Where shots are read from: the camera over USB or without a cable, or a memory card the Mac has mounted. */
 export interface ShotSourceView {
-  /** "camera", or "card:<volume name>" */
+  /** "camera", "wireless", or "card:<volume name>" */
   id: string;
-  kind: 'camera' | 'card';
+  kind: 'camera' | 'wireless' | 'card';
   /** The card's own name; null for the camera and for a card that was never named. */
   name: string | null;
   /** The volume's name in the Finder (cards only). */
@@ -320,6 +334,14 @@ export const INPUTS = {
     app: z.string().min(1).max(4096).optional(),
   }),
   'shots.reveal': z.object({ source: shotSource, ids: shotIds, formats: shotFormats }),
+  /** The listing with one portion more, where a source gives its shots in portions. */
+  'shots.older': z.object({ source: shotSource }),
+  'shots.download': z.object({ source: shotSource, ids: shotIds, formats: shotFormats }),
+  /** Ends a copy after the file it is at. */
+  'shots.stop': z.object({ source: shotSource }),
+  'wireless.status': z.undefined(),
+  'wireless.open': z.undefined(),
+  'wireless.close': z.undefined(),
   'bluetooth.status': z.undefined(),
   'bluetooth.scan': z.undefined(),
   'bluetooth.connect': z.object({ id }),
@@ -379,6 +401,13 @@ export interface Outputs {
   'shots.apps': AppChoice[];
   'shots.open': { files: string[] };
   'shots.reveal': { files: string[] };
+  'shots.older': ShotsView;
+  'shots.download': { files: string[] };
+  'shots.stop': true;
+  'wireless.status': WirelessView;
+  /** `open` is false when it was given up on the way there. */
+  'wireless.open': { open: boolean };
+  'wireless.close': true;
   'bluetooth.status': BluetoothStatus;
   'bluetooth.scan': BluetoothFinding[];
   'bluetooth.connect': BluetoothStage;
@@ -411,7 +440,8 @@ export interface Events {
   /** A memory card was mounted or ejected: every source there is now. */
   'shots.sources': ShotSourceView[];
   /** Files copied from the card so far, while copying for another program. */
-  'shots.copy': { done: number; total: number };
+  'shots.copy': { done: number; total: number; /** Of the file under way, 0 to 1. */ part?: number };
+  'wireless.changed': WirelessView;
   /** Where the trial or a way back over Bluetooth stands; a recipe reports through write.step. */
   'bluetooth.step': { step: BluetoothStep };
   /** What is being done with the card while the interface goes on it. */

@@ -1,0 +1,303 @@
+import Foundation
+
+/// The camera's pictures once it has opened its Wi-Fi: the list, thumbnails, and whole files. It only reads. The few
+/// values it sets on the camera belong to this session (which files to show, whether to shrink them) and are put back
+/// at the end. Sources: libfuji lib/fuji.c, fujikit docs/FUJIFILM-PROTOCOL.md §5.4–5.6 (both MIT).
+actor PhotoGallery {
+    private enum Property {
+        static let events: UInt32 = 0xD212
+        static let shrink: UInt32 = 0xD226
+        static let trueSizes: UInt32 = 0xD227
+        static let currentPhoto: UInt32 = 0xD22B
+        static let photoCount: UInt32 = 0xD620
+        static let photoList: UInt32 = 0xD621
+        static let state: UInt32 = 0xDF00
+        static let mode: UInt32 = 0xDF01
+        static let version: UInt32 = 0xDF28
+        /// Read once by every client that is known to work.
+        static let versions: [UInt32] = [0xDF22, 0xDF25, 0xDF21, 0xDF24]
+    }
+
+    /// "Look at pictures on the camera", as mode and, once it is reached, as state.
+    private static let viewing: UInt16 = 20
+    private static let newestVersion: UInt32 = 3
+    private static let photoOnScreen: UInt32 = 0x1000_0001
+    private static let original: UInt16 = 2
+    private static let small: UInt16 = 1
+    /// Far more than the camera's small copies have.
+    private static let largestPreview = 32 * 1024 * 1024
+    /// The camera reads at full speed only from multiples of this.
+    private static let block = 512
+    private static let window = 1024 * 1024
+    private static let headLength = 64 * 1024
+    private static let busyAnswers = 5
+
+    private let connection: PhotoConnection
+    private let timing: PhotoSession.Timing
+    private let note: @Sendable (String) -> Void
+    /// Newest first.
+    private(set) var handles: [UInt32] = []
+    private var known: [UInt32: MediaFile] = [:]
+    /// The camera hands out a file only after it was asked about that file: the two questions belong together.
+    private let turn = AsyncLock()
+    private var asked: UInt32?
+    private var sizesAreTrue = false
+
+    init(connection: PhotoConnection, timing: PhotoSession.Timing, note: @escaping @Sendable (String) -> Void) {
+        self.connection = connection
+        self.timing = timing
+        self.note = note
+    }
+
+    // MARK: - Opening and closing
+
+    /// `confirm` is called when the camera waits for someone to press OK on it.
+    func open(confirm: @Sendable () async -> Void) async throws {
+        try await waitForPermission(confirm)
+        for property in Property.versions { _ = try await connection.send(.getDevicePropValue, [property]) }
+        // The camera may ask here as well.
+        let mode = try await set(Property.mode, Self.viewing, within: timing.permission)
+        guard mode.isOK else { throw BridgeError.ptp(operation: .setDevicePropValue, response: mode.response) }
+        let version = try await connection.send(.getDevicePropValue, [Property.version])
+        if version.isOK, version.data.count == 4 {
+            var reader = ByteReader(version.data)
+            let number = try reader.u32()
+            guard number <= Self.newestVersion else {
+                throw BridgeError.networkJoinFailed("Diese Kamera verlangt eine neuere Art der Übertragung (\(number))")
+            }
+            _ = try await connection.send(.setDevicePropValue, [Property.version], dataOut: version.data)
+        }
+        _ = try await set(Property.shrink, 0)
+        _ = try await set(Property.trueSizes, 0)
+        for _ in 0..<timing.looks {
+            if try await events()[Property.state] == UInt32(Self.viewing) { break }
+            try await Task.sleep(for: timing.look)
+        }
+        // The order every known client keeps; none of the answers is needed.
+        _ = try await ask(.fujiCurrentPhotoInfo, [Self.photoOnScreen])
+        _ = try await ask(.fujiCurrentPhotoThumb, [Self.photoOnScreen])
+        _ = try await ask(.fujiPhotoFolders)
+        _ = try await ask(.getDevicePropValue, [Property.currentPhoto])
+        _ = try await ask(.fujiPhotoDates, [0, 30_000])
+        handles = try await list()
+        guard try await set(Property.shrink, Self.original).isOK else {
+            throw BridgeError.networkJoinFailed("Die Kamera gibt nur verkleinerte Bilder heraus")
+        }
+        sizesAreTrue = try await set(Property.trueSizes, 1).isOK
+        note("Photos: \(handles.count) files listed\(sizesAreTrue ? "" : ", sizes not certain")")
+    }
+
+    func close() async {
+        _ = try? await set(Property.shrink, 0)
+        _ = try? await set(Property.trueSizes, 0)
+        await connection.close()
+    }
+
+    /// Asked something every few seconds, the camera keeps its network open.
+    func keepAwake(after idle: Duration) async throws {
+        guard ContinuousClock.now - (await connection.lastAnswer) >= idle else { return }
+        _ = try await events()
+    }
+
+    private func waitForPermission(_ confirm: @Sendable () async -> Void) async throws {
+        let end = ContinuousClock.now + timing.permission
+        var told = false
+        while try await events()[Property.state, default: 0] == 0 {
+            guard ContinuousClock.now < end else { throw BridgeError.photosNotAllowed }
+            if !told {
+                told = true
+                note("Photos: waiting for OK on the camera")
+                await confirm()
+            }
+            try await Task.sleep(for: timing.look)
+        }
+    }
+
+    /// Just after opening, the camera may still answer with an empty list.
+    private func list() async throws -> [UInt32] {
+        for look in 1...timing.looks {
+            _ = try await ask(.getDevicePropValue, [Property.photoCount])
+            let reply = try await ask(.getDevicePropValue, [Property.photoList])
+            if let handles = try Self.handles(reply), !handles.isEmpty { return handles }
+            if look < timing.looks { try await Task.sleep(for: timing.look) }
+        }
+        let everything = try await ask(.getObjectHandles, [0xFFFF_FFFF, 0, 0])
+        note("Photos: no list of its own from the camera, \(everything.response.hex) to the general question")
+        return try Self.handles(everything) ?? []
+    }
+
+    /// The camera numbers its files in the order they were taken.
+    private static func handles(_ reply: PTPReply) throws -> [UInt32]? {
+        guard reply.isOK, !reply.data.isEmpty else { return nil }
+        var reader = ByteReader(reply.data)
+        let handles = try reader.u32Array()
+        guard let first = handles.first, let last = handles.last else { return [] }
+        return first < last ? handles.reversed() : handles
+    }
+
+    // MARK: - Files
+
+    /// Files `start` up to `start + count` of the list, newest first. Files the camera no longer has are left out.
+    func files(from start: Int, count: Int) async throws -> [MediaFile] {
+        var files: [MediaFile] = []
+        for handle in handles.dropFirst(start).prefix(count) {
+            if let file = try await describe(handle) { files.append(file) }
+        }
+        return files
+    }
+
+    func thumbnail(_ handle: UInt32) async throws -> Data {
+        let reply = try await turn.withLock {
+            if await self.asked != handle, !(try await self.announce(handle).isOK) { throw BridgeError.mediaNotFound(handle: handle) }
+            return try await self.ask(.getThumb, [handle])
+        }
+        guard reply.isOK, !reply.data.isEmpty else { throw BridgeError.ptp(operation: .getThumb, response: reply.response) }
+        return reply.data
+    }
+
+    /// The small copy the camera makes for telephones: large enough for a screen, here in a moment. The camera gives
+    /// small copies of everything until it is told otherwise, so nothing else may come in between.
+    func preview(_ handle: UInt32) async throws -> Data {
+        try await turn.withLock { try await self.smallCopy(handle) }
+    }
+
+    private func smallCopy(_ handle: UInt32) async throws -> Data {
+        let change = try await set(Property.shrink, Self.small)
+        guard change.isOK else { throw BridgeError.ptp(operation: .setDevicePropValue, response: change.response) }
+        let copy: Result<Data, any Error>
+        do { copy = .success(try await wholeCopy(handle)) } catch { copy = .failure(error) }
+        asked = nil
+        // Without the way back every later file would be a small one.
+        guard try await set(Property.shrink, Self.original).isOK else { throw BridgeError.photosLost }
+        return try copy.get()
+    }
+
+    /// The size the camera names is still the original's: the copy ends where nothing more comes.
+    private func wholeCopy(_ handle: UInt32) async throws -> Data {
+        guard try await announce(handle).isOK else { throw BridgeError.mediaNotFound(handle: handle) }
+        var copy = Data()
+        while copy.count < Self.largestPreview {
+            do {
+                let part = try await partial(handle, at: Int64(copy.count), length: Self.window)
+                if part.isEmpty { break }
+                copy.append(part)
+            } catch BridgeError.ptp where !copy.isEmpty {
+                break
+            }
+        }
+        guard !copy.isEmpty else { throw BridgeError.photoIncomplete(received: 0, expected: 0) }
+        return copy
+    }
+
+    func read(_ handle: UInt32, offset: Int64, length: Int) async throws -> Data {
+        guard let file = known[handle] else { throw BridgeError.mediaNotFound(handle: handle) }
+        let end = min(offset + Int64(length), sizesAreTrue ? file.size : .max)
+        var data = Data()
+        while offset + Int64(data.count) < end {
+            let position = offset + Int64(data.count)
+            let wanted = Int(min(Int64(Self.window), end - position))
+            let part = try await piece(handle, at: position, length: wanted)
+            data.append(part)
+            if part.isEmpty || !sizesAreTrue && part.count < wanted - Self.block { break }
+        }
+        return data
+    }
+
+    /// Hands the whole file over piece by piece. Throws when the camera ends before the size it gave.
+    func fetch(_ handle: UInt32, _ take: @Sendable (Data, _ received: Int64, _ size: Int64) async throws -> Void) async throws {
+        guard let file = known[handle] else { throw BridgeError.mediaNotFound(handle: handle) }
+        var received: Int64 = 0
+        while !sizesAreTrue || received < file.size {
+            let wanted = sizesAreTrue ? Int(min(Int64(Self.window), file.size - received)) : Self.window
+            let part = try await piece(handle, at: received, length: wanted)
+            if part.isEmpty { break }
+            received += Int64(part.count)
+            try await take(part, received, max(file.size, received))
+            if !sizesAreTrue, part.count < wanted - Self.block { break }
+        }
+        guard received > 0, !sizesAreTrue || received == file.size else {
+            throw BridgeError.photoIncomplete(received: Int(received), expected: Int(file.size))
+        }
+    }
+
+    private func piece(_ handle: UInt32, at offset: Int64, length: Int) async throws -> Data {
+        try await turn.withLock {
+            if await self.asked != handle, !(try await self.announce(handle).isOK) { throw BridgeError.mediaNotFound(handle: handle) }
+            return try await self.partial(handle, at: offset, length: length)
+        }
+    }
+
+    /// At most `length` bytes from `offset` on, fewer if the camera gives fewer, none at the end of the file. Asks from
+    /// the even place before `offset` and drops what lies in between.
+    private func partial(_ handle: UInt32, at offset: Int64, length: Int) async throws -> Data {
+        let skipped = Int(offset % Int64(Self.block))
+        let (start, length) = (offset - Int64(skipped), min(length + skipped, Self.window))
+        var parameters = [handle, UInt32(truncatingIfNeeded: start), UInt32(length)]
+        if start > Int64(UInt32.max) { parameters.append(UInt32(start >> 32)) }
+        let reply = try await ask(.getPartialObject, parameters, within: timing.piece)
+        guard reply.isOK else {
+            throw reply.response == .invalidObjectHandle
+                ? BridgeError.mediaNotFound(handle: handle)
+                : BridgeError.ptp(operation: .getPartialObject, response: reply.response)
+        }
+        guard reply.data.count <= length else { throw BridgeError.malformed("Mehr Bytes als gefragt") }
+        return Data(reply.data.dropFirst(skipped))
+    }
+
+    private func describe(_ handle: UInt32) async throws -> MediaFile? {
+        if let file = known[handle] { return file }
+        let reply = try await turn.withLock { try await self.announce(handle) }
+        guard reply.isOK, let info = PhotoInfo(reply.data) else { return nil }
+        let kind = info.name.split(separator: ".").last?.lowercased() ?? ""
+        let isMovie = ["mov", "mp4"].contains(kind)
+        var file = MediaFile(handle: handle, name: info.name, uti: nil, size: info.size, created: nil,
+                             width: info.width, height: info.height, raw: kind == "raf")
+        known[handle] = file
+        var taken = info.created
+        if taken == nil, !isMovie {
+            taken = PhotoDate.taken(in: try await read(handle, offset: 0, length: Self.headLength))
+        }
+        file.created = taken.map { $0.formatted(.iso8601) }
+        known[handle] = file
+        return file
+    }
+
+    private func announce(_ handle: UInt32) async throws -> PTPReply {
+        asked = nil
+        let reply = try await ask(.getObjectInfo, [handle])
+        if reply.isOK { asked = handle }
+        return reply
+    }
+
+    // MARK: - Questions
+
+    private func events() async throws -> [UInt32: UInt32] {
+        let reply = try await connection.send(.getDevicePropValue, [Property.events])
+        guard reply.isOK, !reply.data.isEmpty else { return [:] }
+        var reader = ByteReader(reply.data)
+        var events: [UInt32: UInt32] = [:]
+        for _ in 0..<(try reader.u16()) where reader.remaining >= 6 {
+            let property = UInt32(try reader.u16())
+            events[property] = try reader.u32()
+        }
+        return events
+    }
+
+    private func set(_ property: UInt32, _ value: UInt16, within limit: Duration? = nil) async throws -> PTPReply {
+        var writer = ByteWriter()
+        writer.u16(value)
+        return try await ask(.setDevicePropValue, [property], dataOut: writer.data, within: limit)
+    }
+
+    /// Asks again while the camera is busy with itself.
+    private func ask(
+        _ operation: PTPOperationCode, _ parameters: [UInt32] = [], dataOut: Data? = nil, within limit: Duration? = nil
+    ) async throws -> PTPReply {
+        for _ in 1..<Self.busyAnswers {
+            let reply = try await connection.send(operation, parameters, dataOut: dataOut, within: limit)
+            guard reply.response == .deviceBusy else { return reply }
+            try await Task.sleep(for: timing.busy)
+        }
+        return try await connection.send(operation, parameters, dataOut: dataOut, within: limit)
+    }
+}

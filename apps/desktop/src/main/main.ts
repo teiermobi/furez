@@ -14,13 +14,14 @@ import {
   type CameraPort,
   type CameraStatus,
   type MediaPort,
+  type WirelessPort,
 } from '@frs/application';
 import bankJson from '@frs/domain/maps/bank-map.x-e5.json';
 import mapJson from '@frs/domain/maps/fs-map.x-e5.json';
 import type { AppInfo, AppSettings, EventName, Events, WriteStep } from '../shared/api';
 import { EVENT, LANGUAGE_ARGUMENT } from '../shared/channels';
 import { TABLES, type Language, type Strings } from '../shared/i18n';
-import { BridgeBluetooth, BridgeCamera, BridgeClient, BridgeMedia } from './bridge';
+import { BridgeBluetooth, BridgeCamera, BridgeClient, BridgeMedia, BridgeWireless } from './bridge';
 import { zlib } from './compressor';
 import { registerIpc, type AppContext } from './ipc';
 import { showMenu } from './menu';
@@ -38,10 +39,12 @@ import { AppChooser } from './open-with';
 import { CAMERA_SOURCE, ShotSources } from './shot-sources';
 import { ShotService, SHOT_SCHEME } from './shots';
 import { demoLook, SimulatedMedia } from './sim-media';
+import { SimulatedWireless } from './sim-wireless';
 import { simulatorMenu, type Simulated } from './simulator-menu';
 import { startersIn } from './starters';
 import { FileBackupStore, FileBluetoothMemory, FileJournal, FileRecipeStore, JsonSettings } from './stores';
 import { initialWindow, MIN_WINDOW, rememberWindow } from './window-state';
+import { WIRELESS_SOURCE, WirelessMedia } from './wireless-media';
 
 const SIMULATOR = process.env.FRS_SIMULATOR === '1';
 const SIMULATOR_LATENCY = 90;
@@ -232,6 +235,7 @@ async function createContext(): Promise<{ context: AppContext; shutdown: () => P
   let port: CameraPort;
   let bluetoothPort: BluetoothPort;
   let media: MediaPort;
+  let wirelessPort: WirelessPort;
   if (SIMULATOR) {
     // FRS_SIM_LENS names a lens for trying the drawing; without it the simulated body names none.
     const simulator = new SimulatedCamera({
@@ -249,9 +253,31 @@ async function createContext(): Promise<{ context: AppContext; shutdown: () => P
     const samples = ['street', 'portrait', 'landscape'].map((name) =>
       path.join(app.getAppPath(), 'src/renderer/assets', `sample-${name}.jpg`),
     );
-    const simulatedMedia = new SimulatedMedia(samples, () => simulator.connected);
+    // One card, reached over the cable or over the camera's Wi-Fi.
+    const simulatedMedia = new SimulatedMedia(samples, () => simulator.connected || simulatedWireless.isOpen);
     media = simulatedMedia;
-    simulated = { camera: simulator, media: simulatedMedia, bluetooth: simulatedBluetooth };
+    const simulatedWireless: SimulatedWireless = new SimulatedWireless(
+      simulatedMedia,
+      () => simulator.connected,
+      async () => {
+        const state = await simulatedBluetooth.state();
+        return state.ok && state.value.known !== undefined;
+      },
+      SIMULATOR_LATENCY,
+    );
+    simulatedWireless.onStage = (stage) => {
+      wireless.reached(stage);
+    };
+    simulatedWireless.onProgress = (handle, received, size) => {
+      wirelessShots.progress(handle, received, size);
+    };
+    wirelessPort = simulatedWireless;
+    simulated = {
+      camera: simulator,
+      media: simulatedMedia,
+      bluetooth: simulatedBluetooth,
+      wireless: simulatedWireless,
+    };
   } else {
     bridge = new BridgeClient(bridgeBinary(), log);
     bridge.on('attached', (name) => {
@@ -262,11 +288,21 @@ async function createContext(): Promise<{ context: AppContext; shutdown: () => P
     });
     bridge.on('state', (state) => {
       send('bridge.state', { state });
+      // The helper starts anew and knows nothing of an open way any more.
+      if (state !== 'running') wireless.reached('closed');
+    });
+    bridge.on('photosStage', (stage) => {
+      wireless.reached(stage);
+    });
+    bridge.on('photosProgress', (handle, received, size) => {
+      wireless.touch();
+      wirelessShots.progress(handle, received, size);
     });
     bridge.start();
     port = new BridgeCamera(bridge);
     bluetoothPort = new BridgeBluetooth(bridge);
     media = new BridgeMedia(bridge);
+    wirelessPort = new BridgeWireless(bridge);
   }
 
   menu();
@@ -310,6 +346,14 @@ async function createContext(): Promise<{ context: AppContext; shutdown: () => P
   const photos = new PhotoReader(exiftoolPath());
   const shotCache = path.join(userData, 'cache', 'aufnahmen');
   const apps = new AppChooser(path.join(shotCache, 'probe'), log);
+  const wireless = new WirelessMedia({
+    port: wirelessPort,
+    letGo: () => bluetooth.disconnect(),
+    changed: (view) => {
+      send('wireless.changed', view);
+    },
+    log,
+  });
   const shotFolder = (id: string, card: MediaPort): ShotService =>
     new ShotService({
       source: id,
@@ -322,12 +366,17 @@ async function createContext(): Promise<{ context: AppContext; shutdown: () => P
       send,
       log,
       // The simulated camera's samples stand for recipes; a card shows what its photos really carry.
-      ...(SIMULATOR && id === CAMERA_SOURCE ? { demo: demoLook, recipes: () => library.list() } : {}),
+      ...(SIMULATOR && (id === CAMERA_SOURCE || id === WIRELESS_SOURCE)
+        ? { demo: demoLook, recipes: () => library.list() }
+        : {}),
+      ...(id === WIRELESS_SOURCE ? { older: () => wireless.hasOlder } : {}),
     });
+  const wirelessShots = shotFolder(WIRELESS_SOURCE, wireless);
   // FRS_SIM_VOLUMES: a folder standing in for /Volumes, so cards can be tried without inserting one.
   const volumesRoot = (SIMULATOR ? process.env.FRS_SIM_VOLUMES : undefined) ?? '/Volumes';
   const shots = new ShotSources({
     camera: shotFolder(CAMERA_SOURCE, media),
+    wireless: wirelessShots,
     apps,
     volumesRoot,
     forCard: (id, volume) => shotFolder(id, new FolderMedia(volume.root)),
@@ -345,6 +394,7 @@ async function createContext(): Promise<{ context: AppContext; shutdown: () => P
     library,
     photos,
     shots,
+    wireless,
     // Without a stand-in folder the simulator has no card at all, so it can never write on a real one.
     interface: createInterface(SIMULATOR ? (process.env.FRS_SIM_VOLUMES ?? '') : volumesRoot),
     secrets: new SecretStore(path.join(userData, 'claude-schluessel.bin')),

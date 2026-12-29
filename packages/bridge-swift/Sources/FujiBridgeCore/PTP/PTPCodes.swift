@@ -6,17 +6,30 @@ public struct PTPOperationCode: RawRepresentable, Hashable, Sendable, CustomStri
     public init(rawValue: UInt16) { self.rawValue = rawValue }
 
     public static let getDeviceInfo = Self(rawValue: 0x1001)
+    public static let openSession = Self(rawValue: 0x1002)
+    public static let closeSession = Self(rawValue: 0x1003)
+    public static let getObjectHandles = Self(rawValue: 0x1007)
     public static let getObjectInfo = Self(rawValue: 0x1008)
     public static let getObject = Self(rawValue: 0x1009)
+    public static let getThumb = Self(rawValue: 0x100A)
     public static let sendObjectInfo = Self(rawValue: 0x100C)
     public static let sendObject = Self(rawValue: 0x100D)
     public static let getDevicePropDesc = Self(rawValue: 0x1014)
     public static let getDevicePropValue = Self(rawValue: 0x1015)
     public static let setDevicePropValue = Self(rawValue: 0x1016)
+    public static let getPartialObject = Self(rawValue: 0x101B)
+
+    // Fujifilm's own, used only while the camera shares its photos over Wi-Fi. Source: libfuji lib/fujiptp.h.
+    public static let fujiPhotoFolders = Self(rawValue: 0x9050)
+    public static let fujiPhotoDates = Self(rawValue: 0x9053)
+    public static let fujiCurrentPhotoInfo = Self(rawValue: 0x9054)
+    public static let fujiCurrentPhotoThumb = Self(rawValue: 0x9055)
 
     private static let names: [UInt16: String] = [
-        0x1001: "GetDeviceInfo", 0x1008: "GetObjectInfo", 0x1009: "GetObject", 0x100C: "SendObjectInfo",
+        0x1001: "GetDeviceInfo", 0x1002: "OpenSession", 0x1003: "CloseSession", 0x1007: "GetObjectHandles",
+        0x1008: "GetObjectInfo", 0x1009: "GetObject", 0x100A: "GetThumb", 0x100C: "SendObjectInfo",
         0x100D: "SendObject", 0x1014: "GetDevicePropDesc", 0x1015: "GetDevicePropValue", 0x1016: "SetDevicePropValue",
+        0x101B: "GetPartialObject",
     ]
 
     public var name: String { Self.names[rawValue] ?? "Operation" }

@@ -30,6 +30,16 @@ public enum BridgeError: Error, Equatable, Sendable {
     case bluetoothBusy
     case pairingFailed(String)
     case transferFailed(String)
+    /// No camera has been paired with this device yet.
+    case notPaired
+    /// The camera does not open its Wi-Fi right now.
+    case networkBusy
+    case networkJoinFailed(String)
+    case localNetworkDenied
+    /// Nobody pressed OK on the camera.
+    case photosNotAllowed
+    case photosLost
+    case photoIncomplete(received: Int, expected: Int)
 
     public var kind: String {
         switch self {
@@ -57,6 +67,13 @@ public enum BridgeError: Error, Equatable, Sendable {
         case .bluetoothBusy: "CAMERA_BUSY"
         case .pairingFailed: "PAIRING_FAILED"
         case .transferFailed: "TRANSFER_FAILED"
+        case .notPaired: "NOT_PAIRED"
+        case .networkBusy: "CAMERA_BUSY"
+        case .networkJoinFailed: "NETWORK_FAILED"
+        case .localNetworkDenied: "NETWORK_DENIED"
+        case .photosNotAllowed: "TIMEOUT"
+        case .photosLost: "DISCONNECTED"
+        case .photoIncomplete: "TRANSFER_FAILED"
         }
     }
 
@@ -114,6 +131,22 @@ public enum BridgeError: Error, Equatable, Sendable {
             "Das Koppeln hat nicht geklappt. \(detail)."
         case .transferFailed(let detail):
             "Die Übertragung über Bluetooth ist gescheitert. \(detail)."
+        case .notPaired:
+            "Diese Kamera ist noch nicht gekoppelt. Kopple sie zuerst über Bluetooth."
+        case .networkBusy:
+            "Die Kamera öffnet ihr WLAN gerade nicht. Den Auslöser antippen, bis das Livebild zu sehen ist, und das "
+                + "USB-Kabel abziehen."
+        case .networkJoinFailed(let detail):
+            "Das WLAN der Kamera ließ sich nicht verbinden. \(detail)."
+        case .localNetworkDenied:
+            "FUREZ darf Geräte im lokalen Netzwerk nicht ansprechen. Erlaube es in den Systemeinstellungen unter "
+                + "Datenschutz & Sicherheit › Lokales Netzwerk."
+        case .photosNotAllowed:
+            "An der Kamera wurde die Verbindung nicht bestätigt. Noch einmal verbinden und dort MENU/OK drücken."
+        case .photosLost:
+            "Die Verbindung zum WLAN der Kamera ist abgerissen. Bitte neu verbinden."
+        case .photoIncomplete(let received, let expected):
+            "Das Foto kam nicht vollständig an: \(received) von \(expected) Bytes. Bitte noch einmal laden."
         }
     }
 }

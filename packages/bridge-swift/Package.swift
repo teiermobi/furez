@@ -8,6 +8,7 @@ let package = Package(
         .executable(name: "fuji-bridge", targets: ["FujiBridgeCLI"]),
         .library(name: "FujiBridgeCore", targets: ["FujiBridgeCore"]),
         .library(name: "FujiBridgeBluetooth", targets: ["FujiBridgeBluetooth"]),
+        .library(name: "FujiBridgeWireless", targets: ["FujiBridgeWireless"]),
     ],
     targets: [
         // Pure logic: PTP containers, Fujifilm protocol, settings-file tools, JSON-RPC. No ImageCaptureCore, no CoreBluetooth, no I/O.
@@ -18,10 +19,20 @@ let package = Package(
             dependencies: ["FujiBridgeCore"],
             linkerSettings: [.linkedFramework("CoreBluetooth")]
         ),
+        // The camera's own Wi-Fi: joining it on a Mac or an iPhone, and the connection to the camera there.
+        .target(
+            name: "FujiBridgeWireless",
+            dependencies: ["FujiBridgeCore"],
+            linkerSettings: [
+                .linkedFramework("Network"),
+                .linkedFramework("CoreWLAN", .when(platforms: [.macOS])),
+                .linkedFramework("NetworkExtension", .when(platforms: [.iOS])),
+            ]
+        ),
         // The process Electron starts: the ImageCaptureCore adapter, spike commands, `serve` (JSON-RPC over stdin/stdout).
         .executableTarget(
             name: "FujiBridgeCLI",
-            dependencies: ["FujiBridgeCore", "FujiBridgeBluetooth"],
+            dependencies: ["FujiBridgeCore", "FujiBridgeBluetooth", "FujiBridgeWireless"],
             exclude: ["Info.plist"],
             linkerSettings: [
                 .linkedFramework("ImageCaptureCore"),
