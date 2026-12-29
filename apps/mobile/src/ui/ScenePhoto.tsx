@@ -60,7 +60,9 @@ export function ScenePhoto({ looks, size, label }: { looks: Looks; size: Size; l
   const own = useApp((state) => state.preferences.ownPhoto !== null);
   const swipeKnown = useApp((state) => state.preferences.hinted.includes('swipe'));
   const swipe = useHint('swipe', true);
-  const hold = useHint('hold', swipeKnown);
+  const last = stage.ids.length - 1;
+  const here = stage.at === last;
+  const hold = useHint('hold', swipeKnown && (own || !here));
   const plain = useSharedValue(0);
 
   const pan = useSceneSwipe(stage, size.width, swipe.done);
@@ -80,8 +82,6 @@ export function ScenePhoto({ looks, size, label }: { looks: Looks; size: Size; l
   });
   const gesture = useCompetingGestures(pan, press);
 
-  const last = stage.ids.length - 1;
-  const here = stage.at === last;
   const scene = stage.ids[stage.at];
   return (
     <GestureDetector gesture={gesture}>

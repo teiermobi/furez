@@ -32,6 +32,9 @@ interface Measures {
   line: number;
   smallest: number;
   mark: number;
+  /** Where the mark and the names begin. */
+  markLeft: number;
+  nameLeft: number;
   /** How clearly a name is seen at a distance from the mark (points): full on it, a step back beside it, then gone. */
   distances: number[];
   strengths: number[];
@@ -43,6 +46,8 @@ const LARGE: Measures = {
   line: 44,
   smallest: 23,
   mark: 32,
+  markLeft: MARGIN - 3,
+  nameLeft: MARGIN + 13,
   distances: [0, 20, 44, 88, 150, 210],
   strengths: [1, 1, 0.66, 0.6, 0.36, 0],
 };
@@ -53,14 +58,15 @@ const SMALL: Measures = {
   line: 34,
   smallest: 19,
   mark: 26,
+  // The same lines as those of the row above it.
+  markLeft: MARGIN - 14,
+  nameLeft: MARGIN,
   distances: [0, 15, 34, 58, 78],
   strengths: [1, 1, 0.55, 0.45, 0],
 };
 export const SMALL_DIAL = 3 * SMALL.spacing;
 /** A name this long still fits at full size. */
 const FULL_SIZE_LETTERS = 17;
-/** The mark stands this far in front of the names. */
-const MARK_ROOM = 16;
 /** Closer than this to a detent (in names) the dial stands on it. */
 const STANDING = 0.02;
 /** Slower than this (points per frame) nobody sees it move. */
@@ -274,7 +280,10 @@ export function Dial({
           ))}
         </Animated.ScrollView>
       </SoftEdges>
-      <View style={[styles.mark, { top: (height - size.mark) / 2 }]} pointerEvents="none">
+      <View
+        style={[styles.mark, { left: size.markLeft, top: (height - size.mark) / 2 }]}
+        pointerEvents="none"
+      >
         <Mark height={size.mark} />
       </View>
     </View>
@@ -296,7 +305,7 @@ function Name({
   // Without its own height the line keeps the one of small text and cuts the letters off.
   const lineHeight = size.line;
   return (
-    <Pressable onPress={onPress} style={[styles.name, { height: size.spacing }]}>
+    <Pressable onPress={onPress} style={[styles.name, { height: size.spacing, paddingLeft: size.nameLeft }]}>
       <Txt
         numberOfLines={1}
         style={[styles.text, { fontSize, lineHeight }]}
@@ -311,10 +320,9 @@ function Name({
 
 const styles = StyleSheet.create({
   whole: { flex: 1 },
-  mark: { position: 'absolute', left: MARGIN - 3 },
+  mark: { position: 'absolute' },
   name: {
     justifyContent: 'center',
-    paddingLeft: MARGIN + MARK_ROOM - 3,
     paddingRight: MARGIN,
   },
   text: {

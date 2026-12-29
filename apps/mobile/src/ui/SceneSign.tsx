@@ -7,7 +7,7 @@ import { COLOR, FADE_MS, LARGEST_DIAL_TEXT, ON_PHOTO } from './theme';
 import { Txt } from './Txt';
 
 const DOT = 5;
-const FAINT = 0.45;
+const FAINT = 0.5;
 
 /**
  * Which scene is seen: a row of dots, and its name for a moment. Both follow the finger. A hint takes the place of the
@@ -75,11 +75,22 @@ export function SceneSign({
   );
 }
 
+/** Small letters on a photo nobody has darkened: a wide shadow calms what is behind them, a close one gives them an edge. */
 function Words({ text }: { text: string }) {
   return (
-    <Txt color={COLOR.chalk} style={ON_PHOTO} numberOfLines={1} maxFontSizeMultiplier={LARGEST_DIAL_TEXT}>
-      {text}
-    </Txt>
+    <View>
+      {[styles.wide, styles.close].map((shadow, layer) => (
+        <Txt
+          key={layer}
+          color={COLOR.chalk}
+          style={shadow}
+          numberOfLines={1}
+          maxFontSizeMultiplier={LARGEST_DIAL_TEXT}
+        >
+          {text}
+        </Txt>
+      ))}
+    </View>
   );
 }
 
@@ -99,8 +110,12 @@ function Name({
   told,
   plain,
 }: Place & { text: string; told: SharedValue<number>; plain: SharedValue<number> | undefined }) {
+  // One name is gone before the next one comes: two on top of each other nobody can read.
   const seen = useAnimatedStyle(() => ({
-    opacity: told.value * nearness(index, centre.value, turn.value, count) * (1 - (plain?.value ?? 0)),
+    opacity:
+      told.value *
+      Math.max(0, 2 * nearness(index, centre.value, turn.value, count) - 1) *
+      (1 - (plain?.value ?? 0)),
   }));
   return (
     <Animated.View style={[styles.word, seen]}>
@@ -120,6 +135,8 @@ const styles = StyleSheet.create({
   sign: { alignItems: 'center', gap: 12 },
   words: { height: 26, alignSelf: 'stretch' },
   word: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
+  wide: { ...ON_PHOTO, textShadowColor: 'rgba(0,0,0,0.9)', textShadowRadius: 24, position: 'absolute' },
+  close: { ...ON_PHOTO, textShadowColor: 'rgba(0,0,0,0.8)', textShadowRadius: 6 },
   dots: { flexDirection: 'row', gap: 8, paddingVertical: 2 },
   dot: {
     width: DOT,

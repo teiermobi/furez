@@ -14,7 +14,9 @@ import {
   type ScrollViewInstance,
   type TextInputInstance,
 } from 'react-native';
+import { GestureDetector, useTapGesture } from 'react-native-gesture-handler';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { SoftEdges, tick } from '../../../modules/dial-touch';
 import { neutral, rowsOf, sectionsOf, type Row as RowData, type RowId } from '../../core/describe';
 import { fadeToLook, useLooks } from '../../look/looks';
@@ -159,29 +161,26 @@ function Editor({ recipe }: { recipe: Recipe }) {
   };
   const tapped = useRef<{ row?: RowId; at: number; closing?: ReturnType<typeof setTimeout> }>({ at: 0 });
   const resetHint = useHint('reset', open !== undefined && SCALES.includes(open));
-  const reset = (row: RowId): void => {
-    tick();
-    resetHint.done();
-    choose(neutral(row, settings));
-  };
   const tap = (row: RowId, onValue: boolean): void => {
     const { row: last, at, closing } = tapped.current;
-    clearTimeout(closing);
     const now = Date.now();
-    if (last === row && now - at < DOUBLE_MS) {
-      tapped.current = { at: 0 };
-      setOpen(row);
-      reset(row);
-      return;
-    }
+    // The second of two taps on a value: `reset` takes care of it.
+    if (onValue && last === row && now - at < DOUBLE_MS) return;
+    clearTimeout(closing);
     tapped.current = { row, at: now };
     if (open !== row) setOpen(row);
-    // On the value of an open row a second tap may follow.
     else if (onValue)
       tapped.current.closing = setTimeout(() => {
         setOpen(undefined);
       }, DOUBLE_MS);
     else setOpen(undefined);
+  };
+  const reset = (row: RowId): void => {
+    clearTimeout(tapped.current.closing);
+    setOpen(row);
+    tick();
+    resetHint.done();
+    choose(neutral(row, settings));
   };
 
   const duplicate = async (): Promise<void> => {
@@ -321,9 +320,11 @@ function Editor({ recipe }: { recipe: Recipe }) {
             exiting={FadeOut.duration(FADE_MS)}
             style={styles.choices}
           >
-            <View style={styles.discard}>
-              <Button quiet label={t.recipe.discard} onPress={discard} />
-            </View>
+            <Press accessibilityLabel={t.recipe.discard} onPress={discard} style={styles.discard}>
+              <Txt kind="row" color={COLOR.plain} numberOfLines={1}>
+                {t.recipe.discard}
+              </Txt>
+            </Press>
             <View style={styles.done}>
               <Button label={t.common.done} onPress={done} />
             </View>
@@ -440,24 +441,38 @@ function Line({
   onReset: (row: RowId) => void;
 }) {
   const t = useStrings();
+  const { width } = useWindowDimensions();
+  // Two quick taps are one for the system, but not always two for a button.
+  const twice = useTapGesture({
+    numberOfTaps: 2,
+    maxDelay: DOUBLE_MS,
+    onActivate: ({ x }) => {
+      'worklet';
+      if (x > width / 2) scheduleOnRN(onReset, row.id);
+    },
+  });
   const live = useLive((state) => (open ? state.settings : undefined));
   const value = live ? rowsOf(live, t).find(({ id }) => id === row.id)?.value : undefined;
   return (
-    <Row
-      label={row.label}
-      value={value ?? row.value}
-      open={open}
-      opens
-      onPress={(onValue) => {
-        onPress(row.id, onValue);
-      }}
-      onReset={{
-        label: t.recipe.reset,
-        run: () => {
-          onReset(row.id);
-        },
-      }}
-    />
+    <GestureDetector gesture={twice}>
+      <View collapsable={false}>
+        <Row
+          label={row.label}
+          value={value ?? row.value}
+          open={open}
+          opens
+          onPress={(onValue) => {
+            onPress(row.id, onValue);
+          }}
+          onReset={{
+            label: t.recipe.reset,
+            run: () => {
+              onReset(row.id);
+            },
+          }}
+        />
+      </View>
+    </GestureDetector>
   );
 }
 
@@ -489,7 +504,8 @@ const styles = StyleSheet.create({
   },
   foot: { height: 56, marginTop: 4, marginHorizontal: MARGIN },
   choice: { ...StyleSheet.absoluteFill },
-  choices: { ...StyleSheet.absoluteFill, flexDirection: 'row', gap: 8 },
-  discard: { flex: 1, justifyContent: 'center' },
-  done: { flex: 1.5 },
+  choices: { ...StyleSheet.absoluteFill, flexDirection: 'row' },
+  // On the line where every word of the page begins.
+  discard: { justifyContent: 'center', paddingRight: 28 },
+  done: { flex: 1 },
 });
