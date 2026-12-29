@@ -72,6 +72,7 @@ function setup(options: { firmware?: string; withoutUsb?: boolean } = {}) {
   const journal = new MemoryJournal();
   const trust = new MemoryBluetoothTrust();
   const steps: BluetoothStep[] = [];
+  const notes: string[] = [];
   const create = () =>
     new BluetoothService({
       bluetooth,
@@ -86,8 +87,9 @@ function setup(options: { firmware?: string; withoutUsb?: boolean } = {}) {
       step: (step) => steps.push(step),
       ...(withoutUsb ? { withoutUsb: { hasher: webCryptoHasher } } : {}),
       busyPause: 0,
+      note: (line) => notes.push(line),
     });
-  return { camera, usb, backups, bluetooth, journal, trust, steps, create, service: create() };
+  return { camera, usb, backups, bluetooth, journal, trust, steps, notes, create, service: create() };
 }
 
 type Setup = ReturnType<typeof setup>;
@@ -197,13 +199,18 @@ describe('before anything is written over Bluetooth', () => {
     expect(kind(await all.service.connect('sim-0001'))).toBe('TRANSFER_FAILED');
   });
 
-  it('notices a file whose checksum does not fit the body', async () => {
+  it('takes a whole file that adds up differently, as after pairing a new device, and notes where', async () => {
     const all = await connected();
     const file = all.camera.peekFile();
-    file[0x5000] = 1;
+    file[0xea10] = (file[0xea10] ?? 0) + 1;
     all.camera.replaceFile(file);
-    expect(kind(await all.service.tryOut())).toBe('TRANSFER_FAILED');
-    expect(all.bluetooth.calls).not.toContain('restore');
+    all.notes.length = 0;
+    expect(await all.service.tryOut()).toEqual({ ok: true, value: 'returned' });
+    const notes = all.notes.join('\n');
+    expect(notes).toContain('70524 unpacked, 70524 announced');
+    expect(notes).toMatch(/adds up differently, \d+ bytes differ: .*ea10/);
+    // Never the number of the body.
+    expect(notes).not.toContain('12345678');
   });
 
   it('does not write recipes before the trial', async () => {
@@ -548,12 +555,23 @@ describe('on a device without a cable', () => {
     expect(kind(await all.service.prepare('C1', recipe('A')))).toBe('NEEDS_USB_BACKUP');
   });
 
-  it('holds every later file against the first one stored', async () => {
+  it('holds every later file against the first one stored, and notes where they differ', async () => {
     const all = await cordless();
     const file = all.camera.peekFile();
     file[0x5000] = 1;
     all.camera.replaceFile(file);
-    expect(kind(await all.service.readSlots())).toBe('TRANSFER_FAILED');
+    all.notes.length = 0;
+    expect((await all.service.readSlots()).ok).toBe(true);
+    expect(all.notes.join('\n')).toMatch(
+      /newest one over Bluetooth: checksum adds up differently, \d+ bytes differ: .*5000/,
+    );
+  });
+
+  it('is no dead end: from the first connection to a recipe on the camera without any cable', async () => {
+    const all = await cordless();
+    expect(all.backups.backups.every((backup) => backup.transport === 'bluetooth')).toBe(true);
+    const plan = await planned(all, 'FS1', recipe('Marktplatz'));
+    expect((await all.service.execute(plan)).ok).toBe(true);
   });
 
   it('writes nothing when two files in a row do not fit together', async () => {
@@ -565,7 +583,7 @@ describe('on a device without a cable', () => {
     all.bluetooth.backup = () => {
       if (++reads === 2) {
         const file = all.camera.peekFile();
-        file[0x5000] = 1;
+        file.fill(1, 0x5000, 0x5040);
         all.camera.replaceFile(file);
       }
       return backup();

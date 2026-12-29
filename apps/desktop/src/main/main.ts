@@ -305,6 +305,7 @@ async function createContext(): Promise<{ context: AppContext; shutdown: () => P
       if (executingPlan) step(next);
       else send('bluetooth.step', { step: next });
     },
+    note: log,
   });
   const photos = new PhotoReader(exiftoolPath());
   const shotCache = path.join(userData, 'cache', 'aufnahmen');

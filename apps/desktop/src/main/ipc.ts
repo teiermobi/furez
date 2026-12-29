@@ -81,7 +81,7 @@ const cardGone = (): AppError => ({
 const english = ({ message, detail }: Pick<AppError, 'message' | 'detail'>): string =>
   say(detail ?? message, TABLES.en);
 
-/** One line in the log for everything that writes over Bluetooth: what, and how it went. Details hold offsets only. */
+/** One line in the log for each step over Bluetooth: what, and how it went. Details hold lengths and offsets only. */
 async function logged<T>(context: AppContext, what: string, work: Promise<Reply<T>>): Promise<Reply<T>> {
   const reply = await work;
   const outcome = reply.ok ? 'good' : `${reply.error.kind} (${english(reply.error)})`;
@@ -432,14 +432,14 @@ function createHandlers(context: AppContext): Handlers {
       });
     },
     'bluetooth.scan': () => bluetooth.scan(),
-    'bluetooth.connect': (input) => bluetooth.connect(input.id),
+    'bluetooth.connect': (input) => logged(context, 'connection', bluetooth.connect(input.id)),
     'bluetooth.disconnect': async () => {
       await bluetooth.disconnect();
       return ok(true as const);
     },
     'bluetooth.tryOut': () => logged(context, 'trial', bluetooth.tryOut()),
     'bluetooth.confirm': () => logged(context, 'comparison after switching on', bluetooth.confirmTrial()),
-    'bluetooth.slots': () => bluetooth.readSlots(),
+    'bluetooth.slots': () => logged(context, 'slots', bluetooth.readSlots()),
     'bluetooth.prepare': async (input) => {
       const recipe = (await library.list()).find((entry) => entry.id === input.recipeId);
       if (!recipe) return fail('INVALID_PARAMS', messages.app.recipeGone);
