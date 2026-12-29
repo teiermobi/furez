@@ -32,6 +32,16 @@ actor FakeBluetoothCamera: GattLink {
     var damagesSum = false
     var skipsPiece: Int?
     var hasTrailer = false
+    /// The number of the first piece.
+    var firstPiece = 0
+    /// Every piece comes padded to this many bytes.
+    var paddedTo = 0
+    /// The sum comes in a piece of its own, as from an X-E5.
+    var sendsSumAlone = false
+    /// Hands this piece out a second time.
+    var repeatsPiece: Int?
+    /// Reports a state as soon as someone listens, before anything was asked for.
+    var greetsListener = false
     var closesAtFrame: Int?
 
     var remembered: String?
@@ -71,6 +81,11 @@ actor FakeBluetoothCamera: GattLink {
         if refusesListening.contains(characteristic) { throw LinkError.failed("Bluetooth-Antwort 6") }
         reports[characteristic] = []
         listens.append(characteristic)
+        if greetsListener, characteristic == .transferState { announce(0) }
+    }
+
+    func forget(_ characteristic: FujiCharacteristic) async {
+        if reports[characteristic] != nil { reports[characteristic] = [] }
     }
 
     func next(_ characteristic: FujiCharacteristic, within timeout: Duration) async throws -> Data {
@@ -161,11 +176,17 @@ actor FakeBluetoothCamera: GattLink {
         pieces = []
         var start = 0
         while bytes.count - start > 120 {
-            if skipsPiece != pieces.count { pieces.append(Self.piece(start / 120, Array(bytes[start..<(start + 120)]))) }
+            if skipsPiece != start / 120 { pieces.append(Self.piece(start / 120 + firstPiece, Array(bytes[start..<(start + 120)]))) }
             start += 120
         }
+        if sendsSumAlone {
+            pieces.append(Self.piece(start / 120 + firstPiece, Array(bytes[start...])))
+            start = bytes.count
+        }
         pieces.append(Self.piece(0xFFFF, Array(bytes[start...]) + sum))
+        if let repeatsPiece { pieces.insert(pieces[repeatsPiece], at: repeatsPiece) }
         if hasTrailer { pieces = pieces.map { $0 + Data([0, 0]) } }
+        pieces = pieces.map { $0 + Data(count: max(0, paddedTo - $0.count)) }
     }
 
     private func nextPiece() -> Data {

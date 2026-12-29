@@ -134,6 +134,8 @@ public protocol GattLink: Sendable {
     func write(_ data: Data, to characteristic: FujiCharacteristic) async throws
     /// Returns once the camera has confirmed the subscription; forgets what it reported before.
     func subscribe(to characteristic: FujiCharacteristic) async throws
+    /// Drops the reports nobody asked for yet.
+    func forget(_ characteristic: FujiCharacteristic) async
     /// The next report of a subscribed characteristic, in order; none is lost between two calls.
     func next(_ characteristic: FujiCharacteristic, within timeout: Duration) async throws -> Data
 }
