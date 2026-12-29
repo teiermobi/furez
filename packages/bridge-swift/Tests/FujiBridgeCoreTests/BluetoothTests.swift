@@ -164,6 +164,31 @@ final class BluetoothTests: XCTestCase {
         }
     }
 
+    /// Cameras cut the same file differently: counted from 0 or 1, padded, the sum alone, a piece twice.
+    func testBackupTakesEveryKnownWayToCutAFile() async throws {
+        let ways: [@Sendable (isolated FakeBluetoothCamera) -> Void] = [
+            { $0.firstPiece = 1 },
+            { $0.paddedTo = 248 },
+            { $0.sendsSumAlone = true },
+            { $0.repeatsPiece = 0 },
+            { $0.repeatsPiece = 3 },
+            { $0.greetsListener = true },
+            { $0.firstPiece = 1; $0.paddedTo = 130; $0.sendsSumAlone = true },
+        ]
+        for (index, way) in ways.enumerated() {
+            let camera = FakeBluetoothCamera(file: Self.wire(2_129))
+            await camera.configure(way)
+            let subject = session(camera)
+            _ = try await subject.connect(to: Self.id)
+            do {
+                let file = try await subject.backup()
+                XCTAssertEqual(file.wire, Self.wire(2_129), "way \(index)")
+            } catch {
+                XCTFail("way \(index): \((error as? BridgeError)?.message ?? "\(error)")")
+            }
+        }
+    }
+
     /// Without the subscription an X-T50 starts no backup at all.
     func testListensForTheLocationRequestBeforeAnyTransfer() async throws {
         let camera = FakeBluetoothCamera(file: Self.wire(300))
@@ -244,6 +269,23 @@ final class BluetoothTests: XCTestCase {
         // The status is a number the camera gives out for this client, so only its last byte is named.
         XCTAssertFalse(notes.contains("0796"), notes)
         XCTAssertFalse(notes.contains(Self.id), notes)
+    }
+
+    /// The log has to say what the camera sent, because nobody can look over its shoulder.
+    func testNotesSayWhatAFailedTransferLookedLike() async throws {
+        let camera = FakeBluetoothCamera(file: Self.wire(700))
+        await camera.configure { $0.skipsPiece = 2 }
+        let (stream, sink) = AsyncStream.makeStream(of: String.self)
+        let subject = session(camera) { sink.yield($0) }
+        _ = try await subject.connect(to: Self.id)
+        _ = await kind { try await subject.backup() }
+        await camera.configure { $0.skipsPiece = nil; $0.refusesFrame = 3 }
+        _ = await kind { try await subject.restore(Self.wire(1_463)) }
+        sink.finish()
+        let notes = await stream.reduce(into: [String]()) { $0.append($1) }.joined(separator: "\n")
+        XCTAssertTrue(notes.contains("Stück 3 statt 2"), notes)
+        XCTAssertTrue(notes.contains("1:0/120/126 2:1/120/126 3:3/120/126"), notes)
+        XCTAssertTrue(notes.contains("piece 4 of 13"), notes)
     }
 
     func testADamagedBackupIsRefusedAndTheCameraToldSo() async throws {

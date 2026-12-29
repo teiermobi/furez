@@ -10,6 +10,8 @@ public final class BluetoothCentral: NSObject, BluetoothRadio {
     private static let pollInterval: Duration = .milliseconds(100)
     /// A second camera nearby gets this long to show up after the first.
     private static let afterFirst: Duration = .seconds(2)
+    /// A camera that knows this Mac can be connected without being heard first.
+    private static let forKnown: Duration = .seconds(10)
     /// The number macOS made up for the camera that was connected last. It says nothing about the camera.
     private static let lastCamera = "lastCamera"
 
@@ -47,13 +49,14 @@ public final class BluetoothCentral: NSObject, BluetoothRadio {
         }
         manager.scanForPeripherals(withServices: nil)
         defer { manager.stopScan() }
-        let end = ContinuousClock.now + duration
+        let known = lastPeripheral()
+        let end = ContinuousClock.now + (known == nil ? duration : min(duration, Self.forKnown))
         var lastCall: ContinuousClock.Instant?
         while ContinuousClock.now < min(end, lastCall ?? end) {
             try await Task.sleep(for: Self.pollInterval)
             if lastCall == nil, !findings.isEmpty { lastCall = ContinuousClock.now + Self.afterFirst }
         }
-        if findings.isEmpty, let last = lastPeripheral() { discovered(last, name: nil, signal: 0) }
+        if findings.isEmpty, let known { discovered(known, name: nil, signal: 0) }
         return Array(findings.values)
     }
 

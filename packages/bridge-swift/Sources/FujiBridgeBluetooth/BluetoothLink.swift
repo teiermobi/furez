@@ -90,6 +90,10 @@ final class BluetoothLink: NSObject, GattLink {
         try await waiter.wait(Self.answerLimit) { peripheral.setNotifyValue(true, for: target) }
     }
 
+    func forget(_ characteristic: FujiCharacteristic) {
+        if reports[characteristic] != nil { reports[characteristic] = [] }
+    }
+
     func next(_ characteristic: FujiCharacteristic, within timeout: Duration) async throws -> Data {
         if let first = reports[characteristic]?.first {
             reports[characteristic]?.removeFirst()

@@ -36,6 +36,17 @@ export function settingsFileSerial(bytes: Uint8Array): string {
   );
 }
 
+/**
+ * Whether a file that came over Bluetooth is from the same body as one that came over the cable. Over Bluetooth the
+ * camera leaves out the last character of its number (X100VI and X-T50, zgrimz docs/13-bluetooth-backup.md).
+ */
+export function isSameBody(bluetooth: Uint8Array, usb: Uint8Array): boolean {
+  const short = settingsFileSerial(bluetooth);
+  const long = settingsFileSerial(usb);
+  if (short.length === 0) return false;
+  return short === long || (long.length === short.length + 1 && long.startsWith(short));
+}
+
 export function modelsMatch(a: string, b: string): boolean {
   const normalize = (model: string) =>
     model

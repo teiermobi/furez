@@ -48,17 +48,25 @@ public enum TransferFrames {
 
     /// The size a file information names. For a packed file this is the size once unpacked.
     static func size(inInformation data: Data) throws -> Int {
-        guard data.count == informationSize else { throw BridgeError.transferFailed("Dateiangaben mit \(data.count) Bytes") }
+        guard data.count >= informationSize else { throw BridgeError.transferFailed("Dateiangaben mit \(data.count) Bytes") }
         var reader = ByteReader(data, offset: nameSize)
         return Int(try reader.u32())
     }
 }
 
-/// Puts the pieces the camera sends back together and refuses anything out of order.
+/// Puts the pieces the camera sends back together and refuses anything out of order. What follows a piece is not looked
+/// at: an X-E5 fills each one up to 248 bytes, other cameras add a trailer of two or nothing. The sum at the end speaks
+/// for the whole file.
 struct ChunkAssembler {
+    /// A full piece can carry the sum as well.
+    private static let largestContent = TransferFrames.pieceSize + 2
+
     private(set) var file = Data()
     private(set) var isComplete = false
+    /// Sequence, size and bytes received of each piece, for the log.
+    private(set) var heads: [String] = []
     private var next: UInt16 = 0
+    private var last: (sequence: UInt16, content: Data)?
 
     mutating func add(_ raw: Data) throws {
         guard !isComplete else { throw BridgeError.transferFailed("Daten nach dem letzten Stück") }
@@ -66,14 +74,18 @@ struct ChunkAssembler {
         var reader = ByteReader(raw)
         let sequence = try reader.u16()
         let size = Int(try reader.u32())
-        // Some cameras add a trailer of two bytes.
-        guard raw.count == 6 + size || raw.count == 6 + size + 2 else {
+        heads.append("\(sequence)/\(size)/\(raw.count)")
+        guard size <= Self.largestContent, raw.count >= 6 + size else {
             throw BridgeError.transferFailed("Stück mit \(raw.count) statt \(6 + size) Bytes")
         }
         let content = Data([UInt8](raw)[6..<(6 + size)])
+        if let last, last.sequence == sequence, last.content == content { return }
         guard sequence == TransferFrames.lastSequence else {
+            // Counted from 0 or from 1.
+            if last == nil, sequence == 1 { next = 1 }
             guard sequence == next, !content.isEmpty else { throw BridgeError.transferFailed("Stück \(sequence) statt \(next)") }
             next += 1
+            last = (sequence, content)
             try append(content)
             return
         }

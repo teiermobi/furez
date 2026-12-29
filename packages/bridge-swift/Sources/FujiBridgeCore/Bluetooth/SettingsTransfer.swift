@@ -34,6 +34,8 @@ struct SettingsTransfer: Sendable {
 
     let link: any GattLink
     let patience: Duration
+    /// Lengths and counts only, never what is in the file.
+    let note: @Sendable (String) -> Void
 
     func download() async throws -> BluetoothFile {
         do {
@@ -63,20 +65,26 @@ struct SettingsTransfer: Sendable {
     private func receive() async throws -> BluetoothFile {
         try await prepare(request: .backupRequest, state: .backupState)
         var assembler = ChunkAssembler()
-        for _ in 0..<(TransferFrames.largestFile / TransferFrames.pieceSize) {
-            switch try await state() {
-            case State.started, State.running:
-                try assembler.add(try await link.read(.chunk))
-            case State.finished:
-                guard assembler.isComplete else { throw BridgeError.transferFailed("zu früh zu Ende") }
-                let size = try TransferFrames.size(inInformation: try await link.read(.fileInformation))
-                try await link.write(Outcome.done, to: .transferResult)
-                return BluetoothFile(wire: assembler.file, size: size)
-            case let other:
-                throw UnexpectedState(state: other)
+        do {
+            for _ in 0..<(TransferFrames.largestFile / TransferFrames.pieceSize) {
+                switch try await state() {
+                case State.started, State.running:
+                    try assembler.add(try await link.read(.chunk))
+                case State.finished:
+                    guard assembler.isComplete else { throw BridgeError.transferFailed("zu früh zu Ende") }
+                    let size = try TransferFrames.size(inInformation: try await link.read(.fileInformation))
+                    try await link.write(Outcome.done, to: .transferResult)
+                    return BluetoothFile(wire: assembler.file, size: size)
+                case let other:
+                    throw UnexpectedState(state: other)
+                }
             }
+            throw BridgeError.transferFailed("Datei zu groß")
+        } catch {
+            let heads = assembler.heads.enumerated().map { "\($0.offset + 1):\($0.element)" }
+            note("Bluetooth pieces, number:sequence/size/received: \(heads.isEmpty ? "none" : heads.suffix(30).joined(separator: " "))")
+            throw error
         }
-        throw BridgeError.transferFailed("Datei zu groß")
     }
 
     private func send(_ wire: Data, frames: [Data]) async throws {
@@ -84,8 +92,13 @@ struct SettingsTransfer: Sendable {
         try await link.write(TransferFrames.information(name: "backup.dat", size: wire.count), to: .fileInformation)
         try await expect(State.started)
         for (index, frame) in frames.enumerated() {
-            try await link.write(frame, to: .chunk)
-            try await expect(index == frames.count - 1 ? State.finished : State.running)
+            do {
+                try await link.write(frame, to: .chunk)
+                try await expect(index == frames.count - 1 ? State.finished : State.running)
+            } catch {
+                note("Bluetooth restore stopped at piece \(index + 1) of \(frames.count), \(frame.count) bytes")
+                throw error
+            }
         }
         try await link.write(Outcome.done, to: .transferResult)
     }
@@ -93,6 +106,9 @@ struct SettingsTransfer: Sendable {
     private func prepare(request: FujiCharacteristic, state: FujiCharacteristic) async throws {
         try await link.subscribe(to: .transferState)
         try await link.subscribe(to: state)
+        // Whatever came until now belongs to nothing that was asked for.
+        await link.forget(.transferState)
+        await link.forget(state)
         try await link.write(Data([0x01, 0x00]), to: request)
         guard try Self.word(try await link.next(state, within: patience)) == 1 else { throw BridgeError.bluetoothBusy }
         var size = ByteWriter()

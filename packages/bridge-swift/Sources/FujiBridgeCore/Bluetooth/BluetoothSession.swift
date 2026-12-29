@@ -3,8 +3,9 @@ import Foundation
 /// The camera over Bluetooth: find it, pair with it, fetch its settings file and give one back. One thing at a time.
 public actor BluetoothSession {
     public struct Timing: Sendable {
-        /// The search ends soon after the first camera; this is how long it goes on without one.
-        public var scan: Duration = .seconds(15)
+        /// The search ends soon after the first camera; this is how long it goes on without one. Long enough to find
+        /// KOPPLUNG in the camera's menu after the search has begun.
+        public var scan: Duration = .seconds(35)
         /// How long the camera may take for one answer.
         public var answer: Duration = .seconds(10)
         /// How long a person may take to compare the six digits.
@@ -215,7 +216,7 @@ public actor BluetoothSession {
         let start = ContinuousClock.now
         defer { lastTransfer = .now }
         do {
-            let result = try await move(SettingsTransfer(link: link, patience: timing.answer))
+            let result = try await move(SettingsTransfer(link: link, patience: timing.answer, note: note))
             note("Bluetooth \(name): whole after \(Self.seconds(since: start))")
             return result
         } catch {
@@ -238,6 +239,8 @@ public actor BluetoothSession {
     private static func word(_ error: any Error) -> String {
         switch error {
         case let error as LinkError: "\(error)"
+        // The detail names lengths and counts only.
+        case BridgeError.transferFailed(let detail): "TRANSFER_FAILED (\(detail))"
         case let error as BridgeError: error.kind
         default: "\(type(of: error))"
         }
