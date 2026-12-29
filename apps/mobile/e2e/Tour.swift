@@ -460,6 +460,14 @@ final class Tour: XCTestCase {
     find(share).tap()
     settle()
     shot("fotos-welche")
+    // Somebody changes their mind: what the camera has begun still comes, and then the choice is there again.
+    app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'JPEG + RAW, '")).firstMatch.tap()
+    let stop = app.buttons.matching(NSPredicate(format: "label == %@", say("Abbrechen", "Cancel")))
+    for _ in 0..<20 where stop.count < 2 { settle(0.1) }
+    stop.allElementsBoundByIndex.max { $0.frame.midY < $1.frame.midY }?.tap()
+    shot("fotos-abbruch")
+    find(share).tap()
+    settle()
     app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'JPEG, '")).firstMatch.tap()
     settle(0.8)
     shot("fotos-laden")

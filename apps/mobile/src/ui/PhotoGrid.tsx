@@ -81,6 +81,7 @@ export function PhotoGrid() {
           <View style={styles.word} />
         ) : (
           <Word
+            end
             text={t.photos.pick}
             onPress={() => {
               pick([]);
@@ -132,9 +133,9 @@ export function PhotoGrid() {
   );
 }
 
-function Word({ text, onPress }: { text: string; onPress: () => void }) {
+function Word({ text, end = false, onPress }: { text: string; end?: boolean; onPress: () => void }) {
   return (
-    <Press accessibilityLabel={text} onPress={onPress} style={styles.word}>
+    <Press accessibilityLabel={text} onPress={onPress} style={[styles.word, end && styles.end]}>
       <Txt color={COLOR.dim}>{text}</Txt>
     </Press>
   );
@@ -200,7 +201,9 @@ const Tile = memo(function Tile({ shot, width, height }: { shot: Shot; width: nu
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: COLOR.black },
   bar: { height: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  word: { minWidth: 100, minHeight: 44, justifyContent: 'center', paddingHorizontal: MARGIN },
+  // Both sides alike, so that the number stands in the middle.
+  word: { flex: 1, minHeight: 44, justifyContent: 'center', paddingHorizontal: MARGIN },
+  end: { alignItems: 'flex-end' },
   day: {
     height: DAY,
     flexDirection: 'row',

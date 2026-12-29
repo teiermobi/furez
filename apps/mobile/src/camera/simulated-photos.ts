@@ -16,7 +16,7 @@ const SHOTS = 130;
 const NEWEST = 1074;
 const HOUR_MS = 3_600_000;
 /** Pauses of the camera, in milliseconds. */
-const PACE = { stage: 900, ask: 25, piece: 60 };
+const PACE = { stage: 900, confirm: 3000, ask: 25, piece: 60 };
 const PIECES = 12;
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -51,7 +51,7 @@ export class SimulatedPhotos implements PhotoSource {
     if (!(await this.paired())) return err({ kind: 'NOT_PAIRED' });
     for (const stage of ['bluetooth', 'network', 'permit', 'camera', 'confirm'] as const) {
       this.enter(stage);
-      await pause(PACE.stage);
+      await pause(stage === 'confirm' ? PACE.confirm : PACE.stage);
       // Somebody has closed it in the meantime.
       if (this.stage !== stage) return err({ kind: 'DISCONNECTED' });
     }
