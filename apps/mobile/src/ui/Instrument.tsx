@@ -72,9 +72,10 @@ const MOST_LOOKS = 40;
 const CALM = 90;
 const TAP_MS = 400;
 const DOUBLE_MS = 300;
-/** On a plane both directions turn values. Only a finger that is on its way up or down at once turns the wheel. */
+/** In the field of a plane both directions turn values. There only a quick flick up or down turns the wheel; on the line with its name a finger always does. */
 const FLICK_MS = 110;
 const MOVED = 8;
+const EASY_STEP = 10;
 /** What else is on the page steps back while a value turns, and comes back a moment later. */
 const HUSH_MS = 180;
 const RETURN_MS = 420;
@@ -396,6 +397,13 @@ export function Instrument({ settings, looks, size, busy, invite, onTurned, onSe
 
   // ---- Taps --------------------------------------------------------------------------------------------------------
 
+  const single = control.kind === 'plane';
+  const home = useCallback((): void => {
+    if (id !== 'shift' && id !== 'tint') return;
+    firmTick();
+    onSet(atPoint(base.current, id, 0, 0), false);
+  }, [id, onSet]);
+
   const began = useSharedValue(0);
   const calm = useSharedValue(true);
   const tapped = useSharedValue(0);
@@ -418,7 +426,11 @@ export function Instrument({ settings, looks, size, busy, invite, onTurned, onSe
       'worklet';
       const now = Date.now();
       if (!calm.value || now - began.value > TAP_MS) return;
-      if (top < bandTop - size.spacing) {
+      if (single) {
+        // The line above a plane. Its field has its own taps.
+        if (now - tapped.value < DOUBLE_MS) scheduleOnRN(home);
+        tapped.value = now;
+      } else if (top < bandTop - size.spacing) {
         turnBy(top < bandTop - size.spacing - size.beyond && size.strengths[1] > 0 ? -2 : -1);
       } else if (top < bandTop) {
         if (now - tapped.value < DOUBLE_MS) {
@@ -450,7 +462,8 @@ export function Instrument({ settings, looks, size, busy, invite, onTurned, onSe
   const plane: PlaneId = id === 'tint' ? 'tint' : 'shift';
   const steps = point?.range.max ?? 1;
   const planeHeight = size.height - size.lifted - size.spacing / 2;
-  const perStep = reachOf(planeHeight) / steps;
+  /** The point goes its own way beside the finger: so far (points) for one step that nobody has to aim. */
+  const perStep = Math.max(EASY_STEP, reachOf(planeHeight) / steps);
   const pointed = useCallback(
     (left: number, up: number, zeroed: boolean): void => {
       if (zeroed) firmTick();
@@ -532,11 +545,6 @@ export function Instrument({ settings, looks, size, busy, invite, onTurned, onSe
       scheduleOnRN(takePoint, toX, toY);
     },
   });
-  const home = useCallback((): void => {
-    if (id !== 'shift' && id !== 'tint') return;
-    firmTick();
-    onSet(atPoint(base.current, id, 0, 0), false);
-  }, [id, onSet]);
   const homeTap = useTapGesture({
     numberOfTaps: 2,
     maxDelay: DOUBLE_MS,
@@ -762,7 +770,7 @@ export function Instrument({ settings, looks, size, busy, invite, onTurned, onSe
       </GestureDetector>
       {point && (
         <GestureDetector gesture={onPlane}>
-          <View style={StyleSheet.absoluteFill} collapsable={false} />
+          <View style={[styles.field, placeOfPlane]} collapsable={false} />
         </GestureDetector>
       )}
     </View>
@@ -771,6 +779,7 @@ export function Instrument({ settings, looks, size, busy, invite, onTurned, onSe
 
 const styles = StyleSheet.create({
   whole: { flex: 1 },
+  field: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   mark: { position: 'absolute', left: MARGIN - 3, width: 2.5 },
   needle: { position: 'absolute', width: 2.5, height: NEEDLE },
 });

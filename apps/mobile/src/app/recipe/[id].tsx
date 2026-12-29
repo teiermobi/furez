@@ -46,6 +46,12 @@ const INVITED_MS = 2600;
 /** How far everything else steps back while a value turns, and while the name is written. */
 const STEPS_BACK = 0.6;
 const UNDER_KEYS = 0.55;
+/** The way back stays, also from a new recipe nobody wants after all. */
+const HEAD_UNDER_KEYS = 0.4;
+
+const endWriting = (): void => {
+  Keyboard.dismiss();
+};
 
 /** What can be changed on this page, and brought back. Notes have a page of their own. */
 type State = Pick<Recipe, 'name' | 'settings'>;
@@ -120,16 +126,10 @@ function Editor({ recipe }: { recipe: Recipe }) {
     setSteps(steps.slice(0, -1));
     put(last);
   };
+  /** One step like any other, so the sign beside the menu takes it back as well. */
   const restore = (): void => {
-    const { name: old, settings: was } = recipe;
-    setSteps([]);
-    put(before);
-    tell(t.recipe.restored, {
-      label: t.common.undo,
-      run: () => {
-        put({ name: old, settings: was });
-      },
-    });
+    remember();
+    put({ name: before.name, settings: before.settings });
   };
 
   // Whoever leaves with changes is told that they are kept, and how to take them back.
@@ -216,6 +216,7 @@ function Editor({ recipe }: { recipe: Recipe }) {
         label={t.recipe.preview(name)}
       >
         <Shade typed={typed} />
+        {writing && <Pressable accessible={false} onPress={endWriting} style={StyleSheet.absoluteFill} />}
         <Title
           ref={title}
           name={name}
@@ -231,7 +232,7 @@ function Editor({ recipe }: { recipe: Recipe }) {
         />
       </ScenePhoto>
 
-      <Quiet busy={busy} typed={typed} rests={writing} style={[styles.whole, { top: 0 }]}>
+      <Quiet busy={busy} typed={typed} fades={HEAD_UNDER_KEYS} style={[styles.whole, { top: 0 }]}>
         <Head
           left={<HeadIcon icon="back" label={t.common.back} onPress={goBack} />}
           right={
@@ -272,9 +273,7 @@ function Editor({ recipe }: { recipe: Recipe }) {
       {writing && (
         <Pressable
           accessible={false}
-          onPress={() => {
-            Keyboard.dismiss();
-          }}
+          onPress={endWriting}
           style={[styles.whole, { top: layout.top, bottom: 0 }]}
         />
       )}
@@ -320,19 +319,22 @@ function Editor({ recipe }: { recipe: Recipe }) {
 function Quiet({
   busy,
   typed,
-  rests,
+  fades = 0.85,
+  rests = false,
   style,
   children,
 }: {
   busy?: SharedValue<number>;
   typed: SharedValue<number>;
+  /** How far while the name is written. */
+  fades?: number;
   /** Takes no touches. */
-  rests: boolean;
+  rests?: boolean;
   style: object;
   children: React.ReactNode;
 }) {
   const seen = useAnimatedStyle(() => ({
-    opacity: (1 - STEPS_BACK * (busy?.value ?? 0)) * (1 - 0.85 * typed.value),
+    opacity: (1 - STEPS_BACK * (busy?.value ?? 0)) * (1 - fades * typed.value),
   }));
   return (
     <Animated.View

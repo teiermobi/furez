@@ -125,7 +125,7 @@ export const Line = memo(function Line({
         </Animated.View>
         <Animated.View style={[styles.value, grown]}>
           <Animated.View style={beside}>
-            <Txt numberOfLines={1} allowFontScaling={false} style={text(letters.value)}>
+            <Txt numberOfLines={1} allowFontScaling={false} style={text(letters.beside)}>
               {value}
             </Txt>
           </Animated.View>
@@ -156,6 +156,7 @@ const styles = StyleSheet.create({
   line: { position: 'absolute', left: MARGIN + INDENT, right: MARGIN },
   label: { position: 'absolute', left: 0, transformOrigin: 'left center' },
   value: { position: 'absolute', right: 0, transformOrigin: 'right center' },
-  here: { position: 'absolute', right: 0 },
+  // Wider than the value of the recipe: the one a finger turns to can be longer.
+  here: { position: 'absolute', right: 0, width: 200, alignItems: 'flex-end' },
   letters: { fontFamily: FONT.regular, letterSpacing: -0.3, color: COLOR.chalk },
 });

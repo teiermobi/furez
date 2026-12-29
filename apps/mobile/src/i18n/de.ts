@@ -61,7 +61,6 @@ export const de = {
     notesHint: 'Licht, Objektiv, Motiv …',
     unset: 'Offen',
     restore: 'Zurück zum Stand beim Öffnen',
-    restored: 'Wieder wie beim Öffnen',
     saved: (name: string) => `„${name}“ geändert`,
     toCamera: 'Auf die Kamera',
     duplicate: 'Duplizieren',

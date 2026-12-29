@@ -3,6 +3,8 @@ import type { Control } from '../core/instrument';
 import { useStrings } from '../state/library';
 import type { InstrumentSize } from './layout';
 
+const STRIP = 12;
+
 /** Every setting by its name for whoever listens to the screen, each one swipe apart and turned where it stands. */
 export function Voices({
   controls,
@@ -16,8 +18,10 @@ export function Voices({
   onAdjust: (row: number, by: 1 | -1, upright?: boolean) => void;
 }) {
   const t = useStrings();
-  const top = size.chosen - size.spacing / 2;
-  const bottom = top + size.spacing + size.band;
+  // A plane has the place of its neighbours too. They keep a narrow strip each, to be found by swiping.
+  const alone = controls[index]?.kind === 'plane';
+  const top = (alone ? size.lifted : size.chosen) - size.spacing / 2;
+  const bottom = alone ? size.height - STRIP : top + size.spacing + size.band;
   return controls.map((control, row) => {
     const [from, to, rank, many] =
       row < index

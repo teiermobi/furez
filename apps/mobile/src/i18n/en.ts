@@ -53,7 +53,6 @@ export const en: Strings = {
     notesHint: 'Light, lens, subject …',
     unset: 'Open',
     restore: 'Undo all changes',
-    restored: 'All changes undone',
     saved: (name) => `“${name}” changed`,
     toCamera: 'Send to camera',
     duplicate: 'Duplicate',

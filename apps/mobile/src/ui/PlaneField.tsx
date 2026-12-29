@@ -10,10 +10,11 @@ const POINT = 13;
 /** A name and the air between it and the end of its axis: no value ever comes near it. */
 const NAME = 20;
 const AIR = 12;
+const AIR_ABOVE = 6;
 const SIDE = 80;
 
 /** The length of half an axis in a field so high. */
-export const reachOf = (height: number): number => height / 2 - NAME - AIR;
+export const reachOf = (height: number): number => height / 2 - NAME - AIR_ABOVE;
 
 /** Two values at once: a point on two crossing axes, each end with the colour it leads to. */
 export const PlaneField = memo(function PlaneField({

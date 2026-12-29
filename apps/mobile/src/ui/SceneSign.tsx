@@ -8,6 +8,8 @@ import { Txt } from './Txt';
 
 const DOT = 5;
 const FAINT = 0.5;
+/** For the shadow around the words. */
+const ROOM = 40;
 
 /**
  * Which scene is seen: a row of dots, and its name for a moment. Both follow the finger. A hint takes the place of the
@@ -139,8 +141,22 @@ const styles = StyleSheet.create({
   below: { flexDirection: 'column-reverse' },
   words: { height: 26, alignSelf: 'stretch' },
   word: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
-  wide: { ...ON_PHOTO, textShadowColor: 'rgba(0,0,0,0.9)', textShadowRadius: 24, position: 'absolute' },
-  close: { ...ON_PHOTO, textShadowColor: 'rgba(0,0,0,0.8)', textShadowRadius: 6 },
+  // A shadow ends where its letters' box does: without room around them it would be cut to a dark plate.
+  wide: {
+    ...ON_PHOTO,
+    textShadowColor: 'rgba(0,0,0,0.9)',
+    textShadowRadius: 24,
+    position: 'absolute',
+    margin: -ROOM,
+    padding: ROOM,
+  },
+  close: {
+    ...ON_PHOTO,
+    textShadowColor: 'rgba(0,0,0,0.8)',
+    textShadowRadius: 6,
+    margin: -ROOM,
+    padding: ROOM,
+  },
   dots: { flexDirection: 'row', gap: 8, paddingVertical: 2 },
   dot: {
     width: DOT,

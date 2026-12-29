@@ -88,24 +88,27 @@ const APART = 18;
 const TWO = 0.8;
 const TWO_LETTERS = 10;
 
-/** How large a setting and its value are written, so that both have room on one line. */
+/** How large a setting and its value are written, so that both have room on one line: at the mark, and beside it. */
 export function lineLetters(
   { letters, aside }: InstrumentSize,
   room: number,
   kind: 'ticks' | 'words' | 'plane',
   label: string,
   value: string,
-): { label: number; value: number } {
+): { label: number; value: number; beside: number } {
   const wide = letters * LETTER;
+  /** Beside the mark both are smaller, so that a long value has more room there. */
+  const besides = (named: number): number =>
+    Math.min(
+      letters,
+      ((room / aside - named * LETTER * label.length - APART) / (wide * value.length)) * letters,
+    );
   if (kind === 'plane') {
     const size = Math.min(letters, ((room - APART) / (wide * (label.length + TWO * TWO_LETTERS))) * letters);
-    return { label: size, value: size * TWO };
+    return { label: size, value: size * TWO, beside: besides(size) };
   }
   const size = Math.min(letters, (room / (wide * label.length)) * letters);
-  if (kind === 'ticks') return { label: size, value: letters };
-  // A word stands beside its setting only while another one is chosen, when both are smaller.
-  const left = room / aside - size * LETTER * label.length - APART;
-  return { label: size, value: Math.min(letters, (left / (wide * value.length)) * letters) };
+  return { label: size, value: letters, beside: kind === 'ticks' ? letters : besides(size) };
 }
 
 /** The name of a recipe, a little larger than its settings. A long one shrinks, up to where it still is a title. */

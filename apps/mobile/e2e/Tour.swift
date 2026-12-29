@@ -202,13 +202,16 @@ final class Tour: XCTestCase {
   /// The setting at the mark. Every one of them says its name and its value.
   private var chosen: XCUIElement {
     app.descendants(matching: .any)
-      .matching(NSPredicate(format: "elementType == %d AND selected == true", XCUIElement.ElementType.slider.rawValue))
+      .matching(NSPredicate(format: "elementType == %d AND selected == true", XCUIElement.ElementType.other.rawValue))
       .firstMatch
   }
   private var highlights: XCUIElement { find(say("Lichter", "Highlights")) }
 
   /// On the line of the chosen setting: here a finger always turns the wheel.
-  private var line: XCUICoordinate { place(chosen, 0.45, 0.2) }
+  private var line: XCUICoordinate {
+    let frame = chosen.frame
+    return app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.width * 0.45, dy: frame.minY + 16))
+  }
   /// On its value.
   private var band: XCUICoordinate { place(chosen, 0.5, 0.7) }
 
@@ -217,7 +220,8 @@ final class Tour: XCTestCase {
     let wanted = find(name)
     for _ in 0..<16 where !wanted.isSelected {
       let down = wanted.frame.midY > chosen.frame.midY
-      drag(line, 0, down ? -52 : 52, .fast)
+      // Slowly and let go at rest: exactly one setting.
+      drag(line, 0, down ? -58 : 58, .slow, hold: 0.15)
       settle(0.7)
     }
     XCTAssertTrue(wanted.isSelected, "nicht an der Marke: \(name)", line: at)
@@ -300,7 +304,7 @@ final class Tour: XCTestCase {
     settle()
 
     // The name is written where it stands.
-    nameField.tap()
+    place(nameField, 0.97, 0.5).tap()
     dismissExplanation()
     settle()
     nameField.typeText(" 2")
