@@ -4,3 +4,5 @@
 .expo/
 dist/
 expo-env.d.ts
+# Which team and which iPhone (scripts/install-iphone.sh)
+.device.local
