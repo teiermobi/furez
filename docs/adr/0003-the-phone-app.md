@@ -22,6 +22,11 @@ written in TypeScript in `packages/domain` and `packages/application`, the Bluet
   phone does not have.
 - The photos on the camera come over its own Wi-Fi, through the same Swift package. The phone is either on that Wi-Fi or it
   transfers recipes, never both. It only reads the card, and what it fetched lies in a folder iOS may empty.
+- Whoever shares a photo goes to another app, and the camera's Wi-Fi has no internet. So the connection rests after 20
+  seconds in the background, the list stays, and the next question opens the way anew. The camera may number its files
+  differently then: they are found again by name, size and time.
+- The camera's Wi-Fi is set up without "join once", because iOS leaves such a network by itself after some seconds. The app
+  removes it when somebody disconnects, when there is no way back, after ten minutes in another app and at every start.
 - Backups contain the camera's serial number. They stay in the app's own storage, are left out of the phone's backup, and
   no message or export contains any part of them.
 

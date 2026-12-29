@@ -87,7 +87,7 @@ developer certificate.
 - **To the camera over Bluetooth:** into FS1 to FS3, after a trial that changes nothing. The way there
   works with a real iPhone and a real X-E5: connecting, reading and transferring.
 - **Photos without a cable:** see what is on the card, save pictures to Photos or share them with other apps, as JPEG or
-  RAW. This works on a real X-E5 from the Mac; the phone has only done it with a simulated camera so far.
+  RAW. This works with a real iPhone and a real X-E5: a RAW file of 48.6 MB arrived in 7.8 seconds.
 
 How to build it and put it on your own iPhone is described [here](apps/mobile/README.md).
 
@@ -133,8 +133,8 @@ are named in [THIRD-PARTY.md](THIRD-PARTY.md).
 
 ## Where this is going
 
-1. **The app for the phone.** The iPhone app is here and carries recipes to the camera, its way to the photos has to prove itself;
-   Android comes later.
+1. **The app for the phone.** The iPhone app is here, carries recipes to the camera and fetches its photos; Android comes
+   later.
 2. **More Fujifilm cameras.** The interface and the app are meant to come to other
    models. Each needs its own findings about its firmware and someone who tests on
    a real camera, so this takes time.
