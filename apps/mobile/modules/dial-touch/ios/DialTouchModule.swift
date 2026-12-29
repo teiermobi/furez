@@ -43,7 +43,92 @@ public final class DialTouchModule: Module {
         view.ends = ends
       }
     }
+
+    View(DialAxes.self) {}
   }
+}
+
+/// Two dials in one place, one turned up and down, the other to the sides: two scroll views, one in the other. Left to
+/// themselves the inner one takes every quick swipe that leans to a side, even by a little. Here the direction is
+/// decided once per touch, for both of them, at the diagonal.
+public final class DialAxes: ExpoView {
+  private let upright = AxisRecognizer(.vertical)
+  private let sideways = AxisRecognizer(.horizontal)
+  private weak var outer: UIScrollView?
+  private weak var inner: UIScrollView?
+
+  public required init(appContext: AppContext? = nil) {
+    super.init(appContext: appContext)
+    addGestureRecognizer(upright)
+    addGestureRecognizer(sideways)
+  }
+
+  public override func layoutSubviews() {
+    super.layoutSubviews()
+    connect()
+  }
+
+  public override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    // The lists come after this view, and React may exchange them.
+    connect()
+    return super.hitTest(point, with: event)
+  }
+
+  private func connect() {
+    guard outer == nil || inner == nil, let wheel = scrollView(in: self), let band = scrollView(in: wheel) else { return }
+    wheel.panGestureRecognizer.require(toFail: sideways)
+    band.panGestureRecognizer.require(toFail: upright)
+    (outer, inner) = (wheel, band)
+  }
+
+  private func scrollView(in view: UIView) -> UIScrollView? {
+    for child in view.subviews {
+      if let found = child as? UIScrollView ?? scrollView(in: child) { return found }
+    }
+    return nil
+  }
+}
+
+/// Recognizes that a finger is on its way along an axis, and fails as soon as it is on its way along the other one.
+/// It only says so: it takes no touch away from anyone.
+private final class AxisRecognizer: UIGestureRecognizer {
+  /// So far (points) from where it came down a finger has a direction.
+  private static let enough: CGFloat = 6
+  private let axis: NSLayoutConstraint.Axis
+  private var start: CGPoint?
+
+  init(_ axis: NSLayoutConstraint.Axis) {
+    self.axis = axis
+    super.init(target: nil, action: nil)
+    cancelsTouchesInView = false
+    delaysTouchesEnded = false
+  }
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    if start == nil { start = touches.first?.location(in: nil) }
+  }
+
+  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+    guard state == .possible, let start, let now = touches.first?.location(in: nil) else { return }
+    let (x, y) = (abs(now.x - start.x), abs(now.y - start.y))
+    guard max(x, y) >= Self.enough else { return }
+    state = (y > x) == (axis == .vertical) ? .recognized : .failed
+  }
+
+  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+    if state == .possible { state = .failed }
+  }
+
+  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+    if state == .possible { state = .failed }
+  }
+
+  override func reset() {
+    start = nil
+  }
+
+  override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
+  override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
 }
 
 /// Lets what scrolls inside come out of nothing and go back into it. The mask stands still and the system draws it, so

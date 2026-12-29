@@ -21,9 +21,15 @@ interface Edges {
   children: ReactNode;
 }
 
+interface Axes {
+  style?: StyleProp<ViewStyle>;
+  children: ReactNode;
+}
+
 /** ios/DialTouchModule.swift. Null where the module does not exist yet: on Android, which then has no ticks. */
 const native = requireOptionalNativeModule<DialTouch>('DialTouch');
 const NativeEdges = native && requireNativeView<Edges>('DialTouch');
+const NativeAxes = native && requireNativeView<Axes>('DialTouch', 'DialAxes');
 
 export const prepareTicks = (): void => native?.prepare();
 export const tick = (): void => native?.tick();
@@ -33,4 +39,10 @@ export const firmTick = (): void => native?.firmTick();
 export function SoftEdges({ children, ...edges }: Edges) {
   if (!NativeEdges) return <View style={edges.style}>{children}</View>;
   return <NativeEdges {...edges}>{children}</NativeEdges>;
+}
+
+/** Around a list with another one across it: a finger turns either of them, never the one it did not mean. */
+export function DialAxes({ children, ...axes }: Axes) {
+  if (!NativeAxes) return <View style={axes.style}>{children}</View>;
+  return <NativeAxes {...axes}>{children}</NativeAxes>;
 }

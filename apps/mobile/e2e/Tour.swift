@@ -320,32 +320,32 @@ final class Tour: XCTestCase {
     shot("instrument-letzte")
   }
 
-  /// A finger never goes straight. Whatever it does, it turns the value or the wheel, never both.
+  /// A finger never goes straight. Whatever it does, it turns the value or the wheel, never both, and a thumb that leans
+  /// to one side on its way up still turns the wheel.
   func testDiagonals() {
     begin()
     openRecipe()
     settle(1)
-    turnTo(say("Farbe", "Color"))
-    var lines: [String] = []
-    for (dx, dy) in [
-      (80.0, 20.0), (-80, 30), (80, -40), (-80, -52), (90, 62), (-90, 70), (70, 70), (-70, 70),
-      (40, 70), (-30, -70), (20, 80), (-16, -80),
-    ] {
-      for speed in [XCUIGestureVelocity.slow, .fast] {
-        let one = chosen
-        let (name, value) = (one.label, "\(one.value ?? "")")
-        drag(band, dx, dy, speed)
-        settle(1)
-        let turned = "\(find(name).value ?? "")" != value
-        let moved = !find(name).isSelected
-        lines.append("\(dx)/\(dy) \(speed == .fast ? "schnell" : "langsam"): Wert \(turned) Zeile \(moved)")
-        XCTAssertFalse(turned && moved, lines.last ?? "")
-        if abs(dx) > 1.25 * abs(dy) { XCTAssertFalse(moved, lines.last ?? "") }
-        if abs(dy) > 1.25 * abs(dx) { XCTAssertFalse(turned, lines.last ?? "") }
-        turnTo(say("Farbe", "Color"))
+    let start = say("Farbe", "Color")
+    turnTo(start)
+    var wrong: [String] = []
+    for degrees in [12.0, 25, 33, 57, 65, 78] {
+      for (right, down) in [(1.0, 1.0), (-1, -1), (1, -1), (-1, 1)] {
+        for speed in [XCUIGestureVelocity.slow, .fast] {
+          let value = "\(chosen.value ?? "")"
+          let (dx, dy) = (cos(degrees * .pi / 180) * 84 * right, sin(degrees * .pi / 180) * 84 * down)
+          drag(band, dx, dy, speed)
+          settle(0.9)
+          let turned = "\(find(start).value ?? "")" != value
+          let moved = !find(start).isSelected
+          let said = "SCHRAEG \(Int(degrees))° \(Int(dx))/\(Int(dy)) \(speed == .fast ? "schnell" : "langsam"): Wert \(turned) Zeile \(moved)"
+          print(said)
+          if turned && moved || degrees < 40 && moved || degrees > 50 && turned { wrong.append(said) }
+          turnTo(start)
+        }
       }
     }
-    print(lines.joined(separator: "\n"))
+    XCTAssertTrue(wrong.isEmpty, wrong.joined(separator: "\n"))
   }
 
   /// A new recipe from the first page on, and an edit from the dial. Leaving a new one untouched leaves nothing behind.

@@ -27,7 +27,7 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
-import { firmTick, prepareTicks, tick } from '../../modules/dial-touch';
+import { DialAxes, firmTick, prepareTicks, tick } from '../../modules/dial-touch';
 import type { RowId } from '../core/describe';
 import { clampIndex, DETENT } from '../core/dial';
 import {
@@ -72,8 +72,14 @@ const MOST_LOOKS = 40;
 const CALM = 90;
 const TAP_MS = 400;
 const DOUBLE_MS = 300;
-/** In the field of a plane both directions turn values. There only a quick flick up or down turns the wheel; on the line with its name a finger always does. */
-const FLICK_MS = 110;
+/**
+ * In the field of a plane both directions turn values. There only a quick flick up or down turns the wheel; on the line
+ * with its name a finger always does.
+ */
+const FLICK_MS = 80;
+const FLICK_SPEED = 400;
+/** What a finger in the field turns. It is open for a moment when it starts quickly up or down. */
+type Turns = 'open' | 'wheel' | 'point';
 const MOVED = 8;
 const EASY_STEP = 10;
 /** What else is on the page steps back while a value turns, and comes back a moment later. */
@@ -483,7 +489,15 @@ export function Instrument({ settings, looks, size, busy, invite, onTurned, onSe
     },
     [plane, onSet],
   );
-  const start = useSharedValue({ x: 0, y: 0, left: 0, top: 0, wheel: 0, turnsWheel: false });
+  const start = useSharedValue({ x: 0, y: 0, left: 0, top: 0, wheel: 0, time: 0, turns: 'open' as Turns });
+  const begin = (left: number, top: number, turns: Turns): void => {
+    'worklet';
+    start.value = { x: x.value, y: y.value, left, top, wheel: at.value * step, time: Date.now(), turns };
+    if (turns === 'wheel') wheeling.value = true;
+    if (turns !== 'point') return;
+    busy.value = withTiming(1, { duration: HUSH_MS, ...SOFTLY });
+    scheduleOnRN(onTurned);
+  };
   const pan = usePanGesture({
     minDistance: MOVED,
     onBegin: () => {
@@ -493,30 +507,33 @@ export function Instrument({ settings, looks, size, busy, invite, onTurned, onSe
     },
     onActivate: (event) => {
       'worklet';
-      const now = Date.now();
       const upright = Math.abs(event.translationY) > 1.5 * Math.abs(event.translationX);
-      const turnsWheel = upright && (now - began.value < FLICK_MS || began.value - wheelMoved.value < CALM);
       cancelAnimation(x);
       cancelAnimation(y);
-      start.value = {
-        x: x.value,
-        y: y.value,
-        left: event.translationX,
-        top: event.translationY,
-        wheel: at.value * step,
-        turnsWheel,
-      };
-      if (turnsWheel) {
-        wheeling.value = true;
-        return;
-      }
-      busy.value = withTiming(1, { duration: HUSH_MS, ...SOFTLY });
-      scheduleOnRN(onTurned);
+      begin(
+        event.translationX,
+        event.translationY,
+        !upright
+          ? 'point'
+          : began.value - wheelMoved.value < CALM
+            ? 'wheel'
+            : Math.abs(event.velocityY) > FLICK_SPEED
+              ? 'open'
+              : 'point',
+      );
     },
     onUpdate: (event) => {
       'worklet';
-      const { x: fromX, y: fromY, left, top, wheel: fromWheel, turnsWheel } = start.value;
-      if (turnsWheel) {
+      if (start.value.turns === 'open') {
+        if (Date.now() - start.value.time < FLICK_MS) return;
+        begin(
+          event.translationX,
+          event.translationY,
+          Math.abs(event.velocityY) > FLICK_SPEED ? 'wheel' : 'point',
+        );
+      }
+      const { x: fromX, y: fromY, left, top, wheel: fromWheel, turns } = start.value;
+      if (turns === 'wheel') {
         scrollTo(wheel, 0, fromWheel - (event.translationY - top), false);
         return;
       }
@@ -530,7 +547,9 @@ export function Instrument({ settings, looks, size, busy, invite, onTurned, onSe
     },
     onDeactivate: (event) => {
       'worklet';
-      if (start.value.turnsWheel) {
+      // Gone before it was clear what it wanted: that is a flick.
+      if (start.value.turns !== 'point') {
+        wheeling.value = true;
         const far = Math.round(at.value - (event.velocityY * 0.16) / step);
         const from = Math.round(start.value.wheel / step);
         // A flick always leads on, however short it was.
@@ -735,37 +754,39 @@ export function Instrument({ settings, looks, size, busy, invite, onTurned, onSe
       </View>
       <GestureDetector gesture={tap}>
         <View style={StyleSheet.absoluteFill} collapsable={false}>
-          <Animated.ScrollView
-            ref={wheel}
-            onScroll={scroll}
-            onTouchStart={grab}
-            scrollEventThrottle={1}
-            contentContainerStyle={{ height: size.height + (count - 1) * step }}
-            contentInsetAdjustmentBehavior="never"
-            snapToInterval={step}
-            decelerationRate={RUN_OUT}
-            directionalLockEnabled
-            showsVerticalScrollIndicator={false}
-            scrollsToTop={false}
-            accessible={false}
-            style={styles.whole}
-          >
+          <DialAxes style={styles.whole}>
             <Animated.ScrollView
-              ref={band}
-              horizontal
-              onScroll={pull}
+              ref={wheel}
+              onScroll={scroll}
+              onTouchStart={grab}
               scrollEventThrottle={1}
-              contentContainerStyle={{ width: width + (stops.at(-1) ?? 0) }}
+              contentContainerStyle={{ height: size.height + (count - 1) * step }}
               contentInsetAdjustmentBehavior="never"
-              snapToOffsets={stops.length > 0 ? stops : undefined}
-              decelerationRate={firm && id !== 'kelvin' ? SHORT_RUN_OUT : RUN_OUT}
+              snapToInterval={step}
+              decelerationRate={RUN_OUT}
               directionalLockEnabled
-              showsHorizontalScrollIndicator={false}
+              showsVerticalScrollIndicator={false}
               scrollsToTop={false}
               accessible={false}
               style={styles.whole}
-            />
-          </Animated.ScrollView>
+            >
+              <Animated.ScrollView
+                ref={band}
+                horizontal
+                onScroll={pull}
+                scrollEventThrottle={1}
+                contentContainerStyle={{ width: width + (stops.at(-1) ?? 0) }}
+                contentInsetAdjustmentBehavior="never"
+                snapToOffsets={stops.length > 0 ? stops : undefined}
+                decelerationRate={firm && id !== 'kelvin' ? SHORT_RUN_OUT : RUN_OUT}
+                directionalLockEnabled
+                showsHorizontalScrollIndicator={false}
+                scrollsToTop={false}
+                accessible={false}
+                style={styles.whole}
+              />
+            </Animated.ScrollView>
+          </DialAxes>
         </View>
       </GestureDetector>
       {point && (
