@@ -1,0 +1,187 @@
+import {
+  BluetoothService,
+  LibraryService,
+  MemoryRecipeStore,
+  SimulatedBluetooth,
+  SimulatedCamera,
+  webCryptoHasher,
+  type BluetoothPort,
+} from '@frs/application';
+import { DEFAULT_SETTINGS, parseBankMap, parseFsMap } from '@frs/domain';
+import bankMapFile from '@frs/domain/maps/bank-map.x-e5.json';
+import fsMapFile from '@frs/domain/maps/fs-map.x-e5.json';
+import { describe, expect, it } from 'vitest';
+import type { CameraLink, LinkAnswer } from '../../modules/camera-link';
+import { fromBase64, toBase64 } from '../core/base64';
+import { MemoryFolder } from '../core/folder';
+import { REASON_CODES } from '../core/reasons';
+import { FolderBackupStore, FolderJournal, FolderTrust } from '../core/stores';
+import { zlib } from '../core/zlib';
+import { nativeBluetooth } from './native-bluetooth';
+
+/*
+ * The phone's own parts together: its storage, its zlib, its way over the native bridge, and the service of the Mac
+ * app in between. Only the radio is simulated.
+ */
+
+const clock = { now: () => new Date(Date.UTC(2026, 11, 29, 10, 0, counter)) };
+let counter = 0;
+const ids = { uuid: () => `00000000-0000-4000-8000-${String(++counter).padStart(12, '0')}` };
+const [fsMap, bankMap] = [parseFsMap(fsMapFile), parseBankMap(bankMapFile)];
+
+/** What CameraLinkModule.swift answers, with the simulated camera behind it. */
+function linkTo(port: BluetoothPort): CameraLink {
+  const answer = async <T, U>(
+    work:
+      | ReturnType<BluetoothPort['restore']>
+      | Promise<{ ok: true; value: T } | { ok: false; error: { kind: string; message: string } }>,
+    map: (value: T) => U,
+  ): Promise<LinkAnswer<U>> => {
+    const result = await work;
+    return result.ok ? { ok: true, value: map(result.value as T) } : { ok: false, ...result.error };
+  };
+  return {
+    state: async () => {
+      const state = await port.state();
+      if (!state.ok) throw new Error('state');
+      const { power, camera } = state.value;
+      return camera ? { power, camera } : { power };
+    },
+    scan: () => answer(port.scan(), (found) => found),
+    connect: (id) => answer(port.connect(id), (camera) => camera),
+    disconnect: () => port.disconnect(),
+    backup: () => answer(port.backup(), ({ size, wire }) => ({ size, wire: toBase64(wire) })),
+    restore: (wire) => answer(port.restore(fromBase64(wire)), () => true as const),
+    privateFolder: () => '',
+  };
+}
+
+function phone() {
+  const camera = new SimulatedCamera({ map: fsMap, bankMap });
+  camera.plug(false);
+  const radio = new SimulatedBluetooth(camera, zlib);
+  const folder = new MemoryFolder();
+  const service = new BluetoothService({
+    bluetooth: nativeBluetooth(linkTo(radio)),
+    compressor: zlib,
+    backups: new FolderBackupStore(folder),
+    journal: new FolderJournal(folder),
+    trust: new FolderTrust(folder),
+    clock,
+    ids,
+    fsMap,
+    bankMap,
+    step: () => undefined,
+    withoutUsb: { hasher: webCryptoHasher },
+    reasons: REASON_CODES,
+  });
+  const connect = async () => {
+    const found = await service.scan();
+    return service.connect(found.ok ? (found.value[0]?.id ?? '') : '');
+  };
+  return { camera, radio, folder, service, connect };
+}
+
+const library = new LibraryService({ store: new MemoryRecipeStore(), clock, ids });
+const recipe = library.create({
+  name: 'Grüner Hafen',
+  settings: {
+    ...structuredClone(DEFAULT_SETTINGS),
+    filmSimulation: 'classicNeg',
+    highlight: -1,
+    shadow: 1.5,
+  },
+});
+
+async function trusted() {
+  const all = phone();
+  await all.connect();
+  await all.service.tryOut();
+  all.radio.powerCycle();
+  await all.connect();
+  await all.service.confirmTrial();
+  return all;
+}
+
+describe('the phone and the camera', () => {
+  it('writes nothing before the trial has held through a restart', async () => {
+    const { service, connect, radio, camera } = phone();
+    const before = camera.peekFile();
+    expect(await connect()).toEqual({ ok: true, value: 'none' });
+    expect(await service.prepare('FS1', recipe)).toMatchObject({
+      ok: false,
+      error: { kind: 'NOT_TRIED_YET' },
+    });
+    expect(await service.tryOut()).toEqual({ ok: true, value: 'returned' });
+    expect(await service.prepare('FS1', recipe)).toMatchObject({
+      ok: false,
+      error: { kind: 'NOT_TRIED_YET' },
+    });
+    // Without a restart there is nothing to compare yet.
+    expect(await service.confirmTrial()).toMatchObject({ ok: false, error: { kind: 'NOT_TRIED_YET' } });
+    radio.powerCycle();
+    expect(await connect()).toEqual({ ok: true, value: 'returned' });
+    expect(await service.confirmTrial()).toEqual({ ok: true, value: 'confirmed' });
+    // Its own counters move; nothing else did.
+    const after = camera.peekFile();
+    expect([...after].filter((byte, at) => byte !== before[at]).length).toBeLessThan(16);
+  });
+
+  it('puts a recipe on FS2, backs up first and can put everything back', async () => {
+    const { service, folder } = await trusted();
+    const files = folder.files.size;
+    const plan = await service.prepare('FS2', recipe);
+    if (!plan.ok) throw new Error(plan.error.message);
+    expect(await service.execute(plan.value)).toMatchObject({ ok: true, value: { label: 'FS2' } });
+    // Three files for the backup made before.
+    expect(folder.files.size).toBe(files + 3);
+    const slots = await service.readSlots();
+    expect(slots.ok && slots.value.custom).toEqual([]);
+    expect(slots.ok && slots.value.fs[1]).toMatchObject({
+      recipeOn: true,
+      name: 'Gruener Hafen',
+      settings: { filmSimulation: 'classicNeg', highlight: -1, shadow: 1.5 },
+    });
+    const [newest] = await new FolderBackupStore(folder).list();
+    expect(newest?.reason).toBe('write:FS2');
+    expect(await service.restoreBackup(newest?.id ?? '')).toMatchObject({ ok: true });
+    const back = await service.readSlots();
+    expect(back.ok && back.value.fs[1]?.settings.filmSimulation).not.toBe('classicNeg');
+  });
+
+  it('keeps C1 to C7 closed', async () => {
+    const { service } = await trusted();
+    expect(await service.prepare('C1', recipe)).toMatchObject({
+      ok: false,
+      error: { kind: 'NEEDS_USB_BACKUP' },
+    });
+  });
+
+  it('remembers an interrupted transfer after the app was closed, and puts the backup back', async () => {
+    const { service, radio, folder, connect } = await trusted();
+    const plan = await service.prepare('FS1', recipe);
+    if (!plan.ok) throw new Error(plan.error.message);
+    radio.faults.offAfterRestore = true;
+    expect(await service.execute(plan.value)).toMatchObject({ ok: false, error: { kind: 'UNVERIFIED' } });
+    const [pending] = await new FolderJournal(folder).pending();
+    expect(pending?.target).toBe('FS1');
+    radio.powerCycle();
+    await connect();
+    expect(await service.recover(pending?.id ?? '')).toMatchObject({ ok: true });
+    expect(await new FolderJournal(folder).pending()).toEqual([]);
+  });
+
+  it('never puts the serial number where it could be read', async () => {
+    const { folder } = await trusted();
+    const written = [...folder.files.values()].filter((file) => typeof file === 'string').join('\n');
+    expect(written).toContain('…XE50');
+    expect(written).not.toContain('5AB12345XE50');
+  });
+
+  it('has a stand-in where Bluetooth does not work yet', async () => {
+    const none = nativeBluetooth(null);
+    expect(await none.state()).toEqual({ ok: true, value: { power: 'unsupported', camera: null } });
+    for (const call of [none.scan(), none.connect('x'), none.backup(), none.restore(new Uint8Array())])
+      expect((await call).ok).toBe(false);
+  });
+});
