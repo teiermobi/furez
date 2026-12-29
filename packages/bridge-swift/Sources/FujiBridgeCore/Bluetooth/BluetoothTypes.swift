@@ -80,6 +80,14 @@ public struct BluetoothIdentity: Codable, Equatable, Sendable {
         self.model = model
         self.firmware = firmware
     }
+
+    /// What Device Information says. The X-E5 gives the number of its type approval there instead of its name; a
+    /// number not measured on a camera stays as it is, and nothing is written to such a camera.
+    public init(reported model: String, firmware: String) {
+        self.init(model: Self.names[model] ?? model, firmware: firmware)
+    }
+
+    private static let names = ["FF250001": "X-E5"]
 }
 
 /// What a link reports. The session turns it into a `BridgeError` once it knows what it means at that point.

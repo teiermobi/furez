@@ -58,6 +58,19 @@ final class BluetoothTests: XCTestCase {
         XCTAssertEqual(BluetoothFinding.model(inAdvertisedName: nil), "Fujifilm-Kamera")
     }
 
+    /// Measured on an X-E5: Device Information holds the number of its type approval, not the name on the camera.
+    func testTheTypeNumberOfACameraBecomesItsName() async throws {
+        let camera = FakeBluetoothCamera(file: Self.wire(300))
+        await camera.configure { $0.model = "FF250001" }
+        let subject = session(camera)
+        let identity = try await subject.connect(to: Self.id)
+        XCTAssertEqual(identity.model, "X-E5")
+        let state = await subject.state()
+        XCTAssertEqual(state.camera?.model, "X-E5")
+        // Another model stays what it says it is, so nothing is written to it.
+        XCTAssertEqual(BluetoothIdentity(reported: "FF230003", firmware: "01.12").model, "FF230003")
+    }
+
     func testOnlyCamerasWithTheNewPairingCount() {
         XCTAssertTrue(BluetoothFinding.isCamera(manufacturerData: Data([0xD8, 0x04, 0x01, 0x30]), services: []))
         XCTAssertTrue(BluetoothFinding.isCamera(manufacturerData: nil, services: ["123d8f06-62a1-4935-9322-833c531ee225"]))
