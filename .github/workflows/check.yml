@@ -68,3 +68,4 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y clang lld
       - run: python camera/x-e5/test_interface.py
       - run: python camera/x-e5/install/test_install.py
+      - run: python camera/port/test_port.py
