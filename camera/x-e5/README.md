@@ -1,0 +1,514 @@
+# The interface for the X-E5, firmware 1.12
+
+This directory replaces what the X-E5 draws on its LCD and in its viewfinder:
+the menus, the live view, playback, the film dial, the quick menu and the
+splash screen. The camera's own 1.12 firmware keeps running underneath. The
+interface is a RAM patch for an SD start. Nothing in this directory writes the
+camera's internal flash, except for the separate card in [`install/`](install/).
+Here are its sources, their build, its checks, and the facts they rely on. To use
+it, take a [ready-made card](https://github.com/teiermobi/furez/releases).
+
+No Fujifilm firmware, photograph or camera data is included. For the first way to
+start described here you supply Fujifilm's own update file. The build reads no
+firmware, and the card builder checks every word it replaces.
+
+> **Do not turn this into an update file.** [`install/`](install/) keeps
+> Fujifilm's firmware as it is and adds to blank space beside it.
+
+## What it does
+
+- **Simple menu:** four categories with the settings of daily use. The first one
+  opens with FS1, FS2 and FS3, so changing the recipe on the film dial takes a
+  few key presses. "All settings" in Setup switches to the full menu, and
+  "Simple menu" there switches back. [`menu.json`](menu.json) says what is in
+  it.
+- **Start page:** MENU shows the categories as large line icons, the selected
+  one in the accent colour.
+- **Lists:** a large title and six large rows with their values, no lines or
+  boxes. An arrow marks each row that leads deeper. Down at the last row goes on
+  to the next category.
+- **Accent colour:** gold, red, orange, green, blue or white, chosen in Setup.
+- **Live view:** shutter speed, aperture, ISO and an exposure scale in one bar
+  below the picture; film simulation, image quality and battery above it. The
+  information display, the level and the grid follow the same style. With the
+  camera held upright, the same elements are arranged for that position.
+- **Focus and subject frames:** the same fine frames with rounded corners, in a
+  warm white, a calm green and a calm red.
+- **While the camera works:** one large word says that a photo is being stored,
+  which takes a moment with clarity in the recipe, or that the sensor is being
+  cleaned. A soft light goes through it, and the mark stands small below. This
+  replaces the window with the wheel of dots and takes no longer.
+- **Movies:** format and remaining time in one line, and while recording a red
+  dot with the elapsed time and a thin red frame.
+- **Playback:** the exposure data at the same places as in the live view, and
+  redrawn histogram and information pages.
+- **Film dial and other wheels:** a plain list instead of the painted
+  canisters.
+- **Recipe names:** the camera has no names for FS1, FS2 and FS3. If the
+  program that writes the recipes leaves them in the
+  [settings](#recipe-names-for-fs1-to-fs3), the live view, the film dial and the
+  list "Recipe" show them. Otherwise the film is shown.
+- **Viewfinder:** the same design in its own proportions.
+- **Start and end:** a splash screen with the mark, an italic _ƒ_, and the
+  version, and no live picture before it. Switching off shows the same mark at
+  the same place with a short goodbye.
+- **Transitions:** a short cross-fade between pages and when the selection
+  moves. Only a long list rolls, by one row. Nothing moves sideways.
+- **Type and icons:** [Geist](https://github.com/vercel/geist-font) with its
+  own anti-aliased renderer, and line icons drawn for this interface. Characters
+  that Geist lacks, such as Chinese, are still drawn by the firmware.
+
+Every value, limit and side effect of the camera's settings is the firmware's.
+Settings that the simple menu leaves out keep their values. The interface stores
+one byte of its own, the accent colour and the choice of the menu. It lies in a
+setting that this camera does not use (see
+[the findings](#findings-that-apply-to-other-x-e5-work)). The firmware saves it
+with all others when the camera is switched off.
+
+## Build it
+
+You need Python 3.11 or later, clang with the AArch64 target and `ld.lld`. From the
+root of this repository, with your own X-E5 1.12 `FWUP0036.DAT` (SHA-256
+`0982ffa51332e148134df378ecd3e485e798eeb4ce91738509bfa0b6629e1e52`):
+
+```sh
+python3 camera/x-e5/build.py build/xe5-interface
+cargo run --release --manifest-path ../openfugaku-tools/Cargo.toml \
+    -p fujimod-recovery --bin fujimod-sd-card -- \
+    sd-boot-v1-startup xe5-112 FWUP0036.DAT build/xe5-card \
+    --ram-patches build/xe5-interface/interface.json
+```
+
+The card tool belongs to [FujiMod](https://github.com/openfugaku/openfugaku-tools)
+and is built with Rust from a clone of it beside this repository. The commits
+named below are from the
+[pull requests](https://github.com/openfugaku/openfugaku-tools/pull/1885) there.
+
+`build.py` writes 75 changed words and one 80 KB payload. Another compiler
+gives another payload, so these hashes hold only for Apple clang 21.0.0 with
+LLD 23.1.4, the one of `marble_init.bin` also only with the card tool of [`d518c608`]:
+
+| File              | Bytes         | SHA-256                                                            |
+| ----------------- | ------------- | ------------------------------------------------------------------ |
+| `interface.bin`   | 79,872        | `9527973019efc04a4a8a75f8352776090849800cc60f5edd63692df34883d75e` |
+| `ffboot.bin`      | 1,031,775,232 | `8c0cfbae052d4055dda11cbe5ee2ccdcef3224c5e43023acee2273095bb88c46` |
+| `marble_init.bin` | 230,912       | `02baeab872d96d0ae97039a4fb7610e38f46e9422b5a42ad6524b63f5fd4f365` |
+
+Copy the files from `build/xe5-card` to a FAT32 card. Unplug USB, remove and
+refit the battery with the card inserted, hold both dials pressed and switch
+on. Starting normally, without the dials, runs the camera's own firmware. If
+the card's firmware hangs, remove the battery.
+
+## A small card instead of 1 GB
+
+The card above carries the whole firmware. The second kind, SD boot v2, starts
+the 1.12 firmware that is installed in the camera and only brings the changes,
+about 307 KB:
+
+```sh
+python3 camera/x-e5/build.py build/xe5-small --small-card
+cargo run --release --manifest-path ../openfugaku-tools/Cargo.toml \
+    -p fujimod-recovery --bin fujimod-sd-card -- \
+    sd-boot-v2 xe5-112 build/xe5-small-card
+cp build/xe5-small/FUJIMOD.BIN build/xe5-small-card
+```
+
+Copy `marble_init.bin` and `FUJIMOD.BIN` to a FAT32 or exFAT card and start with both
+dials pressed, as above. An X-E5 has [started from it](#tested-on-a-camera),
+faster than from the 1 GB card. That was with the loader from before [`17a70e7c`],
+which read FAT32 only. The present one also reads exFAT, the format of cards
+larger than 32 GB. With it the interface starts in the emulator from a FAT32 and
+from a 128 GB exFAT card. On the camera it has read a FAT32 card, the one that
+installed version 1.1.6.
+
+This card needs the installed firmware to be intact. In the emulator it did not
+start with the firmware's setup stage erased from flash, the 1 GB card did.
+
+The starter checks and changes words of the first program part only, because the
+firmware loads the other two later. The interface therefore changes those
+itself. `hook_module` runs after the menu data has been loaded (`0x15b6a74`),
+`hook_overlay` after each overlay (`0x15fa9e4`). Each compares all of its words
+with the firmware's first and changes none if one differs. In the emulator a
+missing, cut off or altered `FUJIMOD.BIN`, one for another firmware, and a word
+that differs all led to the camera's own interface. The starter's lamp signals
+come first.
+
+The resident region in the catalog began at `0xf30000` with 64 KiB, too little
+for this interface. It now covers the free area described below,
+`0xf2d000..0xf41000`.
+
+## Choose what the simple menu shows
+
+`menu.json` lists the rows of the simple menu. Each has the page it comes from,
+its number there, and its German and English name:
+
+```json
+["photo", "0x54", "Selbstauslöser", "Self-timer"]
+```
+
+A page holds up to 8 rows. In Setup, two of them are taken by the switch to the
+full menu and the accent colour.
+`menu.py` turns the file into tables during the build and refuses a page that is
+too long, a name over 31 characters, and an item from the wrong part of the
+menu (see [the findings](#findings-that-apply-to-other-x-e5-work)). It cannot
+know whether an item number exists. A camera set to another language keeps the
+firmware's names for the rows.
+
+## Recipe names for FS1 to FS3
+
+C1 to C7 have a name in the camera, FS1 to FS3 only their values. The interface
+reads the names from 100 bytes of the camera's settings that the X-E5 does not
+use. They lie in ten texts for the top display of larger models, shown while the
+camera is off (`UI_SETP_DOTLCD_POWOFF_STR_INFO_STR_1` to `_10`). In 18 settings
+files of one X-E5 they were all zero.
+
+| Bytes | Content                                             |
+| ----- | --------------------------------------------------- |
+| 0-3   | `FZN1`                                              |
+| 4-35  | FS1: film, then the name in ASCII, up to 25 letters |
+| 36-67 | FS2                                                 |
+| 68-99 | FS3                                                 |
+
+The rest of each 32 bytes is zero. The area starts at 5964 in the settings file
+that the camera sends over USB (RAW CONV./BACKUP RESTORE, 70,524 bytes), and at
+5804 in the settings in memory (`0x297b950`). The film is a copy of the byte at
+1991, 1994 or 1997 of the file. A name counts only while both are equal and the
+position's FS recipe is on (34500 to 34502). So choosing another film on the
+camera brings back the name of the film.
+
+Two rules of the firmware for whoever writes this file:
+
+- **Bytes 6081 to 31385 are not restored.** They hold the network settings, such
+  as FTP, Wi-Fi and Bluetooth. The camera blanks them in the file it sends
+  (`0x13f1a48`) and keeps its own values when it reads one. So zeros there do not
+  mean that a setting is unused. Version 1.1.4 looked for the names at 30368, and
+  the camera dropped them on 2026-12-28.
+- **The checksum** is the 32-bit number at 288: the sum of all bytes from 168 on,
+  without itself and without 59920 to 63355. The camera checks it at `0x13f1cb8`.
+  The rule matches all 18 files.
+
+In the emulator the firmware's own import (`0x13f1b24`) took over a file with
+names at 5964. They were in the next file it made and in the flash, and after a
+cold start the interface showed them. On 2026-12-28 an X-E5 took over names
+written there over USB. They were in the next files it sent, and version 1.1.5
+showed them.
+
+## Tested on a camera
+
+One X-E5 with factory 1.12 firmware:
+
+- **2026-12-27:** two early builds started from the card in about 10 seconds.
+  The menus, the live view and, in the second one, the splash screen worked.
+- **2026-12-28, commit [`d08c9e0f`]:** started the same way, with its code and
+  data packed. Two faults showed: the live picture flashed up for a moment
+  before the splash screen, and the categories sat too close to the upper edge.
+- **2026-12-28, commit [`8be307d0`]:** corrects both. Asked about the start, the
+  simple and the full menu, the viewfinder, playback and the movie display, the
+  camera's owner reported no fault.
+- **2026-12-28, version 1.0 from the small card, commit [`b2271c4e`]:** the camera
+  started its installed firmware with the interface, splash screen first, and
+  clearly faster than from the 1 GB card. The owner took a first look through
+  the interface and found no fault.
+- **2026-12-28, two builds of version 1.1 from the small card:** both started at
+  once. In the first one MENU led into the list "Recipe" instead of to the start
+  page, and from Photo to Setup both icons sometimes showed the accent colour.
+  In the second one the owner saw neither fault again and named two small ones:
+  the icon of Setup lit up late, and in playback a dark strip lay under the
+  values until the next picture. Commit [`0e38b591`] corrects both.
+- **2026-12-28, version 1.1.1, [installed](install/) in the camera:** it starts
+  without a card and without the dials. The owner found both of these faults
+  gone and the accent colour kept. The step from Photo to Setup seemed to stall.
+- **2026-12-28, version 1.1.2, installed as an update:** starts without a card,
+  and the stall is gone. The very first step from Photo to Setup flickered
+  between the two icons. It did not happen again, also not after a restart, and
+  the emulator has not reproduced it. When switching off, a page of the firmware
+  flashed up.
+- **2026-12-28, version 1.1.3, installed as an update:** starts without a card.
+  Switching off from the live view and from the menu shows the goodbye, and
+  nothing else flashes up. A recipe written over USB arrived. With the camera
+  held upright, the exposure compensation lay over the ISO value.
+- **2026-12-28, version 1.1.5, installed as an update:** starts without a card.
+  Recipe names written over USB appear, and with the camera held upright the
+  exposure compensation no longer covers the ISO value.
+- **2026-12-29, version 1.1.6, installed as an update:** starts without a card.
+  Splash screen, start page, recipe names and goodbye are as they should be. On
+  the very first step from Photo to Setup after the update the light jumped
+  quickly between the two, as it had with version 1.1.2; later steps were fine.
+- **2026-12-29, version 1.1.7, installed as an update:** starts without a card,
+  and the light no longer jumps.
+
+Version 1.0 differed from [`8be307d0`] only in the version number on the splash
+screen. Version 1.1.1 also corrects two faults of version 1.1 that only the
+emulator had shown: opening Bluetooth in the simple menu started pairing at once,
+and entering Setup could change the accent colour.
+
+The stall came from the firmware, which loads the second part of its menu on that
+step. Version 1.1.1 did so in the middle of the fade. Since 1.1.2 the mark moves
+first and the loading starts after the fade. Keys pressed meanwhile count, BACK
+included.
+
+Version 1.1.3 added the goodbye and leaves out the page that flashed up. In the
+emulator the power goes off at the same moment as before.
+
+Version 1.1.4 shows recipe names and moves the exposure compensation to the
+second row when the camera is held upright. While the exposure is locked, "AEL"
+takes the place of the image quality, because it touched a long ISO value. The
+names did not arrive: the camera drops that part of a settings file.
+
+Version 1.1.5 reads the names from
+[another place](#recipe-names-for-fs1-to-fs3).
+
+Version 1.1.6 has a new mark on the splash screen, the goodbye and the start
+page, which also shows the version.
+
+Version 1.1.7 puts mark and version into the corners of the start page, both at
+the same distance from the upper edge and from the side. The light on the start
+page now stays on the icon that was chosen, even if the firmware reports the
+former category again while it loads the second part of its menu. An emulated
+firmware that did so made the light of version 1.1.6 jump five times a second;
+whether the camera does the same is not proven, but there the light has been
+steady since. In the emulator, 37 key sequences through both menus and playback
+ended on the expected page and row.
+
+Version 1.1.8 has its own page for storing a photo and for cleaning the sensor,
+and the focus frame with rounded corners. The pages on which entries are added
+to "My menu", moved and removed are lists like all others now. It has not run on
+a camera yet.
+
+**Not tested on a camera:** a full session of shooting or recording, every
+single page of the menu, and other lenses than the owner's. The camera ran in
+German; the emulator also in English and with single pages in Spanish, Chinese
+and Arabic. The remaining languages are untested. Do not rely on this for
+photographs that matter.
+
+## Known limits
+
+- While the camera changes between the simple and the full menu it drops keys, in
+  the emulator for up to a second.
+- The simple menu is for photos. Movie mode and playback always show their full
+  menus.
+- After a change of language, the interface's own two rows in Setup keep the old
+  language until the menu is opened again.
+- Pairing with a smartphone starts from the full menu only. In the simple menu,
+  "Pair new device" leads to that page of the full menu, where it takes one more
+  press.
+- Movies keep the landscape layout when the camera is held upright.
+- Waking from power-off without the dials starts the camera's own firmware,
+  unless the interface has been [installed](install/).
+- Capitals are turned into normal spelling by word lists (`names.json`), which
+  exist for English and German. The German list also shortens or rewords some
+  labels and hints.
+- Some rarely used pages keep parts of the firmware's look: the tone curve, the
+  keyboard for text input and the Frame.io status.
+- The histogram colours are the firmware's.
+- Playback shows the film of a picture, not the name of the recipe. A picture
+  does not store that name.
+- Switched off during playback, the camera shows no goodbye. The firmware draws
+  nothing more there.
+
+## Findings that apply to other X-E5 work
+
+**The images are loaded again at start-up.** The section with the icons and
+painted pictures, `0x681000..0xf2c7d8`, is read from internal flash after the SD
+start (`0x15b7a10`). Whatever a card puts there is lost. An early build kept its
+data there and passed every run from a saved state, but not a cold start. This
+interface packs its drawing code, type, icons and texts with LZMA in the free
+area below. At the first drawing it unpacks them to `0x8c5000`, over the picture
+of a film canister that it no longer shows. It checks a sum and a marker. If
+that fails, the camera shows its usual interface in the changed colours.
+
+**Code runs from the image section.** The camera's page table maps
+`0x4000..0x1714000` as one range, writable and executable at EL1. Unpacked code
+can therefore run there after the usual cache maintenance (`unpack.c`).
+
+**Free area.** `0xf2d000..0xf41000` is zero in the RAM image and code there ran
+on the camera. The ranges `0x6d000..0x81000` and `0xfa2000..0xfd9000` are zero
+in the image too, but the camera uses the first and start-up clears the second.
+
+**The timer frequency is not set.** After an SD start `cntfrq_el0` is 0 and the
+counter runs at 9.66 MHz. The emulator's `unicorn` engine shows the same; the
+`hypervisor` engine counts at 24 MHz with the register set.
+
+**Fades end one step early.** The firmware's animation (`0x64f06f4`) draws a
+picture every 30 ms and stops one step before its final value. A 180 ms fade to
+100 stays at 87 until something else redraws the page. `fade.h` aims one step
+further.
+
+**How the firmware animates.** The same function does not call the drawing code
+for each step. It changes the finished elements, which hang in one list per layer
+(`0x5ef4dd8 + 16 * layer`), and shows them again. Kind `0x10` changes the
+opacity, kind 1 the position. It takes only elements whose flag at `+0x4c` is
+set. To cross-fade a selection, the interface draws the old state, covers it and
+draws the new one, both in a layer further in front. Only that layer is then
+flagged (`change.h`).
+
+**A timer without a task.** An animation calls the function given to it on its
+last step and does not touch its own state afterwards, so that function may start
+the next one. An animation from 100 to 100 is therefore a timer (`fade.h`).
+
+**The menu does not take every key.** While it opens, and while the part with
+Setup and Network is being loaded, the menu drops keys that are sent to it. The
+open page at `0x263ef30` and its row at `0x263ef3c` show whether a key was
+taken. The interface keeps the photographer's keys until then and sends its own
+again if nothing has changed. During that loading the firmware draws the page
+only twice a second. `0x30f8cc8(2)` has the page on the screen drawn once more
+at any time, and the interface calls it so that the new icon lights up at once.
+
+**Settings.** `0x11f37a0(setting, 0)` reads one, `0x11f3778(setting, value, 0)`
+writes it, and the firmware saves all of them when the camera is switched off.
+Setting 41 belongs to a second display on top of other models
+(`UI_SETP_DOTLCD_POWOFF_SUB_DISPLAY_SELECT_TOP_STILL`). The interface keeps its
+own byte there and marks it with `0xa0` in the upper half.
+
+**The live picture is shown before the menus' layer.** Each display controller
+(LCD `0xff9a0000`, viewfinder `0xff990000`) has its layers in the register at
+`+0x008`: bits 0, 4, 8 and 12 the live picture, bits 16 and 20 what the firmware
+draws. `0x1553d58` writes it for every picture. At start-up the live picture
+comes on 0.1 s earlier in the emulator, and visibly earlier on the camera.
+`hook_planes` in `entry.S` holds it back until the splash screen is there, for
+240 pictures at most.
+
+**Switching off.** The firmware sets `0x2a2c8dc` (`boPowKeyStatus` in its log)
+when the switch is turned off and `0x2a2c8d8` (`boAutoPowOffStatus`) when the
+camera goes off by itself, in the emulator 80 ms after the switch. The power
+goes 1.6 s after the switch, and the last picture is drawn at about 0.9 s. In
+between the screen is dark, except for about 50 ms of the page "Sensor
+cleaning", if the camera is set to clean the sensor when it is switched off. The
+number of what is drawn is at `0x5f8dfb8`: 712 is the dark screen, 717 that page.
+`0x64f21b8`, called from `0x609196c`, finishes every picture. An element added
+just before that call appears in the same picture (`bye.h`).
+
+**Storing and cleaning.** Each number of what is drawn has 64 bytes at
+`0x651e5f0 + 64 * number`; the first word is the function that draws it. The
+window "Storing" comes from `0x61b294c` or `0x61b2e68`, under nine numbers from
+201 to 247. A photo with clarity other than 0 shows it. Then 208, a black screen,
+follows for about 0.4 s in the emulator. When the sensor is cleaned from the
+menu, 717 is followed by the firmware's dark screen 712 and by 714. `0x609a234`
+draws the wheel of dots on top of any of them (`busy.h`).
+
+**Frames over the live picture.** `0x64f4dfc` puts a frame on a list, and
+`0x159dea8` turns it into an outline: letters for the steps (`M` move, `L` line,
+`C` curve, `E` close) and a row of floats, 8 for line width and colours, one for
+the number of steps, then the points. Kind 0 is a whole frame, kind 1 only its
+corners. The colour that counts is not the one in the outline but in the block
+of the line, at `+0x18` (`frames.h`).
+
+**Text has a greatest size.** In the viewfinder, which has 1.6 times as many
+pixels, a text 102 pixels high is left out without a message. One of 96 is drawn.
+
+**One function draws everything.** `0x6094410` gets each element, 0x68 bytes:
+
+| Offset           | Meaning                                                      |
+| ---------------- | ------------------------------------------------------------ |
+| `+0x08`          | image or text number, `0xff000000` for a rectangle           |
+| `+0x10`          | pointer to a string                                          |
+| `+0x18`          | kind: 13 image or rectangle, 14 full screen, 15 and up texts |
+| `+0x1c`, `+0x1e` | position                                                     |
+| `+0x24`, `+0x26` | width and height                                             |
+| `+0x48`          | layer; 1 is in front                                         |
+| `+0x4c`          | opacity, blue, green, red                                    |
+
+Text is measured at `0x64f921c` and drawn into a buffer at `0x64f92fc`. The
+focus frame has its own path, `0x64f4dfc`.
+
+**Menu state.** The structure at `0x263ef30` holds the page (`[2]`), the row
+(`[3]`), the visible row (`[4]`) and the rows scrolled away (`[6]`). Opening a
+page (`0x2dd4c9c`) asks `0x303d07c` for the row remembered for it; the answer
+`0x7ffffffe` means none.
+
+**Menu pages.** A page is 0x38 bytes: number, kind, setting, then at `+0x18` its
+parent, at `+0x20` its items and at `+0x28` their names. An item is 16 bytes, a
+number and the page behind it. The number `0x7ffffffe` without a page ends the
+list. Two tables lead to the pages, by number (`0x193e1e0`) and by entry
+(`0x1db2460`).
+
+- There are three menus with a root each: photo `0x19dfc18`, movie `0x194d270`
+  and playback `0x1967088`. Each has its own Setup page, and all three share one
+  list of items. A shorter list for the photo menu therefore needs to be put
+  back for the other two.
+- The categories from Image to Movie are one part of the menu, Setup and Network
+  the second, which is loaded on the way there. An item opens nothing while the
+  other part is loaded.
+- The pages in `0x19…` are read-only for code that runs later, those from
+  `0x1db5000` on are writable. `simple.h` changes the second kind in place and
+  gives the firmware copies of the first.
+- Down at the end of a page of Setup goes on to the next page in Setup's list.
+- The firmware finds the selected row again by its item. Two rows with the same
+  item are therefore one row to it.
+
+**The remembered category exists twice.** `0x297b9b4` holds the category the
+menu opens with. The firmware restores it now and then from a second copy of the
+settings at `0x284cae8`, also between the key press and the opening. Changing
+only the first works most of the time.
+
+**Movie mode.** The drive mode at `0x29e5bc0` is `0x2d`. The flag at
+`0x2a89c24` changes only when the movie menu opens.
+
+**Keys.** `0x15fcf20`, called from `0x30f91dc`, gets each key: 60 up, 62 right,
+64 down, 66 left, plus `0x400` while held and `0x800` when released.
+
+## Files
+
+| File                                          | Contents                                           |
+| --------------------------------------------- | -------------------------------------------------- |
+| `build.py`                                    | hooks, palette, two-pass link, the patch           |
+| `entry.S`, `menu.c`                           | entries from the firmware, menu, keys              |
+| `start.h`, `accent.h`, `change.h`             | start page, accent colour, moving the selection    |
+| `menu.json`, `menu.py`, `simple.h`            | what the simple menu shows, its tables, its pages  |
+| `list.h`, `values.h`, `sliders.h`, `wheels.h` | rows, their values, and the choices                |
+| `photo.h`, `movie.h`, `info.h`, `quick.h`     | live view, movies, information display, quick menu |
+| `playback.h`, `film.h`, `fade.h`              | playback, films and splash screen, transitions     |
+| `bye.h`, `busy.h`                             | the goodbye, storing a photo, cleaning the sensor  |
+| `frames.h`                                    | focus and subject frames over the live picture     |
+| `text.c`, `font.py`, `font.generated.h`       | the type renderer and its outlines                 |
+| `brand.h`, `mark.py`                          | the mark, its outlines and the version             |
+| `icons.py`, `images.py`, `names.py`           | generators for icons, image numbers and word lists |
+| `unpack.c`, `interface.ld`                    | LZMA and the memory layout                         |
+| [`install/`](install/)                        | cards to try and to install it without a compiler  |
+
+The splash screen is drawn in `film.h`.
+
+## Check it
+
+```sh
+python3 camera/x-e5/test_interface.py
+```
+
+The tests need no firmware. Those that build are skipped without clang and
+`ld.lld`. The check of `font.generated.h` needs fontTools and
+`Geist-variable.ttf` (SHA-256
+`73894e0448cae90a92b6c2f8732b7bb9acb7b94c418bff559dad4a18e1de9659`) beside it.
+
+`build.py --log` adds a ring of the last keys and pages at `0xf40e80`, for the
+emulator's memory dumps.
+
+To compare a page with the firmware's own, write `0xffffffff` to `data_state`
+(its address is in `work/interface.elf`): the interface stops drawing until the
+next start.
+
+The emulator's `hypervisor` engine sometimes stops responding when the menu
+moves from Setup to Movie. The firmware's own menu did the same in 6 of 18 runs.
+The `unicorn` engine did not.
+
+## Credit and licence
+
+This directory is under the [GNU General Public License, version 2](../../LICENSE),
+like the [FujiMod](https://github.com/openfugaku/openfugaku-tools) tools that it is
+started and tested with.
+
+Geist is by the Geist Project Authors, under the SIL Open Font License 1.1
+([`Geist-OFL.txt`](Geist-OFL.txt)); `font.generated.h` contains its outlines and
+stays under that license.
+
+The mark is the letter ƒ of
+[Newsreader](https://github.com/productiontype/Newsreader) Italic by the
+Newsreader Project Authors, under the same license
+([`Newsreader-OFL.txt`](Newsreader-OFL.txt)); `mark.py` contains its outlines and
+stays under that license.
+
+[`d518c608`]: https://github.com/teiermobi/openfugaku-tools/commit/d518c608f3b4b58c175b2acd86f92c9f4990d6ec
+[`17a70e7c`]: https://github.com/openfugaku/openfugaku-tools/commit/17a70e7c00bff3af8b36521dbb5221f7447d5d7b
+[`d08c9e0f`]: https://github.com/teiermobi/openfugaku-tools/commit/d08c9e0fe6dd80797dda403ac519be7fcb38b0b3
+[`8be307d0`]: https://github.com/teiermobi/openfugaku-tools/commit/8be307d0eca365d572cc16a8a4b7918dbb2ed2c6
+[`b2271c4e`]: https://github.com/teiermobi/openfugaku-tools/commit/b2271c4e130fc68bd6f4554fc5a4f94707afd365
+[`0e38b591`]: https://github.com/teiermobi/openfugaku-tools/commit/0e38b5918d431979de63bc0744131b5b134ad2f1

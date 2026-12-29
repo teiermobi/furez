@@ -1,0 +1,16 @@
+{
+  "name": "@frs/application",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "What the app does: read and write the camera with a backup and a check, the library, import and export.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@frs/domain": "*"
+  }
+}

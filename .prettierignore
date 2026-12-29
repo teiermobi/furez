@@ -1,0 +1,7 @@
+node_modules
+.vite
+out
+coverage
+packages/bridge-swift
+package-lock.json
+camera

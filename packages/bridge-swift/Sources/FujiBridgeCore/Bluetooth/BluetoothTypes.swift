@@ -1,0 +1,122 @@
+import Foundation
+
+/// The parts of the camera's Bluetooth profile the bridge uses (cameras with the newer, encrypted pairing).
+public enum FujiService: String, CaseIterable, Sendable {
+    case pairing = "123D8F06-62A1-4935-9322-833C531EE225"
+    case files = "AF854C2E-B214-458E-97E2-912C4ECF2CB8"
+    case requests = "6514EB81-4E8F-458D-AA2A-E691336CDFAC"
+    case states = "4C0020FE-F3B6-40DE-ACC9-77D129067B14"
+    case deviceInformation = "180A"
+
+    /// Services a camera names in its advertisement while it waits for a computer or phone.
+    public static let advertised = [
+        "804DAA8E-FFEB-4AB3-8E75-6EDD7303208D",
+        "123D8F06-62A1-4935-9322-833C531EE225",
+        "A9D2B304-E8D6-4902-8336-352B772D7597",
+        "AF854C2E-B214-458E-97E2-912C4ECF2CB8",
+        "117C4142-EDD4-4C77-8696-DD18EEBB770A",
+    ]
+}
+
+/// Device Information also holds the serial number (2A25). The bridge has no name for it on purpose: it never reads it.
+public enum FujiCharacteristic: String, CaseIterable, Sendable {
+    case model = "2A24"
+    case firmware = "2A26"
+    case pairingStatus = "F557D96B-8284-4667-8793-B971C1DECA2A"
+    case clientName = "85B9163E-62D1-49FF-A6F5-054B4630D4A1"
+    case backupRequest = "F14E7A88-6F57-4872-A69B-B47EF3295C9B"
+    case restoreRequest = "F1897EB9-A9AA-40F0-8CE6-2FA7915BC459"
+    case backupState = "11438C83-CFB0-4511-841B-759E0D2321C8"
+    case restoreState = "4B3A413C-230F-42BC-B3ED-B1DB2EADEE82"
+    case chunkSize = "7F3400FE-17E7-4B80-8A0E-81B0343C1B49"
+    case fileIndex = "051DD980-DF9D-4472-A2E1-35811DD24EE1"
+    case fileInformation = "C922AC69-9480-4348-8F4B-9EE29BC30D1D"
+    case chunk = "AC0C799A-FA6C-4DF5-BBC5-BB95CCE7E6EA"
+    case transferState = "2E27ED9F-5506-41CD-BA48-DAC06669AD95"
+    case transferResult = "68052E8A-FB91-404F-8847-0EB4BE24308C"
+}
+
+public enum BluetoothPower: String, Codable, Sendable {
+    case unknown, on, off, denied, unsupported
+}
+
+/// A camera that can be connected. `id` is made by macOS for this Mac and says nothing about the camera; the
+/// advertised name holds part of the serial number and stays in the adapter.
+public struct BluetoothFinding: Codable, Equatable, Sendable {
+    public var id: String
+    public var model: String
+    public var signal: Int
+
+    public init(id: String, model: String, signal: Int) {
+        self.id = id
+        self.model = model
+        self.signal = signal
+    }
+
+    private static let models = [
+        "X-E5", "X100VI", "X-T50", "X-T5", "X-T30 III", "X-M5", "X-S20", "X-H2S", "X-H2", "X-Pro3", "X-T4", "X-E4",
+        "GFX100RF", "GFX100S II", "GFX100 II", "GFX50S II", "GFX100S", "GFX100",
+    ].sorted { $0.count > $1.count }
+
+    /// Whether an advertisement comes from a Fujifilm camera with the encrypted pairing: Fujifilm's company number and
+    /// type 1, or one of its services.
+    public static func isCamera(manufacturerData: Data?, services: [String]) -> Bool {
+        manufacturerData?.starts(with: [0xD8, 0x04, 0x01]) == true
+            || services.contains { FujiService.advertised.contains($0.uppercased()) }
+    }
+
+    /// The model in an advertised name such as "1234X-E5-1234", without the body's own part.
+    public static func model(inAdvertisedName name: String?) -> String {
+        guard let name else { return "Fujifilm-Kamera" }
+        return models.first { name.localizedCaseInsensitiveContains($0) } ?? "Fujifilm-Kamera"
+    }
+}
+
+public struct BluetoothIdentity: Codable, Equatable, Sendable {
+    public var model: String
+    public var firmware: String
+
+    public init(model: String, firmware: String) {
+        self.model = model
+        self.firmware = firmware
+    }
+}
+
+/// What a link reports. The session turns it into a `BridgeError` once it knows what it means at that point.
+public enum LinkError: Error, Equatable, Sendable {
+    /// The camera wants an encrypted link; while the six digits are being compared, every read ends like this.
+    case notEncrypted
+    /// Camera and Mac no longer agree on their pairing.
+    case pairingLost
+    case closed
+    case timeout
+    case failed(String)
+}
+
+/// One Bluetooth connection to a camera. The real one wraps CoreBluetooth; tests pass a fake.
+public protocol GattLink: Sendable {
+    /// Connects and finds the characteristics. Can be called again after the camera has dropped the link.
+    func open() async throws
+    func close() async
+    var isOpen: Bool { get async }
+    /// Bytes that fit into one write.
+    var writeLimit: Int { get async }
+    func has(_ characteristic: FujiCharacteristic) async -> Bool
+    func read(_ characteristic: FujiCharacteristic) async throws -> Data
+    /// Returns after the camera has acknowledged it.
+    func write(_ data: Data, to characteristic: FujiCharacteristic) async throws
+    /// Returns once the camera has confirmed the subscription; forgets what it reported before.
+    func subscribe(to characteristic: FujiCharacteristic) async throws
+    /// The next report of a subscribed characteristic, in order; none is lost between two calls.
+    func next(_ characteristic: FujiCharacteristic, within timeout: Duration) async throws -> Data
+}
+
+/// Bluetooth on this Mac.
+public protocol BluetoothRadio: Sendable {
+    /// The first call starts Bluetooth, and macOS may ask the person for permission. Waits a moment for an answer other
+    /// than unknown.
+    func power() async -> BluetoothPower
+    func scan(for duration: Duration) async throws -> [BluetoothFinding]
+    /// Nil when macOS no longer knows the id.
+    func link(to id: String) async -> (any GattLink)?
+}

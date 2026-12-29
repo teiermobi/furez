@@ -1,0 +1,468 @@
+import { readFile, stat, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
+import type { z } from 'zod';
+import { err, ok } from '@frs/domain';
+import {
+  inCardReaderMode,
+  type BluetoothPlan,
+  type BluetoothService,
+  type CameraService,
+  type LibraryService,
+  type SimulatedCamera,
+  type WritePlan,
+} from '@frs/application';
+import {
+  INPUTS,
+  type AppError,
+  type AppInfo,
+  type AppSettings,
+  type CameraView,
+  type Channel,
+  type EventName,
+  type Events,
+  type Outputs,
+  type Reply,
+  type WritePlanView,
+} from '../shared/api';
+import { INVOKE } from '../shared/channels';
+import { ClaudeUnavailable, suggestWithClaude } from './claude';
+import { InterfaceError } from './interface/format';
+import type { InterfaceService } from './interface/service';
+import { recipesToPdf } from './pdf';
+import { PHOTO_EXTENSIONS, type PhotoReader } from './photos';
+import type { SecretStore } from './secrets';
+import type { ShotSources } from './shot-sources';
+
+export interface AppContext {
+  version: string;
+  simulator: SimulatedCamera | undefined;
+  bridgeState: () => AppInfo['bridge'];
+  camera: CameraService;
+  bluetooth: BluetoothService;
+  library: LibraryService;
+  photos: PhotoReader;
+  shots: ShotSources;
+  interface: InterfaceService;
+  secrets: SecretStore;
+  settings: { get(): Promise<AppSettings>; set(next: AppSettings): Promise<AppSettings> };
+  window: () => BrowserWindow | undefined;
+  send: <E extends EventName>(name: E, payload: Events[E]) => void;
+  /** Called with the plan id while a plan executes, so progress can be reported. */
+  executing: (planId: string | undefined) => void;
+  log: (message: string) => void;
+}
+
+type Handlers = {
+  [C in Channel]: (
+    input: z.output<(typeof INPUTS)[C]>,
+    event: IpcMainInvokeEvent,
+  ) => Promise<Reply<Outputs[C]>>;
+};
+
+const MAX_TEXT_FILE = 2 * 1024 * 1024;
+/** Write previews kept at once: a newer preview of the same slot does not break one still on screen. */
+const MAX_PLANS = 4;
+const EXIF_EXTENSIONS = new Set(['.jpg', '.jpeg', '.raf', '.heic', '.heif', '.tif', '.tiff', '.dng']);
+const RECIPE_EXTENSIONS = ['fujirecipe', 'json', 'txt'];
+
+const fail = (kind: AppError['kind'], message: string, detail?: string): Reply<never> =>
+  err(detail === undefined ? { kind, message } : { kind, message, detail });
+
+/** A card the window still shows, ejected meanwhile. */
+const cardGone = (): AppError => ({
+  kind: 'MEDIA_UNAVAILABLE',
+  message: 'Diese Karte ist nicht mehr eingelegt.',
+});
+
+/** One line in the log for everything that writes over Bluetooth: what, and how it went. Details hold offsets only. */
+async function logged<T>(context: AppContext, what: string, work: Promise<Reply<T>>): Promise<Reply<T>> {
+  const reply = await work;
+  const outcome = reply.ok ? 'gut' : `${reply.error.kind} (${reply.error.detail ?? reply.error.message})`;
+  context.log(`Bluetooth, ${what}: ${outcome}`);
+  return reply;
+}
+
+/** Runs a step for the camera's interface; its own failures are told as they are. */
+async function told<T>(context: AppContext, action: () => Promise<T>): Promise<Reply<T>> {
+  try {
+    return ok(await action());
+  } catch (error) {
+    if (!(error instanceof InterfaceError)) throw error;
+    context.log(`Oberfläche: ${error.message}${error.detail === undefined ? '' : ` (${error.detail})`}`);
+    return fail('INTERFACE', error.message, error.detail);
+  }
+}
+
+/** Previews by id. Only the newest stay valid; older ones expire. */
+class Plans<T extends { id: string }> {
+  private readonly plans = new Map<string, T>();
+
+  keep(plan: T): void {
+    this.plans.set(plan.id, plan);
+    for (const old of [...this.plans.keys()].slice(0, -MAX_PLANS)) this.plans.delete(old);
+  }
+
+  /** Every preview can be carried out once. */
+  take(id: string): T | undefined {
+    const plan = this.plans.get(id);
+    this.plans.delete(id);
+    return plan;
+  }
+}
+
+export function registerIpc(context: AppContext, trusted: (event: IpcMainInvokeEvent) => boolean): void {
+  const handlers = createHandlers(context);
+  ipcMain.handle(INVOKE, async (event, channel: unknown, payload: unknown): Promise<Reply<unknown>> => {
+    if (!trusted(event)) return fail('INTERNAL', 'Unbekannter Absender.');
+    if (typeof channel !== 'string' || !Object.hasOwn(INPUTS, channel))
+      return fail('INVALID_PARAMS', 'Unbekannter Aufruf.');
+    const name = channel as Channel;
+    const parsed = INPUTS[name].safeParse(payload);
+    if (!parsed.success)
+      return fail(
+        'INVALID_PARAMS',
+        'Ungültige Eingabe.',
+        parsed.error.issues.map((issue) => issue.message).join('; '),
+      );
+    try {
+      const handler = handlers[name] as (
+        input: unknown,
+        event: IpcMainInvokeEvent,
+      ) => Promise<Reply<unknown>>;
+      return await handler(parsed.data, event);
+    } catch (error) {
+      context.log(`${name}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+      return fail(
+        'INTERNAL',
+        'Etwas ist schiefgegangen. Details stehen im Protokoll.',
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  });
+}
+
+function createHandlers(context: AppContext): Handlers {
+  const { camera, bluetooth, library } = context;
+  const plans = new Plans<WritePlan>();
+  const bluetoothPlans = new Plans<BluetoothPlan>();
+  const stalePlan = (): Reply<never> => fail('STALE_PLAN', 'Die Vorschau ist abgelaufen. Bitte neu laden.');
+  /** Carries a preview out while the window is told each step. */
+  const carryOut = async <T>(planId: string, execute: () => Promise<Reply<T>>): Promise<Reply<T>> => {
+    context.executing(planId);
+    try {
+      const outcome = await execute();
+      if (outcome.ok) context.send('write.step', { planId, step: 'done' });
+      return outcome;
+    } finally {
+      context.executing(undefined);
+    }
+  };
+  return {
+    'app.info': async () =>
+      ok({
+        version: context.version,
+        simulator: context.simulator !== undefined,
+        bridge: context.bridgeState(),
+        claudeKey: await context.secrets.has(),
+      }),
+    'settings.get': async () => ok(await context.settings.get()),
+    'settings.set': async (input) => ok(await context.settings.set(input)),
+    'claude.setKey': async (input) => {
+      await context.secrets.set(input.key);
+      return ok(true);
+    },
+    'claude.clearKey': async () => {
+      await context.secrets.clear();
+      return ok(true);
+    },
+    'claude.suggest': async (input) => {
+      try {
+        const analysis = await context.photos.analyze(input.paths);
+        const images = await Promise.all(input.paths.map((file) => context.photos.forClaude(file)));
+        const stats = analysis.photos.find((photo) => photo.stats)?.stats;
+        const look = await suggestWithClaude(await context.secrets.get(), {
+          images,
+          ...(stats ? { stats } : {}),
+          ...(input.wish ? { wish: input.wish } : {}),
+        });
+        return ok(look);
+      } catch (error) {
+        if (error instanceof ClaudeUnavailable) return fail('CLAUDE', error.message);
+        throw error;
+      }
+    },
+
+    'library.list': async () => ok(await library.list()),
+    'library.create': async (input) => ok(await library.add({ name: input.name })),
+    'library.save': async (input) => ok(await library.update(input)),
+    'library.duplicate': async (input) => ok((await library.duplicate(input.id)) ?? null),
+    'library.remove': async (input) => {
+      await library.remove(input.id);
+      return ok(true as const);
+    },
+    'library.importFiles': async (input) => {
+      const previews = [];
+      for (const file of input.paths) {
+        const name = path.basename(file);
+        if (EXIF_EXTENSIONS.has(path.extname(file).toLowerCase())) {
+          previews.push(library.previewExif(file, await context.photos.tags(file)));
+          continue;
+        }
+        const info = await stat(file);
+        if (info.size > MAX_TEXT_FILE) {
+          previews.push({
+            format: 'text' as const,
+            recipes: [],
+            issues: [],
+            error: `${name} ist zu groß für eine Rezeptdatei.`,
+          });
+          continue;
+        }
+        previews.push(await library.previewImport(name, await readFile(file, 'utf8')));
+      }
+      return ok(previews);
+    },
+    'library.importText': async (input) => ok(await library.previewImport('Eingefügter Text', input.text)),
+    'library.accept': async (input) =>
+      ok(await library.accept({ format: 'text', recipes: input.recipes, issues: [] })),
+    'library.export': async (input) => {
+      const all = await library.list();
+      const recipes = all.filter((recipe) => input.ids.includes(recipe.id));
+      const window = context.window();
+      if (input.format === 'pdf') {
+        const options = {
+          defaultPath: recipes.length === 1 && recipes[0] ? `${recipes[0].name}.pdf` : 'Rezepte.pdf',
+        };
+        const target = window
+          ? await dialog.showSaveDialog(window, options)
+          : await dialog.showSaveDialog(options);
+        if (target.canceled || !target.filePath) return fail('CANCELLED', 'Abgebrochen.');
+        await writeFile(target.filePath, await recipesToPdf(recipes));
+        return ok({ saved: [target.filePath] });
+      }
+      const files = await library.exportRecipes(recipes, input.format);
+      const [single] = files;
+      if (files.length === 1 && single) {
+        const target = window
+          ? await dialog.showSaveDialog(window, { defaultPath: single.fileName })
+          : await dialog.showSaveDialog({ defaultPath: single.fileName });
+        if (target.canceled || !target.filePath) return fail('CANCELLED', 'Abgebrochen.');
+        await writeFile(target.filePath, single.content, 'utf8');
+        return ok({ saved: [target.filePath] });
+      }
+      const options = {
+        properties: ['openDirectory', 'createDirectory'] as ('openDirectory' | 'createDirectory')[],
+        buttonLabel: 'Hier sichern',
+      };
+      const folder = window
+        ? await dialog.showOpenDialog(window, options)
+        : await dialog.showOpenDialog(options);
+      const [directory] = folder.filePaths;
+      if (folder.canceled || !directory) return fail('CANCELLED', 'Abgebrochen.');
+      const saved: string[] = [];
+      for (const file of files) {
+        const target = path.join(directory, file.fileName);
+        await writeFile(target, file.content, 'utf8');
+        saved.push(target);
+      }
+      return ok({ saved });
+    },
+    'library.fromSlot': async (input) => {
+      const recipe = library.fromCamera(input.name, input.settings, input.slot);
+      return ok(await library.update(recipe));
+    },
+    'library.fromLook': async (input) => {
+      const recipe = library.create({
+        name: input.name,
+        settings: input.settings,
+        advice: input.advice,
+        notes: input.notes,
+        source: { kind: input.source },
+      });
+      return ok(await library.update(recipe));
+    },
+
+    'photos.choose': async (input) => {
+      const window = context.window();
+      const options = {
+        properties: ['openFile', 'multiSelections'] as ('openFile' | 'multiSelections')[],
+        filters:
+          input.kind === 'photos'
+            ? [{ name: 'Fotos', extensions: PHOTO_EXTENSIONS }]
+            : [{ name: 'Rezepte und Fotos', extensions: [...RECIPE_EXTENSIONS, ...PHOTO_EXTENSIONS] }],
+      };
+      const chosen = window
+        ? await dialog.showOpenDialog(window, options)
+        : await dialog.showOpenDialog(options);
+      return ok(chosen.canceled ? [] : chosen.filePaths);
+    },
+    'photos.analyze': async (input) => ok(await context.photos.analyze(input.paths)),
+
+    'camera.overview': async () => {
+      const overview = await camera.overview();
+      if (!overview.ok) return overview;
+      if (!overview.value) return ok(null);
+      const { status, identity, lens, customSlots, fsSlots, unverifiedFirmware } = overview.value;
+      const view: CameraView = {
+        model: status.model,
+        firmware: status.firmware,
+        serialMasked: identity.serialMasked,
+        lens,
+        usbMode: status.usbMode.label,
+        usbModeOk: status.usbMode.allowsSettingsAccess,
+        cardReader: inCardReaderMode(status.usbMode),
+        customSlots,
+        fsSlots,
+        unverifiedFirmware,
+      };
+      return ok(view);
+    },
+    'camera.customSlots': async () => {
+      const slots = await camera.readCustomSlots();
+      return slots.ok
+        ? ok(
+            slots.value.map((slot) => ({
+              index: slot.index,
+              label: slot.label,
+              name: slot.name,
+              settings: slot.settings,
+              issues: slot.issues,
+            })),
+          )
+        : slots;
+    },
+    'camera.fsSlots': async () => camera.readFsSlots(),
+    'camera.prepare': async (input) => {
+      const recipe = (await library.list()).find((entry) => entry.id === input.recipeId);
+      if (!recipe) return fail('INVALID_PARAMS', 'Dieses Rezept gibt es nicht mehr.');
+      const number = Number(input.target.replace(/^\D+/, ''));
+      const prepared = input.target.startsWith('FS')
+        ? await camera.prepareFsWrite(number - 1, recipe)
+        : await camera.prepareCustomWrite(number, recipe);
+      if (!prepared.ok) return prepared;
+      const plan = prepared.value;
+      plans.keep(plan);
+      const view: WritePlanView = {
+        id: plan.id,
+        kind: plan.kind,
+        label: plan.label,
+        recipeName: plan.recipeName,
+        currentSettings: plan.currentSettings,
+        target: plan.target,
+        changes: plan.changes,
+        kept: plan.kind === 'fsSlot' ? plan.kept : [],
+        unsupported: plan.kind === 'fsSlot' ? plan.unsupported : [],
+        cameraName: plan.cameraName,
+        currentName: (plan.kind === 'fsSlot' ? plan.currentName : plan.current.name) ?? undefined,
+        nameChanges: plan.nameChanges,
+        turnsOn: plan.kind === 'fsSlot' && plan.turnsOn,
+      };
+      return ok(view);
+    },
+    'camera.execute': async (input) => {
+      const plan = plans.take(input.planId);
+      return plan ? carryOut(plan.id, () => camera.execute(plan)) : stalePlan();
+    },
+    'camera.backup': async () => camera.backupNow('Manuell gesichert'),
+    'camera.backups': async () => ok(await camera.listBackups()),
+    'camera.restore': async (input) => camera.restoreBackup(input.backupId),
+    'camera.pending': async () => ok(await camera.pendingOperations()),
+    'camera.recover': async (input) => camera.recover(input.operationId),
+    'camera.dismiss': async (input) => {
+      await camera.dismiss(input.operationId);
+      return ok(true as const);
+    },
+
+    'shots.sources': () => Promise.resolve(ok(context.shots.list())),
+    'shots.list': async (input) => {
+      const source = context.shots.service(input.source);
+      if (!source)
+        return ok({ state: 'unavailable', message: 'Diese Karte ist nicht mehr eingelegt.', shots: [] });
+      return source.list();
+    },
+    'shots.details': async (input) => {
+      const source = context.shots.service(input.source);
+      return source ? source.details(input.id) : err(cardGone());
+    },
+    'shots.apps': async (input) => ok(await context.shots.apps.list(input.formats)),
+    'shots.open': async (input) => {
+      const source = context.shots.service(input.source);
+      if (!source) return err(cardGone());
+      const opened = await source.open(input.ids, input.formats, input.app);
+      return opened.ok ? ok({ files: opened.value }) : opened;
+    },
+    'shots.reveal': async (input) => {
+      const source = context.shots.service(input.source);
+      if (!source) return err(cardGone());
+      const copied = await source.copy(input.ids, input.formats);
+      if (!copied.ok) return copied;
+      const [first] = copied.value;
+      if (first) shell.showItemInFolder(first);
+      return ok({ files: copied.value });
+    },
+
+    'bluetooth.status': async () => {
+      const overview = await bluetooth.overview();
+      if (!overview.ok) return overview;
+      const { state, stage, reconnected, pending, busy } = overview.value;
+      return ok({
+        power: state.power,
+        camera: state.camera,
+        stage: stage ?? null,
+        reconnected,
+        pending: pending ?? null,
+        busy,
+      });
+    },
+    'bluetooth.scan': () => bluetooth.scan(),
+    'bluetooth.connect': (input) => bluetooth.connect(input.id),
+    'bluetooth.disconnect': async () => {
+      await bluetooth.disconnect();
+      return ok(true as const);
+    },
+    'bluetooth.tryOut': () => logged(context, 'Probe', bluetooth.tryOut()),
+    'bluetooth.confirm': () => logged(context, 'Vergleich nach dem Einschalten', bluetooth.confirmTrial()),
+    'bluetooth.slots': () => bluetooth.readSlots(),
+    'bluetooth.prepare': async (input) => {
+      const recipe = (await library.list()).find((entry) => entry.id === input.recipeId);
+      if (!recipe) return fail('INVALID_PARAMS', 'Dieses Rezept gibt es nicht mehr.');
+      const prepared = await bluetooth.prepare(input.target, recipe);
+      if (!prepared.ok) return prepared;
+      bluetoothPlans.keep(prepared.value);
+      const { id, label, recipeName, cameraName, currentName, nameChanges, turnsOn } = prepared.value;
+      const { currentSettings, target, changes, kept, unsupported } = prepared.value;
+      return ok({
+        id,
+        kind: label.startsWith('FS') ? 'fsSlot' : 'customSlot',
+        label,
+        recipeName,
+        cameraName,
+        currentName,
+        nameChanges,
+        turnsOn,
+        currentSettings,
+        target,
+        changes,
+        kept,
+        unsupported,
+      });
+    },
+    'bluetooth.execute': async (input) => {
+      const plan = bluetoothPlans.take(input.planId);
+      if (!plan) return stalePlan();
+      return carryOut(plan.id, () => logged(context, plan.label, bluetooth.execute(plan)));
+    },
+    'bluetooth.recover': (input) => logged(context, 'Backup zurück', bluetooth.recover(input.operationId)),
+    'bluetooth.dismiss': async (input) => {
+      await bluetooth.dismiss(input.operationId);
+      return ok(true as const);
+    },
+
+    'interface.status': () => told(context, () => context.interface.status()),
+    'interface.check': () => told(context, () => context.interface.check()),
+    'interface.download': () => told(context, () => context.interface.download()),
+    'interface.write': (input) => told(context, () => context.interface.write(input.card)),
+    'interface.confirm': (input) => told(context, () => context.interface.confirm(input.version)),
+  };
+}

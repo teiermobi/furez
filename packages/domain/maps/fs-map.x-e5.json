@@ -1,0 +1,309 @@
+{
+  "schema": 1,
+  "model": "X-E5",
+  "fileSize": 70524,
+  "slots": ["FS1", "FS2", "FS3"],
+  "firmware": {
+    "verifiedBySource": ["1.12"],
+    "verifiedHere": []
+  },
+  "checksum": {
+    "offset": 288,
+    "kind": "additive-u32le",
+    "excluded": [[63164, 63273]]
+  },
+  "volatile": [
+    [288, 289],
+    [5956, 5960],
+    [63168, 63173],
+    [63268, 63269]
+  ],
+  "recipeSwitch": {
+    "offsets": [34500, 34506],
+    "step": 1,
+    "on": 1
+  },
+  "names": {
+    "offset": 5964,
+    "magic": "FZN1",
+    "step": 32,
+    "maxLength": 25
+  },
+  "fields": [
+    {
+      "key": "filmSimulation",
+      "offset": 1991,
+      "step": 3,
+      "size": 1,
+      "evidence": "source",
+      "decode": {
+        "labels": {
+          "1": "provia",
+          "2": "astia",
+          "4": "velvia",
+          "6": "sepia",
+          "9": "monochrome",
+          "10": "monochromeR",
+          "11": "monochromeYe",
+          "12": "monochromeG",
+          "13": "proNegStd",
+          "14": "proNegHi",
+          "15": "classicChrome",
+          "16": "classicNeg",
+          "17": "nostalgicNeg",
+          "18": "realaAce",
+          "19": "eterna",
+          "20": "eternaBleachBypass",
+          "22": "acros",
+          "23": "acrosR",
+          "24": "acrosYe",
+          "25": "acrosG"
+        }
+      }
+    },
+    {
+      "key": "whiteBalanceKelvin",
+      "offset": 34704,
+      "step": 2,
+      "size": 2,
+      "evidence": "source",
+      "decode": {
+        "linear": {
+          "scale": 1,
+          "offset": 0
+        }
+      }
+    },
+    {
+      "key": "whiteBalance",
+      "offset": 34716,
+      "step": 1,
+      "size": 1,
+      "evidence": "source",
+      "decode": {
+        "labels": {
+          "0": "auto",
+          "3": "daylight",
+          "4": "shade",
+          "5": "fluorescent1",
+          "6": "fluorescent2",
+          "7": "fluorescent3",
+          "8": "incandescent",
+          "9": "underwater",
+          "10": "kelvin"
+        }
+      }
+    },
+    {
+      "key": "noiseReduction",
+      "offset": 34722,
+      "step": 1,
+      "size": 1,
+      "evidence": "source",
+      "decode": {
+        "linear": {
+          "scale": 1,
+          "offset": -4
+        }
+      }
+    },
+    {
+      "key": "clarity",
+      "offset": 34728,
+      "step": 1,
+      "size": 1,
+      "evidence": "source",
+      "decode": {
+        "linear": {
+          "scale": 1,
+          "offset": -6
+        }
+      }
+    },
+    {
+      "key": "monochromaticWarmCool",
+      "offset": 34731,
+      "step": 1,
+      "size": 1,
+      "evidence": "here",
+      "decode": {
+        "linear": {
+          "scale": -1,
+          "offset": 18
+        }
+      }
+    },
+    {
+      "key": "monochromaticMagentaGreen",
+      "offset": 34737,
+      "step": 1,
+      "size": 1,
+      "evidence": "here",
+      "decode": {
+        "linear": {
+          "scale": -1,
+          "offset": 18
+        }
+      }
+    },
+    {
+      "key": "dynamicRange",
+      "offset": 34743,
+      "step": 1,
+      "size": 1,
+      "evidence": "source",
+      "decode": {
+        "labels": {
+          "0": "auto",
+          "1": "dr100",
+          "2": "dr200",
+          "3": "dr400"
+        }
+      }
+    },
+    {
+      "key": "color",
+      "offset": 34752,
+      "step": 1,
+      "size": 1,
+      "evidence": "source",
+      "decode": {
+        "linear": {
+          "scale": -1,
+          "offset": 7
+        }
+      }
+    },
+    {
+      "key": "sharpness",
+      "offset": 34758,
+      "step": 1,
+      "size": 1,
+      "evidence": "source",
+      "decode": {
+        "linear": {
+          "scale": -1,
+          "offset": 4
+        }
+      }
+    },
+    {
+      "key": "highlight",
+      "offset": 34764,
+      "step": 1,
+      "size": 1,
+      "evidence": "source",
+      "decode": {
+        "linear": {
+          "scale": 0.5,
+          "offset": -2
+        }
+      }
+    },
+    {
+      "key": "shadow",
+      "offset": 34770,
+      "step": 1,
+      "size": 1,
+      "evidence": "source",
+      "decode": {
+        "linear": {
+          "scale": 0.5,
+          "offset": -2
+        }
+      }
+    },
+    {
+      "key": "colorChrome",
+      "offset": 34776,
+      "step": 1,
+      "size": 1,
+      "evidence": "source",
+      "decode": {
+        "labels": {
+          "0": "off",
+          "1": "weak",
+          "2": "strong"
+        }
+      }
+    },
+    {
+      "key": "colorChromeBlue",
+      "offset": 34779,
+      "step": 1,
+      "size": 1,
+      "evidence": "source",
+      "decode": {
+        "labels": {
+          "0": "off",
+          "1": "weak",
+          "2": "strong"
+        }
+      }
+    },
+    {
+      "key": "grainStrength",
+      "offset": 34782,
+      "step": 1,
+      "size": 1,
+      "evidence": "source",
+      "decode": {
+        "labels": {
+          "0": "strong",
+          "1": "weak",
+          "2": "off"
+        }
+      }
+    },
+    {
+      "key": "grainSize",
+      "offset": 34785,
+      "step": 1,
+      "size": 1,
+      "evidence": "source",
+      "decode": {
+        "labels": {
+          "0": "small",
+          "1": "large"
+        }
+      }
+    },
+    {
+      "key": "whiteBalanceShiftRed",
+      "offset": 34792,
+      "step": 1,
+      "size": 1,
+      "evidence": "here",
+      "decode": {
+        "linear": {
+          "scale": -1,
+          "offset": 9
+        }
+      }
+    },
+    {
+      "key": "whiteBalanceShiftBlue",
+      "offset": 34798,
+      "step": 1,
+      "size": 1,
+      "evidence": "here",
+      "decode": {
+        "linear": {
+          "scale": -1,
+          "offset": 9
+        }
+      }
+    }
+  ],
+  "sources": [
+    "vekaev/fuji-recipes Sources/FujiKit/SettingsFile.swift (MIT), X-E5 fw 1.12, read and write tested 2026-11-04 (docs/adr/0004-fs-slots-and-safety.md)",
+    "grawji src/grawji/camera/fs_recipe.py (GPL-3.0; offsets taken as facts only, no code)",
+    "zgrimz/fujifilm-ptp-reference docs/01-transport.md (CC BY 4.0): header, model at 0x14, serial at 0x34",
+    "D-Range Priority: offset unknown, not mapped.",
+    "WB shift red 34792 / blue 34798 (one byte per slot, raw = 9 - value): found here on 2026-12-11, X-E5 fw 1.12, by backing up, changing only FS1 from R0/B0 to R-7/B-7 on the camera and backing up again; the two bytes were the only change besides the checksum, and FS2 (R+2/B-2) and FS3 (R0/B0) read back as the camera shows them. The source's 34864/34870 hold something else.",
+    "Monochrome WC 34731 / MG 34737 (one byte per slot, raw = 18 - value): found here on 2026-12-11, X-E5 fw 1.12. Changing only FS1 from WC 0/MG 0 to WC +7/MG +7 turned exactly these two bytes from 18 to 11; then changing only MG to +10 turned only 34737 from 11 to 8. +10 also shows the camera goes past 9; neutral at 18 gives -18..+18.",
+    "recipeSwitch: 34500 is the camera's own FS RECIPE Off/On per position (settings 2852-2854, UI_SETP_FSIM_DIAL_FS1_CUSTOM_SW), 34506 notes that the recipe has been set up (2858-2860, ..._CUSTOM_DONE); found here on 2026-12-28 in the settings table of fw 1.12. Off, the position only uses the film. Both were 1 in every file read from the X-E5.",
+    "names: the camera has no name field for FS1-FS3. The 100 bytes from 5964 lie inside ten texts for the top display that only larger bodies have (UI_SETP_DOTLCD_POWOFF_STR_INFO_STR_1 to _10, 5961 to 6080). The FUREZ interface on the camera reads them (magic, then per slot 32 bytes: film code, ASCII name, zeros); Fujifilm's own firmware ignores them. Not usable: 6081 to 31385 (FTP, Wi-Fi, Bluetooth). The camera blanks that range on backup and keeps its own values on restore; names written to 30368 on 2026-12-28 were gone in the next backup."
+  ],
+  "labelsAre": "ids of packages/domain/src/recipe/schema.ts"
+}

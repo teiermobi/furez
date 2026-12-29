@@ -1,0 +1,122 @@
+import Foundation
+
+/// The settings file as it travels: `wire` exactly as the camera packed it, `size` once unpacked.
+public struct BluetoothFile: Equatable, Sendable {
+    public var wire: Data
+    public var size: Int
+
+    public init(wire: Data, size: Int) {
+        self.wire = wire
+        self.size = size
+    }
+}
+
+/// Moves the whole settings file over an open link. The camera leads: it reports a state, the Mac answers with one
+/// piece. Whatever goes wrong, the camera is told so, and it drops the unfinished file.
+struct SettingsTransfer: Sendable {
+    /// What the camera reports while a file moves.
+    private enum State {
+        static let failed: UInt16 = 0
+        static let started: UInt16 = 1
+        static let running: UInt16 = 2
+        static let finished: UInt16 = 3
+    }
+
+    private enum Outcome {
+        static let failed = Data([0x00, 0x00])
+        static let cancelled = Data([0x02, 0x00])
+        static let done = Data([0x03, 0x00])
+    }
+
+    private struct UnexpectedState: Error {
+        var state: UInt16
+    }
+
+    let link: any GattLink
+    let patience: Duration
+
+    func download() async throws -> BluetoothFile {
+        do {
+            return try await receive()
+        } catch {
+            try? await link.write(Outcome.failed, to: .transferResult)
+            throw Self.readable(error)
+        }
+    }
+
+    /// Returns once the camera has taken the whole file. Whether it kept it only a new download shows.
+    func upload(_ wire: Data) async throws {
+        let frames = try TransferFrames.frames(for: wire)
+        let limit = await link.writeLimit
+        guard limit >= TransferFrames.largestFrame else {
+            throw BridgeError.transferFailed("Die Verbindung trägt nur \(limit) Bytes auf einmal")
+        }
+        do {
+            try await send(wire, frames: frames)
+        } catch {
+            let refused = (error as? UnexpectedState)?.state == State.failed
+            try? await link.write(refused ? Outcome.failed : Outcome.cancelled, to: .transferResult)
+            throw Self.readable(error)
+        }
+    }
+
+    private func receive() async throws -> BluetoothFile {
+        try await prepare(request: .backupRequest, state: .backupState)
+        var assembler = ChunkAssembler()
+        for _ in 0..<(TransferFrames.largestFile / TransferFrames.pieceSize) {
+            switch try await state() {
+            case State.started, State.running:
+                try assembler.add(try await link.read(.chunk))
+            case State.finished:
+                guard assembler.isComplete else { throw BridgeError.transferFailed("zu früh zu Ende") }
+                let size = try TransferFrames.size(inInformation: try await link.read(.fileInformation))
+                try await link.write(Outcome.done, to: .transferResult)
+                return BluetoothFile(wire: assembler.file, size: size)
+            case let other:
+                throw UnexpectedState(state: other)
+            }
+        }
+        throw BridgeError.transferFailed("Datei zu groß")
+    }
+
+    private func send(_ wire: Data, frames: [Data]) async throws {
+        try await prepare(request: .restoreRequest, state: .restoreState)
+        try await link.write(TransferFrames.information(name: "backup.dat", size: wire.count), to: .fileInformation)
+        try await expect(State.started)
+        for (index, frame) in frames.enumerated() {
+            try await link.write(frame, to: .chunk)
+            try await expect(index == frames.count - 1 ? State.finished : State.running)
+        }
+        try await link.write(Outcome.done, to: .transferResult)
+    }
+
+    private func prepare(request: FujiCharacteristic, state: FujiCharacteristic) async throws {
+        try await link.subscribe(to: .transferState)
+        try await link.subscribe(to: state)
+        try await link.write(Data([0x01, 0x00]), to: request)
+        guard try Self.word(try await link.next(state, within: patience)) == 1 else { throw BridgeError.bluetoothBusy }
+        var size = ByteWriter()
+        size.u32(UInt32(TransferFrames.pieceSize))
+        try await link.write(size.data, to: .chunkSize)
+        try await link.write(Data(count: 4), to: .fileIndex)
+    }
+
+    private func state() async throws -> UInt16 {
+        try Self.word(try await link.next(.transferState, within: patience))
+    }
+
+    private func expect(_ wanted: UInt16) async throws {
+        let state = try await state()
+        guard state == wanted else { throw UnexpectedState(state: state) }
+    }
+
+    private static func word(_ data: Data) throws -> UInt16 {
+        var reader = ByteReader(data)
+        return try reader.u16()
+    }
+
+    private static func readable(_ error: any Error) -> any Error {
+        guard let unexpected = error as? UnexpectedState else { return error }
+        return BridgeError.transferFailed("Die Kamera meldet Zustand \(unexpected.state)")
+    }
+}

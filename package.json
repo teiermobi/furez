@@ -1,0 +1,45 @@
+{
+  "name": "furez",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "packages/domain",
+    "packages/application",
+    "apps/desktop"
+  ],
+  "scripts": {
+    "start": "npm run bridge:build && npm --workspace apps/desktop run start",
+    "start:sim": "npm --workspace apps/desktop run start:sim",
+    "bridge:build": "swift build -c release --package-path packages/bridge-swift",
+    "bridge:test": "swift test --package-path packages/bridge-swift",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "coverage": "vitest run --project domain --project application --coverage",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "check": "npm run typecheck && npm run lint && npm test",
+    "app:install": "npm --workspace apps/desktop run install:app",
+    "camera:test": "python3 camera/x-e5/test_interface.py && python3 camera/x-e5/install/test_install.py"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.19.5",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "fast-check": "^4.11.0",
+    "prettier": "^3.10.2",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2"
+  },
+  "license": "GPL-2.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/teiermobi/furez.git"
+  }
+}

@@ -1,0 +1,146 @@
+import { err, ok, type Result } from '@frs/domain';
+import { cameraError, type CameraError } from './errors';
+import type { BluetoothBackup, BluetoothFinding, BluetoothPort, BluetoothState, Compressor } from './ports';
+import type { SimulatedCamera } from './simulator';
+
+export interface BluetoothFaults {
+  power?: 'off' | 'denied';
+  /** The six digits are refused once. */
+  refusePairing?: boolean;
+  /** The next restore breaks off before the camera takes it. */
+  cutRestore?: boolean;
+  /** The link drops right after the next restore. */
+  dropAfterRestore?: boolean;
+  /** The camera is switched off right after the next restore; `powerCycle` switches it on again. */
+  offAfterRestore?: boolean;
+  /** This many restores arrive with one byte changed. */
+  corruptRestores?: number;
+  /** The next backup arrives damaged. */
+  damageBackup?: boolean;
+}
+
+/** A byte the body changes by itself, as real ones do. */
+const LIVE_OFFSET = 0x6e8;
+const FINDING_ID = 'sim-0001';
+
+/** The simulated camera over the air: the same settings as over the cable, and only while the cable is out. */
+export class SimulatedBluetooth implements BluetoothPort {
+  faults: BluetoothFaults = {};
+  /** Backups and restores the app asked for, for tests. */
+  readonly calls: string[] = [];
+  private linked = false;
+  private asleep = false;
+
+  constructor(
+    private readonly camera: SimulatedCamera,
+    private readonly compressor: Compressor,
+    /** Milliseconds per step, so progress is visible in the app. */
+    private readonly latency = 0,
+  ) {}
+
+  state(): Promise<Result<BluetoothState, CameraError>> {
+    return Promise.resolve(
+      ok({
+        power: this.faults.power ?? 'on',
+        camera: this.linked ? this.identity() : null,
+      }),
+    );
+  }
+
+  async scan(): Promise<Result<BluetoothFinding[], CameraError>> {
+    await this.wait(4);
+    if (this.faults.power) return err(cameraError('BLUETOOTH_OFF', 'Bluetooth ist am Mac ausgeschaltet.'));
+    if (this.asleep) return ok([]);
+    return ok([{ id: FINDING_ID, model: this.camera.model, signal: -48 }]);
+  }
+
+  async connect(id: string): Promise<Result<NonNullable<BluetoothState['camera']>, CameraError>> {
+    await this.wait(5);
+    if (id !== FINDING_ID || this.asleep)
+      return err(cameraError('NO_CAMERA', 'Diese Kamera ist nicht mehr zu sehen.'));
+    if (this.faults.refusePairing) {
+      delete this.faults.refusePairing;
+      return err(cameraError('PAIRING_FAILED', 'Das Koppeln wurde abgelehnt.'));
+    }
+    this.linked = true;
+    return ok(this.identity());
+  }
+
+  disconnect(): Promise<void> {
+    this.linked = false;
+    return Promise.resolve();
+  }
+
+  /** Switching the camera off and on: the link is gone, the settings stay. */
+  powerCycle(): void {
+    this.linked = false;
+    this.asleep = false;
+  }
+
+  async backup(): Promise<Result<BluetoothBackup, CameraError>> {
+    this.calls.push('backup');
+    const closed = await this.closed();
+    if (closed) return closed;
+    this.camera.touchFile([
+      { offset: LIVE_OFFSET, value: ((this.camera.peekFile()[LIVE_OFFSET] ?? 0) + 1) & 0xff },
+    ]);
+    const file = this.camera.peekFile();
+    const wire = await this.compressor.deflate(file);
+    if (this.faults.damageBackup) {
+      delete this.faults.damageBackup;
+      return ok({ wire: wire.slice(0, -40), size: file.length });
+    }
+    return ok({ wire, size: file.length });
+  }
+
+  async restore(wire: Uint8Array): Promise<Result<true, CameraError>> {
+    this.calls.push('restore');
+    const closed = await this.closed();
+    if (closed) return closed;
+    if (this.faults.cutRestore) {
+      delete this.faults.cutRestore;
+      this.linked = false;
+      return err(cameraError('DISCONNECTED', 'Die Verbindung ist abgerissen.'));
+    }
+    this.camera.replaceFile(await this.compressor.inflate(wire, this.camera.peekFile().length));
+    if ((this.faults.corruptRestores ?? 0) > 0) {
+      this.faults.corruptRestores = (this.faults.corruptRestores ?? 1) - 1;
+      this.camera.touchFile([{ offset: 0x4000, value: ((this.camera.peekFile()[0x4000] ?? 0) + 1) & 0xff }]);
+    }
+    if (this.faults.dropAfterRestore) {
+      delete this.faults.dropAfterRestore;
+      this.linked = false;
+    }
+    if (this.faults.offAfterRestore) {
+      delete this.faults.offAfterRestore;
+      this.linked = false;
+      this.asleep = true;
+    }
+    return ok(true);
+  }
+
+  /** Over Bluetooth the version has a leading zero: "01.12". */
+  private identity(): NonNullable<BluetoothState['camera']> {
+    return { model: this.camera.model, firmware: this.camera.firmware.padStart(5, '0') };
+  }
+
+  private async closed(): Promise<Result<never, CameraError> | undefined> {
+    await this.wait(8);
+    if (!this.linked) return err(cameraError('DISCONNECTED', 'Die Kamera ist nicht verbunden.'));
+    if (this.camera.connected)
+      return err(
+        cameraError(
+          'CAMERA_BUSY',
+          'Solange das USB-Kabel steckt, gibt die Kamera über Bluetooth nichts heraus. Bitte abziehen.',
+        ),
+      );
+    return undefined;
+  }
+
+  private async wait(steps: number): Promise<void> {
+    if (this.latency <= 0) return;
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, this.latency * steps);
+    });
+  }
+}

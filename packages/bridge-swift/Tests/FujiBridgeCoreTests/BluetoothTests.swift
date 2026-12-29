@@ -1,0 +1,248 @@
+import Foundation
+import XCTest
+@testable import FujiBridgeCore
+
+final class BluetoothTests: XCTestCase {
+    private static let id = "11111111-2222-4333-8444-555555555555"
+
+    /// A packed file of `count` bytes; only its head matters here.
+    private static func wire(_ count: Int, seed: Int = 7) -> Data {
+        Data([0x78, 0x9C] + (2..<count).map { UInt8(truncatingIfNeeded: $0 * seed + $0 / 256) })
+    }
+
+    private func session(_ camera: FakeBluetoothCamera?, power: BluetoothPower = .on) -> BluetoothSession {
+        var timing = BluetoothSession.Timing()
+        timing.retry = .zero
+        timing.settle = .zero
+        timing.scan = .zero
+        timing.pairing = .milliseconds(200)
+        return BluetoothSession(radio: FakeRadio(state: power, camera: camera), timing: timing)
+    }
+
+    private func kind(_ work: () async throws -> some Any) async -> String {
+        do {
+            _ = try await work()
+            return "ok"
+        } catch {
+            return (error as? BridgeError)?.kind ?? "\(error)"
+        }
+    }
+
+    // MARK: - Frames
+
+    func testFramesOfTheFileSentOnRealHardware() throws {
+        // The published run: 1,463 bytes went as 12 frames of 128 bytes and a last one of 33.
+        let frames = try TransferFrames.frames(for: Self.wire(1_463))
+        XCTAssertEqual(frames.map(\.count), Array(repeating: 128, count: 12) + [33])
+        XCTAssertEqual(Array(frames[1].prefix(6)), [1, 0, 120, 0, 0, 0])
+        XCTAssertEqual(Array(frames[12].prefix(6)), [0xFF, 0xFF, 25, 0, 0, 0])
+    }
+
+    func testAFullLastPieceStaysOneFrame() throws {
+        XCTAssertEqual(try TransferFrames.frames(for: Self.wire(240)).map(\.count), [128, 130])
+        XCTAssertEqual(try TransferFrames.frames(for: Self.wire(120)).map(\.count), [TransferFrames.largestFrame])
+        XCTAssertThrowsError(try TransferFrames.frames(for: Data()))
+        XCTAssertThrowsError(try TransferFrames.frames(for: Data(count: TransferFrames.largestFile + 1)))
+    }
+
+    func testSumWrapsAround() {
+        XCTAssertEqual(TransferFrames.sum(Data(repeating: 0xFF, count: 300)), UInt16(300 * 255 % 65_536))
+    }
+
+    // MARK: - Finding and pairing
+
+    func testFindingsNameTheModelOnly() {
+        XCTAssertEqual(BluetoothFinding.model(inAdvertisedName: "12AB3X-E5-12AB3"), "X-E5")
+        XCTAssertEqual(BluetoothFinding.model(inAdvertisedName: "X-T50-9876"), "X-T50")
+        XCTAssertEqual(BluetoothFinding.model(inAdvertisedName: "Kopfhörer 77"), "Fujifilm-Kamera")
+        XCTAssertEqual(BluetoothFinding.model(inAdvertisedName: nil), "Fujifilm-Kamera")
+    }
+
+    func testOnlyCamerasWithTheNewPairingCount() {
+        XCTAssertTrue(BluetoothFinding.isCamera(manufacturerData: Data([0xD8, 0x04, 0x01, 0x30]), services: []))
+        XCTAssertTrue(BluetoothFinding.isCamera(manufacturerData: nil, services: ["123d8f06-62a1-4935-9322-833c531ee225"]))
+        XCTAssertFalse(BluetoothFinding.isCamera(manufacturerData: Data([0xD8, 0x04, 0x02, 0x30]), services: ["180F"]))
+        XCTAssertFalse(BluetoothFinding.isCamera(manufacturerData: Data([0xD8]), services: []))
+    }
+
+    func testScanPutsTheNearestFirst() async throws {
+        let found = try await session(FakeBluetoothCamera(file: Self.wire(300))).scan()
+        XCTAssertEqual(found.map(\.model), ["X-E5", "X100VI"])
+    }
+
+    func testPairingWaitsForTheDigitsAndComesBackAfterTheDrop() async throws {
+        let camera = FakeBluetoothCamera(file: Self.wire(300))
+        await camera.configure { $0.unencryptedReads = 3; $0.dropsAfterPairing = 1 }
+        let subject = session(camera)
+        let identity = try await subject.connect(to: Self.id)
+        XCTAssertEqual(identity, BluetoothIdentity(model: "X-E5", firmware: "01.12"))
+        let opens = await camera.opens
+        XCTAssertEqual(opens, 2)
+        // The status goes back as it came, with the last byte marked, on every connection.
+        let log = await camera.log
+        XCTAssertEqual(log.filter { $0.hasPrefix("pairingStatus") }, Array(repeating: "pairingStatus 07960020", count: 2))
+        let name = await camera.clientName
+        XCTAssertEqual(name, Data("FUREZ\0".utf8))
+        let state = await subject.state()
+        XCTAssertEqual(state.camera, identity)
+        await subject.disconnect()
+        let after = await subject.state()
+        XCTAssertNil(after.camera)
+    }
+
+    func testConnectingFailsWithAReason() async throws {
+        let cases: [(String, @Sendable (isolated FakeBluetoothCamera) -> Void)] = [
+            ("PAIRING_FAILED", { $0.unencryptedReads = .max }),
+            ("PAIRING_FAILED", { $0.pairingLost = true }),
+            ("PAIRING_FAILED", { $0.missing = [.restoreRequest] }),
+            ("PAIRING_FAILED", { $0.status = Data([1, 2]) }),
+            ("DISCONNECTED", { $0.dropsAfterPairing = .max }),
+            ("NO_CAMERA", { $0.answersConnect = false }),
+        ]
+        for (expected, change) in cases {
+            let camera = FakeBluetoothCamera(file: Self.wire(300))
+            await camera.configure(change)
+            let subject = session(camera)
+            let kind = await kind { try await subject.connect(to: Self.id) }
+            XCTAssertEqual(kind, expected)
+            let isOpen = await camera.isOpen
+            XCTAssertFalse(isOpen)
+        }
+        let stranger = await kind { try await self.session(nil).connect(to: Self.id) }
+        XCTAssertEqual(stranger, "NO_CAMERA")
+    }
+
+    func testBluetoothOffOrForbidden() async {
+        for (power, expected) in [(BluetoothPower.off, "BLUETOOTH_OFF"), (.denied, "BLUETOOTH_DENIED"), (.unsupported, "BLUETOOTH_OFF"),
+                                  (.unknown, "BLUETOOTH_DENIED")] {
+            let subject = session(FakeBluetoothCamera(file: Self.wire(300)), power: power)
+            let kind = await kind { try await subject.scan() }
+            XCTAssertEqual(kind, expected)
+        }
+    }
+
+    // MARK: - Backup
+
+    func testBackupBringsTheVeryBytes() async throws {
+        for (size, trailer) in [(1_463, false), (120, true), (121, false), (240, true), (1_648, false)] {
+            let camera = FakeBluetoothCamera(file: Self.wire(size))
+            await camera.configure { $0.hasTrailer = trailer }
+            let subject = session(camera)
+            _ = try await subject.connect(to: Self.id)
+            let file = try await subject.backup()
+            XCTAssertEqual(file, BluetoothFile(wire: Self.wire(size), size: 70_524))
+            let result = await camera.result
+            XCTAssertEqual(result, Data([3, 0]))
+        }
+    }
+
+    func testADamagedBackupIsRefusedAndTheCameraToldSo() async throws {
+        let cases: [(String, @Sendable (isolated FakeBluetoothCamera) -> Void)] = [
+            ("TRANSFER_FAILED", { $0.damagesSum = true }),
+            ("TRANSFER_FAILED", { $0.skipsPiece = 2 }),
+            ("TRANSFER_FAILED", { $0.endsEarly = true }),
+            ("CAMERA_BUSY", { $0.isBusy = true }),
+            ("TIMEOUT", { $0.isSilent = true }),
+        ]
+        for (expected, change) in cases {
+            let camera = FakeBluetoothCamera(file: Self.wire(700))
+            await camera.configure(change)
+            let subject = session(camera)
+            _ = try await subject.connect(to: Self.id)
+            let kind = await kind { try await subject.backup() }
+            XCTAssertEqual(kind, expected)
+            let result = await camera.result
+            XCTAssertEqual(result, Data([0, 0]))
+        }
+    }
+
+    func testNothingMovesWithoutALink() async {
+        let subject = session(FakeBluetoothCamera(file: Self.wire(300)))
+        let backup = await kind { try await subject.backup() }
+        let restore = await kind { try await subject.restore(Self.wire(300)) }
+        XCTAssertEqual([backup, restore], ["DISCONNECTED", "DISCONNECTED"])
+    }
+
+    // MARK: - Restore
+
+    func testRestoreArrivesWhole() async throws {
+        for size in [2, 119, 120, 121, 240, 1_463, 1_648] {
+            let camera = FakeBluetoothCamera(file: Self.wire(300))
+            let subject = session(camera)
+            _ = try await subject.connect(to: Self.id)
+            let wire = Self.wire(size, seed: 13)
+            try await subject.restore(wire)
+            let (kept, result) = (await camera.file, await camera.result)
+            XCTAssertEqual(kept, wire, "\(size)")
+            XCTAssertEqual(result, Data([3, 0]))
+        }
+    }
+
+    func testARestoreThatBreaksOffLeavesTheCameraAsItWas() async throws {
+        let cases: [(String, Data?, @Sendable (isolated FakeBluetoothCamera) -> Void)] = [
+            ("TRANSFER_FAILED", Data([0, 0]), { $0.refusesFrame = 3 }),
+            ("CAMERA_BUSY", Data([2, 0]), { $0.isBusy = true }),
+            ("TIMEOUT", Data([2, 0]), { $0.isSilent = true }),
+            ("DISCONNECTED", nil, { $0.closesAtFrame = 4 }),
+            ("TRANSFER_FAILED", nil, { $0.writeLimit = 129 }),
+        ]
+        for (expected, told, change) in cases {
+            let camera = FakeBluetoothCamera(file: Self.wire(300))
+            await camera.configure(change)
+            let subject = session(camera)
+            _ = try await subject.connect(to: Self.id)
+            let kind = await kind { try await subject.restore(Self.wire(1_463)) }
+            XCTAssertEqual(kind, expected)
+            let (kept, result) = (await camera.file, await camera.result)
+            XCTAssertEqual(kept, Self.wire(300))
+            XCTAssertEqual(result, told)
+        }
+    }
+
+    // MARK: - JSON-RPC
+
+    private func call(_ service: BridgeService, _ json: String) async throws -> [String: Any] {
+        let reply = await service.handle(Data(json.utf8))
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(reply)) as? [String: Any])
+    }
+
+    private func errorKind(_ response: [String: Any]) -> String? {
+        ((response["error"] as? [String: Any])?["data"] as? [String: Any])?["kind"] as? String
+    }
+
+    func testMethodsOverJSONRPC() async throws {
+        let camera = FakeBluetoothCamera(file: Self.wire(300))
+        let service = BridgeService(provider: FixedProvider(camera: nil), version: "test", cameraWait: .zero, bluetooth: session(camera))
+        let before = try await call(service, #"{"jsonrpc":"2.0","id":1,"method":"bluetooth.state"}"#)
+        XCTAssertEqual((before["result"] as? [String: Any])?["power"] as? String, "on")
+        XCTAssertNil((before["result"] as? [String: Any])?["camera"] as? [String: Any])
+        let scan = try await call(service, #"{"jsonrpc":"2.0","id":2,"method":"bluetooth.scan"}"#)
+        XCTAssertEqual(((scan["result"] as? [String: Any])?["cameras"] as? [[String: Any]])?.count, 2)
+        let connect = try await call(service, #"{"jsonrpc":"2.0","id":3,"method":"bluetooth.connect","params":{"id":"\#(Self.id)"}}"#)
+        XCTAssertEqual((connect["result"] as? [String: Any])?["model"] as? String, "X-E5")
+        let backup = try await call(service, #"{"jsonrpc":"2.0","id":4,"method":"bluetooth.backup"}"#)
+        XCTAssertEqual((backup["result"] as? [String: Any])?["base64"] as? String, Self.wire(300).base64EncodedString())
+
+        let wire = Self.wire(500).base64EncodedString()
+        let unconfirmed = try await call(service, #"{"jsonrpc":"2.0","id":5,"method":"bluetooth.restore","params":{"base64":"\#(wire)","confirm":false}}"#)
+        XCTAssertEqual(errorKind(unconfirmed), "INVALID_PARAMS")
+        let unpacked = try await call(service, #"{"jsonrpc":"2.0","id":6,"method":"bluetooth.restore","params":{"base64":"RlVKSQ==","confirm":true}}"#)
+        XCTAssertEqual(errorKind(unpacked), "INVALID_PARAMS")
+        let untouched = await camera.file
+        XCTAssertEqual(untouched, Self.wire(300))
+        let restore = try await call(service, #"{"jsonrpc":"2.0","id":7,"method":"bluetooth.restore","params":{"base64":"\#(wire)","confirm":true}}"#)
+        XCTAssertNotNil(restore["result"])
+        let kept = await camera.file
+        XCTAssertEqual(kept, Self.wire(500))
+        let gone = try await call(service, #"{"jsonrpc":"2.0","id":8,"method":"bluetooth.connect","params":{"id":"kamera"}}"#)
+        XCTAssertEqual(errorKind(gone), "INVALID_PARAMS")
+    }
+
+    func testWithoutBluetoothTheServiceSaysSo() async throws {
+        let service = BridgeService(provider: FixedProvider(camera: nil), version: "test", cameraWait: .zero)
+        let state = try await call(service, #"{"jsonrpc":"2.0","id":1,"method":"bluetooth.state"}"#)
+        XCTAssertEqual((state["result"] as? [String: Any])?["power"] as? String, "unsupported")
+        let backup = try await call(service, #"{"jsonrpc":"2.0","id":2,"method":"bluetooth.backup"}"#)
+        XCTAssertEqual(errorKind(backup), "BLUETOOTH_OFF")
+    }
+}

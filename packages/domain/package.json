@@ -1,0 +1,17 @@
+{
+  "name": "@frs/domain",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Recipes, camera codecs, the settings file, import and export. Pure, without I/O.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./maps/*": "./maps/*"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}

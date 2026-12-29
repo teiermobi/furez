@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "version": "1.1.8",
+  "camera": "X-E5",
+  "firmware": "1.12",
+  "files": {
+    "FUREZ.BIN": {
+      "size": 80920,
+      "sha256": "d62fd2db5da9c585f77b25663d2f327de3bee31507a6d56f0105b9708b392771"
+    },
+    "FUJIMOD.BIN": {
+      "size": 45932,
+      "sha256": "39e68d8d4fe42e534711ec9ffb60e5ed46a417f16b34f5cdf47b6adf98b86662"
+    },
+    "marble_init.bin": {
+      "size": 229120,
+      "sha256": "36cdb71896b619d53e6c8f28c885d4f378c4ea3d0c1d17ef2a24dce9454fb5c2"
+    }
+  }
+}

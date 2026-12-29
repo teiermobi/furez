@@ -1,0 +1,36 @@
+name: Report
+description: Something does not work, or it does and you want to tell us
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please leave out serial numbers, and do not attach settings files or backups: they contain the serial number of your camera.
+  - type: input
+    id: camera
+    attributes:
+      label: Camera and firmware
+      placeholder: X-E5, 1.12
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Part
+      options:
+        - Interface on the camera, installed
+        - Interface on the camera, from a card
+        - Mac app
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of FUREZ
+      description: It stands at the upper right of the start page, in the app under Einstellungen.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Which keys did you press, and what did the camera or the app show? A photo of the display helps.
+    validations:
+      required: true

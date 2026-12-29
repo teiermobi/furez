@@ -1,0 +1,188 @@
+{
+  "schema": 1,
+  "model": "X-E5",
+  "fileSize": 70524,
+  "slots": ["C1", "C2", "C3", "C4", "C5", "C6", "C7"],
+  "base": 63488,
+  "step": 1024,
+  "record": [-132, 891],
+  "name": { "offset": 429, "size": 26, "maxLength": 25 },
+  "shift": {
+    "red": -40,
+    "blue": -38,
+    "step": 4,
+    "size": 1,
+    "scale": -1,
+    "add": 9,
+    "modes": {
+      "auto": { "entry": 0, "evidence": "here" },
+      "kelvin": { "entry": 6, "evidence": "unverified" },
+      "daylight": { "entry": 7, "evidence": "unverified" },
+      "shade": { "entry": 8, "evidence": "unverified" },
+      "fluorescent1": { "entry": 9, "evidence": "unverified" },
+      "fluorescent2": { "entry": 10, "evidence": "unverified" },
+      "fluorescent3": { "entry": 11, "evidence": "unverified" },
+      "incandescent": { "entry": 12, "evidence": "unverified" },
+      "underwater": { "entry": 13, "evidence": "unverified" }
+    }
+  },
+  "fields": [
+    {
+      "key": "whiteBalanceKelvin",
+      "offset": -124,
+      "size": 2,
+      "evidence": "unverified",
+      "decode": { "linear": { "scale": 1, "offset": 0 } }
+    },
+    {
+      "key": "whiteBalance",
+      "offset": -42,
+      "size": 1,
+      "evidence": "unverified",
+      "decode": {
+        "labels": {
+          "0": "auto",
+          "3": "daylight",
+          "4": "shade",
+          "5": "fluorescent1",
+          "6": "fluorescent2",
+          "7": "fluorescent3",
+          "8": "incandescent",
+          "9": "underwater",
+          "10": "kelvin"
+        }
+      }
+    },
+    {
+      "key": "noiseReduction",
+      "offset": 16,
+      "size": 1,
+      "evidence": "here",
+      "decode": { "linear": { "scale": 1, "offset": -4 } }
+    },
+    {
+      "key": "clarity",
+      "offset": 21,
+      "size": 1,
+      "evidence": "unverified",
+      "decode": { "linear": { "scale": 1, "offset": -6 } }
+    },
+    {
+      "key": "filmSimulation",
+      "offset": 75,
+      "size": 1,
+      "evidence": "here",
+      "decode": {
+        "labels": {
+          "1": "provia",
+          "2": "astia",
+          "4": "velvia",
+          "6": "sepia",
+          "9": "monochrome",
+          "10": "monochromeR",
+          "11": "monochromeYe",
+          "12": "monochromeG",
+          "13": "proNegStd",
+          "14": "proNegHi",
+          "15": "classicChrome",
+          "16": "classicNeg",
+          "17": "nostalgicNeg",
+          "18": "realaAce",
+          "19": "eterna",
+          "20": "eternaBleachBypass",
+          "22": "acros",
+          "23": "acrosR",
+          "24": "acrosYe",
+          "25": "acrosG"
+        }
+      }
+    },
+    {
+      "key": "monochromaticWarmCool",
+      "offset": 88,
+      "size": 1,
+      "evidence": "unverified",
+      "decode": { "linear": { "scale": -1, "offset": 18 } }
+    },
+    {
+      "key": "monochromaticMagentaGreen",
+      "offset": 90,
+      "size": 1,
+      "evidence": "unverified",
+      "decode": { "linear": { "scale": -1, "offset": 18 } }
+    },
+    {
+      "key": "dynamicRange",
+      "offset": 92,
+      "size": 1,
+      "evidence": "here",
+      "decode": { "labels": { "0": "auto", "1": "dr100", "2": "dr200", "3": "dr400" } }
+    },
+    {
+      "key": "dynamicRangePriority",
+      "offset": 94,
+      "size": 1,
+      "evidence": "unverified",
+      "decode": { "labels": { "4": "off" } }
+    },
+    {
+      "key": "color",
+      "offset": 95,
+      "size": 1,
+      "evidence": "unverified",
+      "decode": { "linear": { "scale": -1, "offset": 7 }, "also": { "0": 0 } }
+    },
+    {
+      "key": "sharpness",
+      "offset": 97,
+      "size": 1,
+      "evidence": "unverified",
+      "decode": { "linear": { "scale": -1, "offset": 4 } }
+    },
+    {
+      "key": "highlight",
+      "offset": 99,
+      "size": 1,
+      "evidence": "here",
+      "decode": { "linear": { "scale": 0.5, "offset": -2 } }
+    },
+    {
+      "key": "shadow",
+      "offset": 101,
+      "size": 1,
+      "evidence": "unverified",
+      "decode": { "linear": { "scale": 0.5, "offset": -2 } }
+    },
+    {
+      "key": "colorChrome",
+      "offset": 103,
+      "size": 1,
+      "evidence": "here",
+      "decode": { "labels": { "0": "off", "1": "weak", "2": "strong" } }
+    },
+    {
+      "key": "colorChromeBlue",
+      "offset": 104,
+      "size": 1,
+      "evidence": "here",
+      "decode": { "labels": { "0": "off", "1": "weak", "2": "strong" } }
+    },
+    {
+      "key": "grainStrength",
+      "offset": 105,
+      "size": 1,
+      "evidence": "unverified",
+      "decode": { "labels": { "0": "strong", "1": "weak", "2": "off" } }
+    },
+    {
+      "key": "grainSize",
+      "offset": 106,
+      "size": 1,
+      "evidence": "unverified",
+      "decode": { "labels": { "0": "small", "1": "large" } }
+    }
+  ],
+  "sources": [
+    "Eigene Messung 2026-12-29 an 21 USB-Backups einer X-E5 (Firmware 1.12): Datei gegen die PTP-Werte von C1 bis C7. 'here' = zwei verschiedene Werte passen, 'unverified' = nur der Grundwert passt."
+  ]
+}

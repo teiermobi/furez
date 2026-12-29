@@ -1,0 +1,158 @@
+<p align="center">
+  <img src="docs/images/mark.png" alt="FUREZ" width="88">
+</p>
+
+<h1 align="center">FUREZ</h1>
+
+<p align="center">
+  A calm interface for Fujifilm cameras, and a Mac app that fills it with film recipes.
+</p>
+
+<img src="docs/images/camera.png" width="100%" alt="The start page with four icons, and the live view, on the X-E5">
+
+FUREZ gives a Fujifilm camera an interface of its own: large type, fine line
+icons and one accent colour, in the menus, the live view, the viewfinder and
+playback. Film recipes come first, everyday settings sit in four short lists,
+and every other setting stays within reach. The camera's own firmware keeps
+running underneath, so exposure, autofocus and image processing remain
+Fujifilm's.
+
+|               | On the camera                                            | On the Mac                              |
+| ------------- | -------------------------------------------------------- | --------------------------------------- |
+| **What**      | The interface                                            | The app for recipes, backups and photos |
+| **Where**     | [`camera/x-e5`](camera/x-e5)                             | [`apps/desktop`](apps/desktop)          |
+| **Runs on**   | X-E5 with firmware 1.12                                  | macOS 14 or later, with an X-E5         |
+| **State**     | Pre-release, installed on one X-E5                       | In use, built from source               |
+| **Languages** | English and German; other camera languages largely as is | German                                  |
+
+## On the camera
+
+- **Four categories instead of page after page:** Recipe, Focus, Photo and
+  Setup, with FS1 to FS3 at the very top. "All settings" opens the complete menu
+  in the same design.
+- **A clear live view:** exposure on one line, nothing across the picture.
+- **The film dial, redesigned:** large names in place of the wheel, and the names
+  of your recipes in place of their film.
+- **Your accent colour:** gold, red, orange, green, blue or white.
+- **Installed or from a card:** try it from an SD card without changing the
+  camera, or install it so that the camera starts with it.
+
+<img src="docs/images/menus.png" width="100%" alt="The four lists Recipe, Focus, Photo and Setup">
+
+**[Download the interface](https://github.com/teiermobi/furez/releases)** with
+step-by-step instructions in English and German. Please read
+[before you install](#before-you-install) first.
+
+## On the Mac
+
+<img src="docs/images/app.png" width="100%" alt="The app with a list of recipes and the selected recipe on a sample photo">
+
+- **Recipes:** write and change them on sample photos, or import them from text or
+  from a photo that was taken with one.
+- **To the camera:** over USB into FS1 to FS3 and C1 to C7, with their names. The
+  app saves all settings of the camera first, reads back what it wrote, and puts
+  the old state back if something does not match.
+- **Backups:** every earlier state of the camera's settings, ready to restore.
+- **Photos:** look at the pictures on the card and copy them to the Mac. The app
+  never deletes or changes anything on the card.
+- **The interface:** the app prepares the card and guides you through installing
+  or updating it on the camera.
+- **Without a cable:** recipes over Bluetooth are built and being tested. They
+  have not run with a real camera yet.
+
+### Build the app
+
+You need a Mac with Xcode's command line tools and Node 24.
+
+```sh
+npm install
+npm start              # with a camera
+npm run start:sim      # with a simulated camera
+npm run app:install    # builds FUREZ.app and puts it into /Applications
+```
+
+There is no ready-made download yet, because the app is not signed with an Apple
+developer certificate.
+
+## Before you install
+
+- **X-E5 with firmware 1.12 only.** Remove the interface before you update the
+  camera's firmware.
+- **Installing writes to the camera's internal memory.** Nothing the camera needs
+  to start is erased, and if a check fails at start-up, the camera starts as
+  Fujifilm made it. What has been tested, and what has not, is listed
+  [here](camera/x-e5/install/README.md#tested).
+- **No warranty, use at your own risk.** Fujifilm
+  [states](https://www.fujifilm-x.com/global/news/important-notice-regarding-software-modification-tools/)
+  that the camera's own warranty may be void once software from others is
+  installed.
+
+## Thanks to FujiMod
+
+FUREZ would not exist without
+[FujiMod](https://github.com/openfugaku/openfugaku-tools) and the people around
+[fujimod.com](https://fujimod.com/) and the FujiHack Discord. They worked out how these
+cameras start, wrote the card starter that FUREZ is loaded with, and built an
+emulator so good that most of this interface was drawn and tested without
+touching a camera. They share all of it openly. That is remarkable work, and we
+are grateful for it.
+
+The two projects look at different things. FujiMod explores what the cameras can
+do and extends it, from autofocus to video. FUREZ changes how the camera looks
+and how it is used, and leaves its functions alone. If you want new abilities for
+your camera, FujiMod is the place to go.
+
+FUREZ is not part of FujiMod, and its people have neither checked nor endorsed it.
+Please bring questions and faults of FUREZ [here](https://github.com/teiermobi/furez/issues),
+not to them. What we learn about the X-E5 is offered back to FujiMod in open pull
+requests ([#1851](https://github.com/openfugaku/openfugaku-tools/pull/1851),
+[#1871](https://github.com/openfugaku/openfugaku-tools/pull/1871),
+[#1885](https://github.com/openfugaku/openfugaku-tools/pull/1885)).
+
+The app builds on the published findings of
+[libfuji](https://github.com/petabyt/libfuji),
+[fuji-recipes](https://github.com/vekaev/fuji-recipes) and others. All of them
+are named in [THIRD-PARTY.md](THIRD-PARTY.md).
+
+## Where this is going
+
+1. **Recipes without a cable.** First over Bluetooth from the Mac.
+2. **An app for the phone.** iPhone first, Android later, with the same recipes.
+3. **More Fujifilm cameras.** The interface and the app are meant to come to other
+   models. Each needs its own findings about its firmware and someone who tests on
+   a real camera, so this takes time.
+
+Reports from other X-E5 owners help most right now. Please open an
+[issue](https://github.com/teiermobi/furez/issues) and say which firmware the
+camera has. Leave out serial numbers and settings files: a settings file contains
+the serial number of your camera.
+
+## Repository
+
+| Folder                                           | Content                                                        |
+| ------------------------------------------------ | -------------------------------------------------------------- |
+| [`camera/x-e5`](camera/x-e5)                     | The interface for the X-E5: sources, build, tests and findings |
+| [`camera/x-e5/install`](camera/x-e5/install)     | The cards to try, install, update and remove it                |
+| [`apps/desktop`](apps/desktop)                   | The Mac app (Electron, React)                                  |
+| [`packages/domain`](packages/domain)             | Recipes, their formats and the layout of the camera's settings |
+| [`packages/application`](packages/application)   | What the app does with a camera, and a simulated camera        |
+| [`packages/bridge-swift`](packages/bridge-swift) | The helper that talks to the camera over USB and Bluetooth     |
+
+`npm run check` checks the app, `npm run bridge:test` the helper, and
+`npm run camera:test` the interface.
+
+## Licence
+
+FUREZ is free software. The interface in [`camera`](camera) is under the
+[GNU General Public License, version 2](LICENSE), like FujiMod. The app in
+[`apps`](apps) and [`packages`](packages) is under version 2 or any later version.
+The parts by others and their licences are in [THIRD-PARTY.md](THIRD-PARTY.md).
+This repository and its downloads contain no program code and no fonts from
+Fujifilm's firmware.
+
+FUREZ is an independent project. It is not made, endorsed or supported by
+FUJIFILM. FUJIFILM, X-E5 and the names of the film simulations are trademarks of
+FUJIFILM Corporation and are used only to say what FUREZ works with.
+
+<sub>Pictures of the camera come from the emulator, with CC0 photos as the live
+picture.</sub>

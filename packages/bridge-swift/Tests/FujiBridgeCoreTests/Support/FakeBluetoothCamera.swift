@@ -1,0 +1,200 @@
+import Foundation
+@testable import FujiBridgeCore
+
+/// The camera's side of the Bluetooth protocol, written from its description and not from the code under test. It
+/// checks every frame it gets and reports a failure like the real one, by state 0.
+actor FakeBluetoothCamera: GattLink {
+    var file: Data
+    var unpackedSize = 70_524
+    var model = "X-E5"
+    var firmware = "01.12"
+    var status = Data([0x07, 0x96, 0x00, 0x00])
+    var missing: Set<FujiCharacteristic> = []
+    var writeLimit = 512
+    /// Reads refused with "not encrypted" while the person compares the digits.
+    var unencryptedReads = 0
+    /// How often the link drops right after the status came back, as after a first pairing.
+    var dropsAfterPairing = 0
+    var pairingLost = false
+    var answersConnect = true
+    var isBusy = false
+    /// Never says whether it is ready.
+    var isSilent = false
+    /// Reports state 0 instead of taking this frame.
+    var refusesFrame: Int?
+    var endsEarly = false
+    var damagesSum = false
+    var skipsPiece: Int?
+    var hasTrailer = false
+    var closesAtFrame: Int?
+
+    private(set) var isOpen = false
+    private(set) var opens = 0
+    private(set) var log: [String] = []
+    private(set) var clientName: Data?
+    private(set) var frames: [Data] = []
+    private(set) var result: Data?
+    private var reports: [FujiCharacteristic: [Data]] = [:]
+    private var pieces: [Data] = []
+    private var incoming = Data()
+    private var expected = 0
+    private var isUploading = false
+
+    init(file: Data) { self.file = file }
+
+    func configure(_ change: @Sendable (isolated FakeBluetoothCamera) -> Void) { change(self) }
+
+    func open() async throws {
+        opens += 1
+        guard answersConnect else { throw LinkError.timeout }
+        isOpen = true
+        reports = [:]
+    }
+
+    func close() async { isOpen = false }
+
+    func has(_ characteristic: FujiCharacteristic) async -> Bool { !missing.contains(characteristic) }
+
+    func subscribe(to characteristic: FujiCharacteristic) async throws {
+        try requireLink()
+        reports[characteristic] = []
+    }
+
+    func next(_ characteristic: FujiCharacteristic, within timeout: Duration) async throws -> Data {
+        try requireLink()
+        guard let first = reports[characteristic]?.first else { throw LinkError.timeout }
+        reports[characteristic]?.removeFirst()
+        return first
+    }
+
+    func read(_ characteristic: FujiCharacteristic) async throws -> Data {
+        try requireLink()
+        if pairingLost { throw LinkError.pairingLost }
+        if unencryptedReads > 0 {
+            unencryptedReads -= 1
+            throw LinkError.notEncrypted
+        }
+        switch characteristic {
+        case .model: return Data(model.utf8) + Data([0])
+        case .firmware: return Data(firmware.utf8)
+        case .pairingStatus: return status
+        case .chunk: return nextPiece()
+        case .fileInformation:
+            let size = UInt32(unpackedSize)
+            return Data("backup.dat".utf8) + Data(count: 30) + Data((0..<4).map { UInt8(truncatingIfNeeded: size >> ($0 * 8)) })
+        default: throw LinkError.failed("nicht lesbar")
+        }
+    }
+
+    func write(_ data: Data, to characteristic: FujiCharacteristic) async throws {
+        try requireLink()
+        log.append("\(characteristic) \(characteristic == .chunk ? "\(data.count)" : data.hexString)")
+        switch characteristic {
+        case .pairingStatus:
+            if dropsAfterPairing > 0 {
+                dropsAfterPairing -= 1
+                isOpen = false
+                throw LinkError.closed
+            }
+        case .clientName: clientName = data
+        case .backupRequest: request(.backupState, uploading: false)
+        case .restoreRequest: request(.restoreState, uploading: true)
+        case .fileIndex where !isUploading:
+            cut()
+            announce(1)
+        case .fileInformation:
+            guard data.count == 44, data.prefix(10) == Data("backup.dat".utf8) else { return announce(0) }
+            expected = data.suffix(4).enumerated().reduce(0) { $0 | Int($1.element) << ($1.offset * 8) }
+            announce(1)
+        case .chunk: take(data)
+        case .transferResult: result = data
+        default: break
+        }
+    }
+
+    private func requireLink() throws {
+        guard isOpen else { throw LinkError.closed }
+    }
+
+    private func request(_ state: FujiCharacteristic, uploading: Bool) {
+        isUploading = uploading
+        incoming = Data()
+        frames = []
+        result = nil
+        guard !isSilent else { return }
+        reports[state]?.append(Data([isBusy ? 0 : 1, 0]))
+    }
+
+    private func announce(_ state: UInt8) { reports[.transferState]?.append(Data([state, 0, 0xFF, 0xFF])) }
+
+    private static func sum(_ data: Data) -> [UInt8] {
+        let total = data.reduce(0) { ($0 + Int($1)) % 65_536 }
+        return [UInt8(total % 256), UInt8(total / 256)]
+    }
+
+    private static func piece(_ sequence: Int, _ content: [UInt8]) -> Data {
+        Data([UInt8(sequence % 256), UInt8(sequence / 256), UInt8(content.count % 256), UInt8(content.count / 256), 0, 0] + content)
+    }
+
+    /// The download as pieces of 120 bytes.
+    private func cut() {
+        let bytes = [UInt8](file)
+        var sum = Self.sum(file)
+        if damagesSum { sum[0] ^= 1 }
+        pieces = []
+        var start = 0
+        while bytes.count - start > 120 {
+            if skipsPiece != pieces.count { pieces.append(Self.piece(start / 120, Array(bytes[start..<(start + 120)]))) }
+            start += 120
+        }
+        pieces.append(Self.piece(0xFFFF, Array(bytes[start...]) + sum))
+        if hasTrailer { pieces = pieces.map { $0 + Data([0, 0]) } }
+    }
+
+    private func nextPiece() -> Data {
+        let piece = pieces.removeFirst()
+        announce(pieces.isEmpty || endsEarly ? 3 : 2)
+        return piece
+    }
+
+    private func take(_ frame: Data) {
+        if closesAtFrame == frames.count {
+            isOpen = false
+            return
+        }
+        if refusesFrame == frames.count { return announce(0) }
+        let bytes = [UInt8](frame)
+        let index = frames.count
+        frames.append(frame)
+        let left = expected - incoming.count
+        if left > 120 {
+            guard bytes.count == 128, Data(bytes[0..<6]) == Data([UInt8(index % 256), UInt8(index / 256), 120, 0, 0, 0]),
+                  bytes[126] == 0, bytes[127] == 0 else { return announce(0) }
+            incoming.append(Data(bytes[6..<126]))
+            announce(2)
+        } else {
+            guard bytes.count == left + 10, bytes[0] == 0xFF, bytes[1] == 0xFF, Int(bytes[2]) == left + 2 else { return announce(0) }
+            incoming.append(Data(bytes[6..<(6 + left)]))
+            let sum = Self.sum(incoming)
+            guard Array(bytes[(6 + left)...]) == sum + sum else { return announce(0) }
+            file = incoming
+            announce(3)
+        }
+    }
+}
+
+struct FakeRadio: BluetoothRadio {
+    var state: BluetoothPower = .on
+    var camera: FakeBluetoothCamera?
+    var id = "11111111-2222-4333-8444-555555555555"
+
+    func power() async -> BluetoothPower { state }
+
+    func scan(for duration: Duration) async throws -> [BluetoothFinding] {
+        guard camera != nil else { return [] }
+        return [BluetoothFinding(id: "66666666-2222-4333-8444-555555555555", model: "X100VI", signal: -80),
+                BluetoothFinding(id: id, model: "X-E5", signal: -50)]
+    }
+
+    func link(to id: String) async -> (any GattLink)? { id == self.id ? camera : nil }
+}

@@ -1,0 +1,140 @@
+# Install the interface in an X-E5 1.12
+
+This directory builds two small SD cards for people without a compiler or
+Fujifilm's update file:
+
+| Folder     | Files                                         | What it does                                                                                            |
+| ---------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `try/`     | `marble_init.bin`, `FUJIMOD.BIN`              | runs the interface from the card and writes nothing                                                     |
+| `install/` | `marble_init.bin`, `FUJIMOD.BIN`, `FUREZ.BIN` | shows a page that puts the interface into the camera's flash, updates it there or switches it off again |
+
+After installing, the camera starts the interface by itself, without a card and
+without holding the dials. The firmware 1.12 in the camera stays and keeps
+running underneath.
+
+> **The second card writes to the camera's internal flash.** It is meant for the
+> X-E5 with firmware 1.12 only, has run on very few cameras, and comes without
+> any warranty. Try the first card before you use it. Fujifilm
+> [states](https://www.fujifilm-x.com/global/news/important-notice-regarding-software-modification-tools/)
+> that its own warranty may be void once other software is installed.
+
+No Fujifilm firmware is included or needed. The starter reads the installed
+firmware from the camera, and the checksum of the changed setup is computed from
+Fujifilm's checksum and the changed bits alone.
+
+## Build it
+
+```sh
+cargo run --release --manifest-path ../openfugaku-tools/Cargo.toml \
+    -p fujimod-recovery --bin fujimod-sd-card -- \
+    sd-boot-v2 xe5-112 build/xe5-starter
+python3 camera/x-e5/install/cards.py \
+    build/xe5-starter/marble_init.bin build/xe5-install
+```
+
+The card tool belongs to [FujiMod](https://github.com/openfugaku/openfugaku-tools),
+here cloned beside this repository. Part of the loader goes into the flash and
+checks the interface at every start. `cards.py` therefore knows one loader by its addresses, the one of [`17a70e7c`], and
+refuses any other. The starter made with it has the SHA-256
+`f5b70f5b2b743078d2ba6f89c5985cd5d27aafa1edeb1d4a117d27ca92b81638`. It reads
+FAT32 and exFAT, so cards larger than 32 GB work as the camera formats them.
+
+The compiler requirements and the way to start from a card are those of the
+[interface](../README.md).
+
+## What the page does
+
+The page shows the mark and the version of the interface on the card, and draws
+the keys that do something as buttons: MENU/OK filled, the joystick outlined, each
+with its effect beside it. For an update it names both versions, for example
+"From 1.1.7 to 1.1.8". It is in German on a camera set to German, otherwise in
+English.
+
+MENU/OK first only reads. The page compares the flash chip's geometry, the
+header and the setup with firmware 1.12 and names what it found. Only a second
+MENU/OK writes:
+
+1. The interface goes to `0x60000`, the blank last 128 KB of the partition that
+   holds the setup.
+2. The block goes to `0x2d000`: the checking part of the starter with
+   [`start.S`](start.S) behind it, 22 KB. Its first word, the mark, comes last.
+3. The stub ([`stub.S`](stub.S), 168 bytes) goes to `0x2c4c0`, into the blank end
+   of the setup.
+4. Once all of this has been read back and the setup without our bytes still has
+   Fujifilm's checksum, one instruction at `0x2c364`, an `isb` before the setup
+   jumps into the firmware, becomes a branch to the stub.
+
+Steps 3 and 4 only clear bits. Nothing that the camera needs to start is ever
+erased. Only an older interface or block is erased, in 4 KB pieces, and the
+block's mark is cleared before that.
+
+**At every start** the stub checks the block, and the block checks the
+interface: its sum, the camera, and every word that it is going to change. If
+anything is wrong, the camera starts as Fujifilm made it.
+
+**Removing** clears the block's mark. The stub then does nothing, and the camera
+starts as Fujifilm made it. This is one write without erasing. The other bytes
+stay where they are and are not used.
+
+**With the dials held the card always wins.** The starter normally accepts
+Fujifilm's setup only. [`starter.S`](starter.S) lets it go on if the setup is
+Fujifilm's apart from the hook and the blank end, so that an install that was cut
+off can be finished from the card, whatever was written last. The same file loads
+`FUREZ.BIN` for the page.
+
+**What the card cannot do.** It contains no setup and uses the one in the flash.
+In the emulator, with the hook, the stub and the block all overwritten with
+zeros, the camera no longer starts by itself. It still starts with both cards,
+but the page cannot repair this, because zeros can only be erased. With the whole
+setup from `0x2c000` zeroed, the cards do not start either. Installing and
+removing never erase there.
+
+| Error        | Meaning                                                        |
+| ------------ | -------------------------------------------------------------- |
+| 101–103      | not the expected flash driver or chip; nothing was written     |
+| 104          | the flash header is not that of firmware 1.12; nothing written |
+| 106          | `FUREZ.BIN` is missing or damaged; nothing written             |
+| 201–299      | writing the interface; the hook was not touched                |
+| 301–399      | writing the block; the hook was not touched                    |
+| 401–499      | writing the stub or a check before or after the hook           |
+| 600 and more | writing the hook                                               |
+| 503–599      | removing                                                       |
+
+## Tested
+
+In FujiMod's emulator, each from a true cold start, with the flash compared byte
+by byte afterwards:
+
+- install on a factory 1.12 flash, start without a card, remove, start again,
+  install again
+- update from the interface versions 1.1.1 to 1.1.7, and with earlier builds of
+  this card from 1.0 and 1.1
+- install, update and remove from a 128 GB exFAT card
+- finish an install that was cut off in the interface, the block, the stub, or
+  the hook itself
+- `FUREZ.BIN` missing and cut off, and everything already in place
+- a setup with one foreign bit: the page does not appear, and the camera starts
+  as if there were no card
+
+On a camera, an X-E5 with firmware 1.12:
+
+- On 2026-12-28 this install card, with the loader from before [`17a70e7c`], updated
+  the interface from version 1.1 to 1.1.1, then to 1.1.2, 1.1.3 and 1.1.5. The
+  page reported "Installed" with the setup checksum `76210b67`, and the camera
+  started the new version without card and dials.
+- On 2026-12-29 it updated that camera from 1.1.5 to 1.1.6, for the first time with
+  the present loader and from a FAT32 card. The camera starts 1.1.6 without a
+  card. The update from 1.1.6 to 1.1.7 went the same way on that day.
+- The first install on that camera, version 1.0, and the update to 1.1 were
+  written by an earlier page on a 1 GB card, with the same bytes at the same
+  places.
+
+**Not tested on a camera:** version 1.1.8, an exFAT card, the first install and
+removing with this card, and a Fujifilm firmware update with the interface
+installed. Remove it before you update.
+
+```sh
+python3 camera/x-e5/install/test_install.py
+```
+
+[`17a70e7c`]: https://github.com/openfugaku/openfugaku-tools/commit/17a70e7c00bff3af8b36521dbb5221f7447d5d7b

@@ -1,0 +1,36 @@
+.DS_Store
+node_modules/
+
+# Swift
+packages/bridge-swift/.build/
+packages/bridge-swift/.swiftpm/
+
+# Settings files of a camera contain its serial number (offset 0x34): never commit them.
+**/spike/
+*.dat
+
+# Fujifilm firmware and what is built from it
+*.DAT
+ffboot.bin
+/build/
+
+# Python
+__pycache__/
+.ruff_cache/
+
+# Build and test output
+apps/desktop/resources/exiftool/
+coverage/
+.vite/
+out/
+*.log
+
+*.zip
+*.dmg
+
+# Local secrets
+*.p12
+*.pem
+.claude/
+.env
+.env.*
