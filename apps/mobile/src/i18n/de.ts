@@ -90,8 +90,14 @@ export const de = {
     },
     tint: 'Tönung',
     byKelvin: 'Kelvin',
+    byPriority: (strength: string) => `Priorität ${strength}`,
     shiftName: 'WB-Verschiebung',
     shift: (red: string, blue: string) => `R ${red}  B ${blue}`,
+    /** The ends of the two planes: left, right, top, bottom. */
+    ends: {
+      shift: ['Cyan', 'Rot', 'Blau', 'Gelb'],
+      tint: ['Kalt', 'Warm', 'Grün', 'Magenta'],
+    },
   },
   add: {
     title: 'Rezept importieren',

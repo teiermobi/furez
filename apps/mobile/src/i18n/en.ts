@@ -132,8 +132,13 @@ export const en: Strings = {
     },
     tint: 'Monochromatic color',
     byKelvin: 'Kelvin',
+    byPriority: (strength) => `Priority ${strength}`,
     shiftName: 'White balance shift',
     shift: (red, blue) => `R ${red}  B ${blue}`,
+    ends: {
+      shift: ['Cyan', 'Red', 'Blue', 'Yellow'],
+      tint: ['Cool', 'Warm', 'Green', 'Magenta'],
+    },
   },
   add: {
     title: 'Import recipe',

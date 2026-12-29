@@ -70,9 +70,13 @@ export function rowsOf(settings: RecipeSettings, t: Strings): Row[] {
   const { warmCool, magentaGreen } = settings.monochromaticColor;
   return [
     row('film', 'filmSimulation', t.values.films[settings.filmSimulation]),
-    priority
-      ? row('range', 'dynamicRangePriority', t.values.priority[settings.dynamicRangePriority])
-      : row('range', 'dynamicRange', t.values.dynamicRange[settings.dynamicRange]),
+    row(
+      'range',
+      'dynamicRange',
+      priority
+        ? t.values.byPriority(t.values.priority[settings.dynamicRangePriority])
+        : t.values.dynamicRange[settings.dynamicRange],
+    ),
     row('grain', 'grain.strength', grain(settings.grain, t)),
     ...(colour
       ? [
