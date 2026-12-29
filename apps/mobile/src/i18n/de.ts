@@ -13,12 +13,10 @@ export const de = {
   common: {
     back: 'Zurück',
     cancel: 'Abbrechen',
-    close: 'Schließen',
     done: 'Fertig',
     undo: 'Rückgängig',
     again: 'Noch einmal versuchen',
     more: 'Mehr',
-    details: 'Einzelheiten',
   },
   tabs: { recipes: 'Rezepte', camera: 'Kamera', settings: 'Einstellungen' },
   home: {
@@ -96,7 +94,6 @@ export const de = {
     fileFailed: 'Die Datei lässt sich nicht öffnen.',
   },
   camera: {
-    title: 'Kamera',
     connectTitle: 'Rezepte ohne Kabel',
     connectText:
       'Deine X-E5 nimmt Rezepte über Bluetooth. FUREZ sichert vorher alle Einstellungen und vergleicht danach jedes Byte.',
@@ -123,7 +120,6 @@ export const de = {
     none: 'Keine Kamera gefunden. Tippe den Auslöser an, damit sie wach wird, und suche noch einmal.',
     noneNew:
       'Keine Kamera gefunden. Zeigt sie KOPPLUNG auf dem Bildschirm? Ist die Fujifilm-App offen, schließe sie.',
-    connect: 'Verbinden',
     connectTo: (model: string) => `Mit ${model} verbinden`,
     pairingTitle: 'Vergleiche die sechs Ziffern',
     pairingText:
