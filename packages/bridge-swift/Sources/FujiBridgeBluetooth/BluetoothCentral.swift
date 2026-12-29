@@ -2,10 +2,10 @@
 import Foundation
 import FujiBridgeCore
 
-/// Bluetooth on this Mac. CoreBluetooth starts with the first question, not with the bridge, so macOS asks for
-/// permission only when someone wants to use it.
+/// Bluetooth on this Mac or iPhone. CoreBluetooth starts with the first question, not with the app, so the system asks
+/// for permission only when someone wants to use it.
 @MainActor
-final class BluetoothCentral: NSObject, BluetoothRadio {
+public final class BluetoothCentral: NSObject, BluetoothRadio {
     private static let powerWait: Duration = .seconds(2)
     private static let pollInterval: Duration = .milliseconds(100)
     /// A second camera nearby gets this long to show up after the first.
@@ -15,9 +15,9 @@ final class BluetoothCentral: NSObject, BluetoothRadio {
     private var links: [UUID: BluetoothLink] = [:]
     private var findings: [UUID: BluetoothFinding] = [:]
 
-    nonisolated override init() { super.init() }
+    public nonisolated override init() { super.init() }
 
-    func power() async -> BluetoothPower {
+    public func power() async -> BluetoothPower {
         let deadline = ContinuousClock.now + Self.powerWait
         while currentPower == .unknown, ContinuousClock.now < deadline {
             try? await Task.sleep(for: Self.pollInterval)
@@ -35,7 +35,7 @@ final class BluetoothCentral: NSObject, BluetoothRadio {
         }
     }
 
-    func scan(for duration: Duration) async throws -> [BluetoothFinding] {
+    public func scan(for duration: Duration) async throws -> [BluetoothFinding] {
         findings = [:]
         // A camera that is already connected no longer advertises.
         for peripheral in manager.retrieveConnectedPeripherals(withServices: [CBUUID(string: FujiService.pairing.rawValue)]) {
@@ -54,7 +54,7 @@ final class BluetoothCentral: NSObject, BluetoothRadio {
         return Array(findings.values)
     }
 
-    func link(to id: String) async -> (any GattLink)? {
+    public func link(to id: String) async -> (any GattLink)? {
         guard let uuid = UUID(uuidString: id) else { return nil }
         if let link = links[uuid] { return link }
         guard let peripheral = manager.retrievePeripherals(withIdentifiers: [uuid]).first else { return nil }
@@ -72,9 +72,9 @@ final class BluetoothCentral: NSObject, BluetoothRadio {
 
 // Made without a queue of its own, so CoreBluetooth calls these on the main thread.
 extension BluetoothCentral: CBCentralManagerDelegate {
-    nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {}
+    public nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {}
 
-    nonisolated func centralManager(
+    public nonisolated func centralManager(
         _ central: CBCentralManager,
         didDiscover peripheral: CBPeripheral,
         advertisementData: [String: Any],
@@ -88,15 +88,15 @@ extension BluetoothCentral: CBCentralManagerDelegate {
         MainActor.assumeIsolated { discovered(peripheral, name: name, signal: signal) }
     }
 
-    nonisolated func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+    public nonisolated func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         MainActor.assumeIsolated { links[peripheral.identifier]?.linkIsUp() }
     }
 
-    nonisolated func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: (any Error)?) {
+    public nonisolated func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: (any Error)?) {
         MainActor.assumeIsolated { links[peripheral.identifier]?.linkIsDown(error) }
     }
 
-    nonisolated func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: (any Error)?) {
+    public nonisolated func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: (any Error)?) {
         MainActor.assumeIsolated { links[peripheral.identifier]?.linkIsDown(error) }
     }
 }

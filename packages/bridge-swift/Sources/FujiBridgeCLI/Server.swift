@@ -1,4 +1,5 @@
 import Foundation
+import FujiBridgeBluetooth
 import FujiBridgeCore
 
 /// `fuji-bridge serve`: JSON-RPC 2.0, one message per line. Requests run concurrently; `FujiCamera` serialises camera
