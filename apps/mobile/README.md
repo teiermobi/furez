@@ -12,10 +12,12 @@ code is the same for Android, where the way to the camera is still missing.
   ever deleted or changed.
 - **German and English**, like the phone.
 
-> The Mac app carries recipes to a real X-E5 over Bluetooth, and the phone does it with the same code. The phone itself
-> has not been tried with a camera yet, and neither has the way to the photos. With every new camera the app goes through a trial first: it saves all settings,
-> sends them back unchanged, asks you to switch the camera off and on, and compares. Only then does it write recipes. It
-> works with the X-E5 and firmware 1.12 and refuses everything else.
+> Tried on 29 December 2026 with one iPhone and one X-E5: connecting, reading and transferring a recipe. The photos work
+> on a real camera from the Mac; the phone, which uses the same code, has only fetched them from a simulated one so far.
+>
+> With every new camera the app goes through a trial first: it saves all settings, sends them back unchanged, asks you to
+> switch the camera off and on, and compares. Only then does it write recipes. It works with the X-E5 and firmware 1.12
+> and refuses everything else.
 
 ## What the phone cannot do
 
