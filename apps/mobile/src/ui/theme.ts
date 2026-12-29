@@ -28,6 +28,8 @@ export const useAccent = (): string => ACCENTS[useApp((state) => state.preferenc
 
 /** The distance of everything to the edge of the screen. */
 export const MARGIN = 28;
+/** Where a list runs out softly instead of being cut off (points). */
+export const SOFT = 26;
 /** Nothing that can be tapped is smaller. */
 export const TARGET = 44;
 export const FADE_MS = 260;

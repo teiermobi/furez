@@ -1,15 +1,19 @@
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from 'react-native';
+import { SoftEdges } from '../../modules/dial-touch';
 import { useStrings } from '../state/library';
 import { Head, HeadIcon, useEdges } from './Head';
-import { COLOR, MARGIN } from './theme';
+import { COLOR, MARGIN, SOFT } from './theme';
 import { Txt } from './Txt';
 
 export function goBack(): void {
   if (router.canGoBack()) router.back();
   else router.replace('/');
 }
+
+const ABOVE_FOOT: [number, number] = [0, SOFT];
+const NOWHERE: [number, number] = [0, 0];
 
 /** A page on black: its name, what it holds, and at the foot what can be done. */
 export function Screen({
@@ -49,27 +53,29 @@ export function Screen({
         left={back ? <HeadIcon icon="back" label={t.common.back} onPress={onBack} /> : left}
         right={corner}
       />
-      <ScrollView
-        style={styles.space}
-        contentContainerStyle={[styles.content, foot ? undefined : { paddingBottom: under }]}
-        scrollIndicatorInsets={foot ? undefined : { bottom: under }}
-        automaticallyAdjustsScrollIndicatorInsets={false}
-        alwaysBounceVertical={!picture}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="interactive"
-        indicatorStyle="white"
-      >
-        {Boolean(picture) && <View style={styles.picture}>{picture}</View>}
-        {above !== undefined && (
-          <Txt kind="small" style={styles.above}>
-            {above}
+      <SoftEdges ends={foot ? ABOVE_FOOT : NOWHERE} style={styles.space}>
+        <ScrollView
+          style={styles.space}
+          contentContainerStyle={[styles.content, foot ? undefined : { paddingBottom: under }]}
+          scrollIndicatorInsets={foot ? undefined : { bottom: under }}
+          automaticallyAdjustsScrollIndicatorInsets={false}
+          alwaysBounceVertical={!picture}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          indicatorStyle="white"
+        >
+          {Boolean(picture) && <View style={styles.picture}>{picture}</View>}
+          {above !== undefined && (
+            <Txt kind="small" style={styles.above}>
+              {above}
+            </Txt>
+          )}
+          <Txt kind="title" style={styles.title}>
+            {title}
           </Txt>
-        )}
-        <Txt kind="title" style={styles.title}>
-          {title}
-        </Txt>
-        {children}
-      </ScrollView>
+          {children}
+        </ScrollView>
+      </SoftEdges>
       {Boolean(foot) && <View style={[styles.foot, { paddingBottom: under }]}>{foot}</View>}
     </KeyboardAvoidingView>
   );
@@ -78,7 +84,7 @@ export function Screen({
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: COLOR.black },
   space: { flex: 1 },
-  content: { flexGrow: 1, paddingBottom: 24 },
+  content: { flexGrow: 1, paddingBottom: SOFT },
   picture: { flexGrow: 1, minHeight: 190, alignItems: 'center', justifyContent: 'center', paddingBottom: 20 },
   above: { paddingHorizontal: MARGIN, paddingBottom: 6 },
   title: { paddingHorizontal: MARGIN, paddingBottom: 14 },
