@@ -11,7 +11,7 @@ import type { SimulatedMedia } from './sim-media';
 
 /** The simulated card over the camera's Wi-Fi: the same photos, only while the cable is out, and at a Wi-Fi's pace. */
 export class SimulatedWireless implements WirelessPort {
-  /** The camera asks for OK before it hands anything out. */
+  /** macOS asks for permission, and the camera for OK before it hands anything out. */
   asks = false;
   /** Called with every step on the way, as the camera helper does. */
   onStage: (stage: WirelessStage) => void = () => undefined;
@@ -31,6 +31,10 @@ export class SimulatedWireless implements WirelessPort {
     if (this.cabled()) return err(cameraError('CAMERA_BUSY', messages.helper.networkBusy));
     this.onStage('network');
     await this.wait(14);
+    if (this.asks) {
+      this.onStage('permit');
+      await this.wait(14);
+    }
     this.onStage('camera');
     await this.wait(5);
     if (this.asks) {

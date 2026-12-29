@@ -137,6 +137,7 @@ export class ShotService {
   private thumbsUpright: boolean | undefined;
   private pruned = false;
   private copies: { done: number; total: number; handle: number } | undefined;
+  private copying: Promise<unknown> | undefined;
   private stopping = false;
   /** The camera's small copies turned out large: fetching one for every shot would take minutes. */
   private slowCopies = false;
@@ -220,6 +221,18 @@ export class ShotService {
       return shot ? filesFor(shot, formats).map((file) => ({ shot, file })) : [];
     });
     if (jobs.length === 0) return err(cameraError('MEDIA_NOT_FOUND', messages.shots.shotsGone));
+    const work = this.copyAll(jobs);
+    this.copying = work;
+    try {
+      return await work;
+    } finally {
+      this.copying = undefined;
+    }
+  }
+
+  private async copyAll(
+    jobs: readonly { shot: Shot; file: ShotFile }[],
+  ): Promise<Result<string[], CameraError>> {
     const copies: string[] = [];
     this.stopping = false;
     this.deps.send('shots.copy', { done: 0, total: jobs.length });
@@ -286,6 +299,8 @@ export class ShotService {
     this.draining = true;
     try {
       for (let id = this.queue.shift(); id !== undefined; id = this.queue.shift()) {
+        // Someone waits for the copies; the rest of the pictures can follow.
+        await this.copying?.catch(() => undefined);
         const shot = this.shots.get(id);
         if (!shot) continue;
         try {

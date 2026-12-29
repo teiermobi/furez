@@ -597,6 +597,7 @@ export const en: Strings = {
       waking: 'Keep the camera on.',
       joining: 'The camera opens its Wi-Fi and the Mac moves there. This takes a few seconds.',
       asking: 'The camera is gathering its photos.',
+      permit: 'macOS asks whether FUREZ may find devices on your local network. Choose *Allow* there.',
       confirm: 'The camera asks whether this Mac may see its photos. Confirm there with *MENU/OK*.',
       setUp: 'Pair camera',
       rest: 'Nothing was looked at for five minutes. The app disconnected so the Mac gets back on the internet.',

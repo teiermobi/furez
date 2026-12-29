@@ -31,6 +31,7 @@ actor PhotoGallery {
     private static let window = 1024 * 1024
     private static let headLength = 64 * 1024
     private static let busyAnswers = 5
+    private static let jpegEnd = Data([0xFF, 0xD9])
 
     private let connection: PhotoConnection
     private let timing: PhotoSession.Timing
@@ -38,9 +39,9 @@ actor PhotoGallery {
     /// Newest first.
     private(set) var handles: [UInt32] = []
     private var known: [UInt32: MediaFile] = [:]
-    /// The camera hands out a file only after it was asked about that file: the two questions belong together.
+    /// The camera hands out a file only after it was asked about that file, and an X-E5 fell silent for good when other
+    /// questions came while it was handing one out: everything about one file is one turn, and nobody comes in between.
     private let turn = AsyncLock()
-    private var asked: UInt32?
     private var sizesAreTrue = false
 
     init(connection: PhotoConnection, timing: PhotoSession.Timing, note: @escaping @Sendable (String) -> Void) {
@@ -87,16 +88,21 @@ actor PhotoGallery {
         note("Photos: \(handles.count) files listed\(sizesAreTrue ? "" : ", sizes not certain")")
     }
 
+    /// A copy under way ends here: nobody waits for the rest of a film.
     func close() async {
-        _ = try? await set(Property.shrink, 0)
-        _ = try? await set(Property.trueSizes, 0)
+        _ = try? await set(Property.shrink, 0, within: timing.goodbye)
+        _ = try? await set(Property.trueSizes, 0, within: timing.goodbye)
         await connection.close()
     }
 
     /// Asked something every few seconds, the camera keeps its network open.
     func keepAwake(after idle: Duration) async throws {
         guard ContinuousClock.now - (await connection.lastAnswer) >= idle else { return }
-        _ = try await events()
+        try await turn.withLock {
+            // A file may have come in the meantime.
+            guard ContinuousClock.now - (await self.connection.lastAnswer) >= idle else { return }
+            _ = try await self.events()
+        }
     }
 
     private func waitForPermission(_ confirm: @Sendable () async -> Void) async throws {
@@ -148,7 +154,7 @@ actor PhotoGallery {
 
     func thumbnail(_ handle: UInt32) async throws -> Data {
         let reply = try await turn.withLock {
-            if await self.asked != handle, !(try await self.announce(handle).isOK) { throw BridgeError.mediaNotFound(handle: handle) }
+            guard try await self.announce(handle).isOK else { throw BridgeError.mediaNotFound(handle: handle) }
             return try await self.ask(.getThumb, [handle])
         }
         guard reply.isOK, !reply.data.isEmpty else { throw BridgeError.ptp(operation: .getThumb, response: reply.response) }
@@ -166,13 +172,12 @@ actor PhotoGallery {
         guard change.isOK else { throw BridgeError.ptp(operation: .setDevicePropValue, response: change.response) }
         let copy: Result<Data, any Error>
         do { copy = .success(try await wholeCopy(handle)) } catch { copy = .failure(error) }
-        asked = nil
         // Without the way back every later file would be a small one.
         guard try await set(Property.shrink, Self.original).isOK else { throw BridgeError.photosLost }
         return try copy.get()
     }
 
-    /// The size the camera names is still the original's: the copy ends where nothing more comes.
+    /// The size the camera names is still the original's: the copy ends with the picture, or where nothing more comes.
     private func wholeCopy(_ handle: UInt32) async throws -> Data {
         guard try await announce(handle).isOK else { throw BridgeError.mediaNotFound(handle: handle) }
         var copy = Data()
@@ -181,6 +186,7 @@ actor PhotoGallery {
                 let part = try await partial(handle, at: Int64(copy.count), length: Self.window)
                 if part.isEmpty { break }
                 copy.append(part)
+                if part.count < Self.window - Self.block, copy.suffix(2) == Self.jpegEnd { break }
             } catch BridgeError.ptp where !copy.isEmpty {
                 break
             }
@@ -191,12 +197,17 @@ actor PhotoGallery {
 
     func read(_ handle: UInt32, offset: Int64, length: Int) async throws -> Data {
         guard let file = known[handle] else { throw BridgeError.mediaNotFound(handle: handle) }
+        return try await turn.withLock { try await self.range(file, from: offset, length: length) }
+    }
+
+    private func range(_ file: MediaFile, from offset: Int64, length: Int) async throws -> Data {
+        guard try await announce(file.handle).isOK else { throw BridgeError.mediaNotFound(handle: file.handle) }
         let end = min(offset + Int64(length), sizesAreTrue ? file.size : .max)
         var data = Data()
         while offset + Int64(data.count) < end {
             let position = offset + Int64(data.count)
             let wanted = Int(min(Int64(Self.window), end - position))
-            let part = try await piece(handle, at: position, length: wanted)
+            let part = try await partial(file.handle, at: position, length: wanted)
             data.append(part)
             if part.isEmpty || !sizesAreTrue && part.count < wanted - Self.block { break }
         }
@@ -206,10 +217,15 @@ actor PhotoGallery {
     /// Hands the whole file over piece by piece. Throws when the camera ends before the size it gave.
     func fetch(_ handle: UInt32, _ take: @Sendable (Data, _ received: Int64, _ size: Int64) async throws -> Void) async throws {
         guard let file = known[handle] else { throw BridgeError.mediaNotFound(handle: handle) }
+        try await turn.withLock { try await self.whole(file, take) }
+    }
+
+    private func whole(_ file: MediaFile, _ take: @Sendable (Data, Int64, Int64) async throws -> Void) async throws {
+        guard try await announce(file.handle).isOK else { throw BridgeError.mediaNotFound(handle: file.handle) }
         var received: Int64 = 0
         while !sizesAreTrue || received < file.size {
             let wanted = sizesAreTrue ? Int(min(Int64(Self.window), file.size - received)) : Self.window
-            let part = try await piece(handle, at: received, length: wanted)
+            let part = try await partial(file.handle, at: received, length: wanted)
             if part.isEmpty { break }
             received += Int64(part.count)
             try await take(part, received, max(file.size, received))
@@ -217,13 +233,6 @@ actor PhotoGallery {
         }
         guard received > 0, !sizesAreTrue || received == file.size else {
             throw BridgeError.photoIncomplete(received: Int(received), expected: Int(file.size))
-        }
-    }
-
-    private func piece(_ handle: UInt32, at offset: Int64, length: Int) async throws -> Data {
-        try await turn.withLock {
-            if await self.asked != handle, !(try await self.announce(handle).isOK) { throw BridgeError.mediaNotFound(handle: handle) }
-            return try await self.partial(handle, at: offset, length: length)
         }
     }
 
@@ -262,12 +271,7 @@ actor PhotoGallery {
         return file
     }
 
-    private func announce(_ handle: UInt32) async throws -> PTPReply {
-        asked = nil
-        let reply = try await ask(.getObjectInfo, [handle])
-        if reply.isOK { asked = handle }
-        return reply
-    }
+    private func announce(_ handle: UInt32) async throws -> PTPReply { try await ask(.getObjectInfo, [handle]) }
 
     // MARK: - Questions
 

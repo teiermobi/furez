@@ -38,7 +38,7 @@ class Port implements WirelessPort {
   read() {
     return Promise.resolve(ok(new Uint8Array(3)));
   }
-  download(_handle: number, _folder: string, name: string) {
+  download(_handle: number, _folder: string, name: string): Promise<Result<string, CameraError>> {
     return Promise.resolve(ok(name));
   }
 }
@@ -106,6 +106,45 @@ describe('WirelessMedia', () => {
     arrive(ok(95));
     await opening;
     expect(stages().at(-1)).toBe('open');
+  });
+
+  it('lets nothing come in between while a file is copied, and stays open for as long as it takes', async () => {
+    await media.open();
+    let arrive: (name: Result<string, CameraError>) => void = () => undefined;
+    const asked: string[] = [];
+    port.download = () => {
+      asked.push('download');
+      return new Promise((resolve) => (arrive = resolve));
+    };
+    port.thumbnail = () => {
+      asked.push('thumbnail');
+      return Promise.resolve(ok(new Uint8Array(1)));
+    };
+    const copy = media.download(1, '/x', 'a.MOV');
+    const picture = media.thumbnail(2);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(asked).toEqual(['download']);
+    expect(media.view().stage).toBe('open');
+    arrive(ok('a.MOV'));
+    expect((await copy).ok && (await picture).ok).toBe(true);
+    expect(asked).toEqual(['download', 'thumbnail']);
+    await vi.advanceTimersByTimeAsync(1001);
+    expect(media.view()).toEqual({ stage: 'closed', ended: 'rest' });
+  });
+
+  it('no longer asks what was still waiting when it was closed', async () => {
+    await media.open();
+    let arrive: (name: Result<string, CameraError>) => void = () => undefined;
+    port.download = () => new Promise((resolve) => (arrive = resolve));
+    const copy = media.download(1, '/x', 'a.MOV');
+    const picture = media.thumbnail(2);
+    await Promise.resolve();
+    await media.close();
+    await media.open();
+    arrive(err(cameraError('DISCONNECTED', 'x')));
+    expect((await copy).ok).toBe(false);
+    const late = await picture;
+    expect(late.ok ? '' : late.error.kind).toBe('NO_CAMERA');
   });
 
   it('says why it did not open, and lets Bluetooth go', async () => {

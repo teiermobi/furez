@@ -44,6 +44,11 @@ export class WirelessMedia implements MediaPort {
   private rest: ReturnType<typeof setTimeout> | undefined;
   /** Counts openings and closings: what belongs to an earlier one no longer counts. */
   private round = 0;
+  /**
+   * The camera answers one question after the other, and nothing else while it hands out a file. Each call waits here
+   * for its turn: its time limit starts only then.
+   */
+  private turn: Promise<unknown> = Promise.resolve();
   /** Until the Mac is back on its own network, there is no way to the camera again. */
   private closing: Promise<void> | undefined;
 
@@ -72,6 +77,7 @@ export class WirelessMedia implements MediaPort {
     this.position = 0;
     this.wanted = PORTION;
     this.total = opened.value;
+    this.turn = Promise.resolve();
     this.enter('open');
     this.touch();
     return ok(true);
@@ -159,11 +165,17 @@ export class WirelessMedia implements MediaPort {
     return this.stage === 'open' ? ok([...this.files]) : this.none();
   }
 
-  private async ask<T>(question: () => Promise<Result<T, CameraError>>): Promise<Result<T, CameraError>> {
-    if (this.stage !== 'open') return this.none();
-    this.touch();
-    const answer = await question();
-    this.touch();
+  private ask<T>(question: () => Promise<Result<T, CameraError>>): Promise<Result<T, CameraError>> {
+    const own = this.round;
+    const answer = this.turn.then(async () => {
+      if (this.stage !== 'open' || own !== this.round) return this.none();
+      // A film may take longer than the rest after which the way is closed.
+      clearTimeout(this.rest);
+      const reply = await question();
+      if (own === this.round) this.touch();
+      return reply;
+    });
+    this.turn = answer.catch(() => undefined);
     return answer;
   }
 

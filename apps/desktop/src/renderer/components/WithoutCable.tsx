@@ -12,7 +12,7 @@ import { Button, Crossfade } from './ui';
  * Mac do by themselves. Says before it starts that the Mac leaves the internet for that time.
  */
 
-const STEP_AT = { bluetooth: 0, network: 1, camera: 2, confirm: 2 } as const;
+const STEP_AT = { bluetooth: 0, network: 1, permit: 1, camera: 2, confirm: 2 } as const;
 
 export function WithoutCable({ view }: { view: WirelessView }) {
   const t = useStrings();
@@ -47,6 +47,8 @@ export function WithoutCable({ view }: { view: WirelessView }) {
               <p className="min-h-[3lh] max-w-[60ch] text-md text-dim">
                 {stage === 'confirm' ? (
                   <Marked text={words.confirm} />
+                ) : stage === 'permit' ? (
+                  <Marked text={words.permit} />
                 ) : stage === 'bluetooth' ? (
                   words.waking
                 ) : stage === 'network' ? (
