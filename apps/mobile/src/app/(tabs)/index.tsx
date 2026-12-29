@@ -36,6 +36,7 @@ export default function Recipes() {
   const size = useMemo(() => ({ width: window.width, height: window.height }), [window.width, window.height]);
   const recipes = useApp((state) => state.recipes);
   const { lastRecipe, onCamera } = useApp((state) => state.preferences);
+  const notice = useApp((state) => state.notice !== undefined);
 
   const settings = useMemo(() => recipes.map((recipe) => recipe.settings), [recipes]);
   const wanted = clampIndex(
@@ -109,9 +110,16 @@ export default function Recipes() {
             onRest={come}
             onOpen={open}
           />
-          <View style={[styles.foot, { bottom: insets.bottom + 16 }]} pointerEvents="box-none">
-            <GlassButton words={t.home.edit} label={t.home.edit} onPress={edit} />
-          </View>
+          {/* A message stands in the same place. */}
+          {!notice && (
+            <Animated.View
+              entering={FadeIn.duration(FADE_MS)}
+              style={[styles.foot, { bottom: insets.bottom + 16 }]}
+              pointerEvents="box-none"
+            >
+              <GlassButton words={t.home.edit} label={t.home.edit} onPress={edit} />
+            </Animated.View>
+          )}
         </Animated.View>
       ) : (
         <Animated.View key="empty" entering={FadeIn.duration(FADE_MS)} style={StyleSheet.absoluteFill}>
