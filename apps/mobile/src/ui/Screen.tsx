@@ -12,8 +12,10 @@ export function goBack(): void {
   else router.replace('/');
 }
 
-const ABOVE_FOOT: [number, number] = [0, SOFT];
-const NOWHERE: [number, number] = [0, 0];
+/** What scrolls away runs out in the free strip under the head. */
+const UNDER_HEAD = 14;
+const ENDS: [number, number] = [UNDER_HEAD, 0];
+const ENDS_OVER_FOOT: [number, number] = [UNDER_HEAD, SOFT];
 
 /** A page on black: its name, what it holds, and at the foot what can be done. */
 export function Screen({
@@ -53,11 +55,11 @@ export function Screen({
         left={back ? <HeadIcon icon="back" label={t.common.back} onPress={onBack} /> : left}
         right={corner}
       />
-      <SoftEdges ends={foot ? ABOVE_FOOT : NOWHERE} style={styles.space}>
+      <SoftEdges ends={foot ? ENDS_OVER_FOOT : ENDS} style={styles.list}>
         <ScrollView
           style={styles.space}
           contentContainerStyle={[styles.content, foot ? undefined : { paddingBottom: under }]}
-          scrollIndicatorInsets={foot ? undefined : { bottom: under }}
+          scrollIndicatorInsets={{ top: UNDER_HEAD, bottom: foot ? 0 : under }}
           automaticallyAdjustsScrollIndicatorInsets={false}
           alwaysBounceVertical={!picture}
           keyboardShouldPersistTaps="handled"
@@ -84,7 +86,8 @@ export function Screen({
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: COLOR.black },
   space: { flex: 1 },
-  content: { flexGrow: 1, paddingBottom: SOFT },
+  list: { flex: 1, marginTop: -UNDER_HEAD },
+  content: { flexGrow: 1, paddingTop: UNDER_HEAD, paddingBottom: SOFT },
   picture: { flexGrow: 1, minHeight: 190, alignItems: 'center', justifyContent: 'center', paddingBottom: 20 },
   above: { paddingHorizontal: MARGIN, paddingBottom: 6 },
   title: { paddingHorizontal: MARGIN, paddingBottom: 14 },

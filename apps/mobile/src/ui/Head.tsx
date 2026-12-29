@@ -30,7 +30,7 @@ export function useEdges(full = false): { head: number; foot: number } {
 export function Head({ left, middle, right }: { left?: ReactNode; middle?: ReactNode; right?: ReactNode }) {
   const { head } = useEdges();
   return (
-    <View style={[styles.head, { marginTop: head }]}>
+    <View style={[styles.head, { marginTop: head }]} pointerEvents="box-none">
       {/* Both sides alike, so that the middle is in the middle. */}
       <View style={styles.side}>{left}</View>
       {middle}
@@ -67,7 +67,8 @@ export function HeadIcon({
 }
 
 const styles = StyleSheet.create({
-  head: { height: TARGET, marginBottom: 4, flexDirection: 'row', alignItems: 'center' },
+  // Lists run out right under it, and must not take its touches.
+  head: { height: TARGET, marginBottom: 4, flexDirection: 'row', alignItems: 'center', zIndex: 1 },
   side: { flex: 1, minWidth: 58, flexDirection: 'row' },
   right: { justifyContent: 'flex-end' },
   word: { minHeight: TARGET, justifyContent: 'center', paddingHorizontal: MARGIN },
