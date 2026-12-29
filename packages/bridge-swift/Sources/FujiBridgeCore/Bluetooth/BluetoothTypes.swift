@@ -1,12 +1,8 @@
 import Foundation
 
 /// The parts of the camera's Bluetooth profile the bridge uses (cameras with the newer, encrypted pairing).
-public enum FujiService: String, CaseIterable, Sendable {
+public enum FujiService: String, Sendable {
     case pairing = "123D8F06-62A1-4935-9322-833C531EE225"
-    case files = "AF854C2E-B214-458E-97E2-912C4ECF2CB8"
-    case requests = "6514EB81-4E8F-458D-AA2A-E691336CDFAC"
-    case states = "4C0020FE-F3B6-40DE-ACC9-77D129067B14"
-    case deviceInformation = "180A"
 
     /// Services a camera names in its advertisement while it waits for a computer or phone.
     public static let advertised = [
@@ -36,6 +32,27 @@ public enum FujiCharacteristic: String, CaseIterable, Sendable {
     case chunk = "AC0C799A-FA6C-4DF5-BBC5-BB95CCE7E6EA"
     case transferState = "2E27ED9F-5506-41CD-BA48-DAC06669AD95"
     case transferResult = "68052E8A-FB91-404F-8847-0EB4BE24308C"
+
+    // Only listened to, never read or written, and what they report is thrown away.
+    case accessPointState = "A68E3F66-0FCC-4395-8D4C-AA980B5877FA"
+    case imageState = "BD17BA04-B76B-4892-A545-B73BA1F74DAE"
+    case timeRequest = "F9150137-5D40-4801-A8DC-F7FC5B01DA50"
+    case remoteStart = "7170FD5A-56D9-4C19-B043-7A7047D8E1A0"
+    case networkName = "BF6DC9CF-3606-4EC9-A4C8-D77576E93EA4"
+    case networkUse = "75823784-FBB7-4B71-ABAE-CD9A34072E3C"
+    case unnamed1 = "E6692C5C-B7CD-44F4-95FC-EDA07CE32560"
+    case unnamed2 = "AAB609C4-94DD-4D89-BC60-665D5090B828"
+    case unnamed3 = "2A125640-706D-4DD1-B420-C0F4AB93C361"
+    case unnamed4 = "82A9F452-C5CE-4EF5-8203-3FC9A47F8171"
+    case unnamed5 = "DEEF7187-3F43-4364-9E22-11A8C8A15951"
+    case locationInterval = "C95D91AE-B247-4D6D-8661-7DD5D6A0F85B"
+
+    /// Everything a client listens to after giving its name, in the order that is known to work with an X-E5. A camera
+    /// keeps a new client only once it has settled in like this.
+    public static let listened: [FujiCharacteristic] = [
+        .accessPointState, .imageState, .timeRequest, .locationRequest, .remoteStart, .networkName, .networkUse,
+        .unnamed1, .unnamed2, .unnamed3, .unnamed4, .unnamed5, .locationInterval,
+    ]
 }
 
 public enum BluetoothPower: String, Codable, Sendable {
@@ -129,4 +146,6 @@ public protocol BluetoothRadio: Sendable {
     func scan(for duration: Duration) async throws -> [BluetoothFinding]
     /// Nil when macOS no longer knows the id.
     func link(to id: String) async -> (any GattLink)?
+    /// This camera took the Mac in. A later search names it even when it was not heard: connecting waits for it.
+    func remember(_ id: String) async
 }

@@ -110,7 +110,8 @@ final class BluetoothLink: NSObject, GattLink {
     // MARK: - What the central manager sees
 
     func linkIsUp() {
-        peripheral.discoverServices(FujiService.allCases.map { CBUUID(string: $0.rawValue) })
+        // All of them: the states a client listens to are spread over most of the services.
+        peripheral.discoverServices(nil)
     }
 
     func linkIsDown(_ error: (any Error)?) {
@@ -153,6 +154,7 @@ final class BluetoothLink: NSObject, GattLink {
         if let read = reads.removeValue(forKey: known) { return read.finish(result) }
         guard case .success(let data) = result else { return }
         if let listener = listeners.removeValue(forKey: known) { return listener.finish(.success(data)) }
+        guard !FujiCharacteristic.listened.contains(known) else { return }
         reports[known]?.append(data)
     }
 

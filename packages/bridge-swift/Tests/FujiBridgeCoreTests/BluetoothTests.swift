@@ -115,7 +115,7 @@ final class BluetoothTests: XCTestCase {
             ("PAIRING_FAILED", { $0.pairingLost = true }),
             ("PAIRING_FAILED", { $0.missing = [.restoreRequest] }),
             ("PAIRING_FAILED", { $0.status = Data([1, 2]) }),
-            ("DISCONNECTED", { $0.dropsAfterPairing = .max }),
+            ("PAIRING_FAILED", { $0.dropsAfterPairing = .max }),
             ("NO_CAMERA", { $0.answersConnect = false }),
         ]
         for (expected, change) in cases {
@@ -124,8 +124,9 @@ final class BluetoothTests: XCTestCase {
             let subject = session(camera)
             let kind = await kind { try await subject.connect(to: Self.id) }
             XCTAssertEqual(kind, expected)
-            let isOpen = await camera.isOpen
+            let (isOpen, remembered) = (await camera.isOpen, await camera.remembered)
             XCTAssertFalse(isOpen)
+            XCTAssertNil(remembered)
         }
         let stranger = await kind { try await self.session(nil).connect(to: Self.id) }
         XCTAssertEqual(stranger, "NO_CAMERA")
@@ -167,6 +168,36 @@ final class BluetoothTests: XCTestCase {
         let other = session(plain)
         _ = try await other.connect(to: Self.id)
         _ = try await other.backup()
+    }
+
+    /// What an X-E5 is known to keep a new client for: its name, then every state it can report.
+    func testSettlesInCompletelyAndIsRemembered() async throws {
+        let camera = FakeBluetoothCamera(file: Self.wire(300))
+        let subject = session(camera)
+        _ = try await subject.connect(to: Self.id)
+        let (listens, remembered) = (await camera.listens, await camera.remembered)
+        XCTAssertEqual(listens, FujiCharacteristic.listened)
+        XCTAssertEqual(remembered, Self.id)
+        // One state less is no reason to give the camera up.
+        let other = FakeBluetoothCamera(file: Self.wire(300))
+        await other.configure { $0.missing = [.networkName]; $0.refusesListening = [.imageState] }
+        let second = session(other)
+        _ = try await second.connect(to: Self.id)
+        _ = try await second.backup()
+        let rest = await other.listens
+        XCTAssertEqual(rest.count, FujiCharacteristic.listened.count - 2 + 2)
+    }
+
+    /// Without KOPPLUNG on its screen a camera hangs up on a client it does not know, right after the greeting.
+    func testSaysWhenTheCameraDoesNotKnowThisMac() async throws {
+        let camera = FakeBluetoothCamera(file: Self.wire(300))
+        await camera.configure { $0.dropsAfterPairing = .max }
+        do {
+            _ = try await session(camera).connect(to: Self.id)
+            XCTFail("connected")
+        } catch let error as BridgeError {
+            XCTAssertTrue(error.message.contains("KOPPLUNG"), error.message)
+        }
     }
 
     /// An X-T50 stopped answering its buttons when a client read the status twice.

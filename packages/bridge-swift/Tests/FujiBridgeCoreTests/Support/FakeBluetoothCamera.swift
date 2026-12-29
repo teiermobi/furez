@@ -25,12 +25,16 @@ actor FakeBluetoothCamera: GattLink {
     var endsEarly = false
     /// Starts nothing for a client that does not listen to `locationRequest`, as an X-T50 does.
     var wantsLocationListener = true
+    /// States whose subscription the camera refuses.
+    var refusesListening: Set<FujiCharacteristic> = []
     /// Transfers asked for right after another one are answered with "busy".
     var isBusyAfterTransfer = false
     var damagesSum = false
     var skipsPiece: Int?
     var hasTrailer = false
     var closesAtFrame: Int?
+
+    var remembered: String?
 
     private(set) var isOpen = false
     private(set) var opens = 0
@@ -39,6 +43,7 @@ actor FakeBluetoothCamera: GattLink {
     private(set) var frames: [Data] = []
     private(set) var result: Data?
     private(set) var reads: [FujiCharacteristic] = []
+    private(set) var listens: [FujiCharacteristic] = []
     private var reports: [FujiCharacteristic: [Data]] = [:]
     private var lastResult: ContinuousClock.Instant?
     private var pieces: [Data] = []
@@ -63,7 +68,9 @@ actor FakeBluetoothCamera: GattLink {
 
     func subscribe(to characteristic: FujiCharacteristic) async throws {
         try requireLink()
+        if refusesListening.contains(characteristic) { throw LinkError.failed("Bluetooth-Antwort 6") }
         reports[characteristic] = []
+        listens.append(characteristic)
     }
 
     func next(_ characteristic: FujiCharacteristic, within timeout: Duration) async throws -> Data {
@@ -207,4 +214,6 @@ struct FakeRadio: BluetoothRadio {
     }
 
     func link(to id: String) async -> (any GattLink)? { id == self.id ? camera : nil }
+
+    func remember(_ id: String) async { await camera?.configure { $0.remembered = id } }
 }

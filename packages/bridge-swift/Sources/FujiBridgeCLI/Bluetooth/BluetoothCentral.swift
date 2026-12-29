@@ -10,6 +10,8 @@ final class BluetoothCentral: NSObject, BluetoothRadio {
     private static let pollInterval: Duration = .milliseconds(100)
     /// A second camera nearby gets this long to show up after the first.
     private static let afterFirst: Duration = .seconds(2)
+    /// The number macOS made up for the camera that was connected last. It says nothing about the camera.
+    private static let lastCamera = "lastCamera"
 
     private lazy var manager = CBCentralManager(delegate: self, queue: nil, options: [CBCentralManagerOptionShowPowerAlertKey: false])
     private var links: [UUID: BluetoothLink] = [:]
@@ -51,7 +53,15 @@ final class BluetoothCentral: NSObject, BluetoothRadio {
             try await Task.sleep(for: Self.pollInterval)
             if lastCall == nil, !findings.isEmpty { lastCall = ContinuousClock.now + Self.afterFirst }
         }
+        if findings.isEmpty, let last = lastPeripheral() { discovered(last, name: nil, signal: 0) }
         return Array(findings.values)
+    }
+
+    func remember(_ id: String) { UserDefaults.standard.set(id, forKey: Self.lastCamera) }
+
+    private func lastPeripheral() -> CBPeripheral? {
+        guard let id = UserDefaults.standard.string(forKey: Self.lastCamera).flatMap(UUID.init(uuidString:)) else { return nil }
+        return manager.retrievePeripherals(withIdentifiers: [id]).first
     }
 
     func link(to id: String) async -> (any GattLink)? {

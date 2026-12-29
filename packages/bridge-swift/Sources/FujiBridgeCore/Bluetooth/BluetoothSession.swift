@@ -3,7 +3,8 @@ import Foundation
 /// The camera over Bluetooth: find it, pair with it, fetch its settings file and give one back. One thing at a time.
 public actor BluetoothSession {
     public struct Timing: Sendable {
-        public var scan: Duration = .seconds(6)
+        /// The search ends soon after the first camera; this is how long it goes on without one.
+        public var scan: Duration = .seconds(15)
         /// How long the camera may take for one answer.
         public var answer: Duration = .seconds(10)
         /// How long a person may take to compare the six digits.
@@ -51,7 +52,10 @@ public actor BluetoothSession {
     public func scan() async throws -> [BluetoothFinding] {
         try await lock.withLock {
             try await self.requirePower()
-            return try await self.radio.scan(for: self.timing.scan).sorted { $0.signal > $1.signal }
+            let start = ContinuousClock.now
+            let found = try await self.radio.scan(for: self.timing.scan)
+            self.note("Bluetooth search: \(found.count) found after \(Self.seconds(since: start))")
+            return found.sorted { $0.signal > $1.signal }
         }
     }
 
@@ -95,6 +99,7 @@ public actor BluetoothSession {
         await drop()
         guard let link = await radio.link(to: id) else { throw BridgeError.bluetoothNotFound }
         let deadline = ContinuousClock.now + timing.pairing
+        var refusals = 0
         for attempt in 1... {
             let start = ContinuousClock.now
             step = "opening"
@@ -103,14 +108,21 @@ public actor BluetoothSession {
                 let identity = try await handshake(link, until: deadline)
                 self.link = link
                 self.identity = identity
+                await radio.remember(id)
                 note("Bluetooth attempt \(attempt): connected after \(Self.seconds(since: start))")
                 return identity
             } catch LinkError.closed where attempt < Self.attempts {
+                if step == "greeting" { refusals += 1 }
                 note("Bluetooth attempt \(attempt): closed at \(step) after \(Self.seconds(since: start))")
                 try await Task.sleep(for: timing.retry)
             } catch {
                 note("Bluetooth attempt \(attempt): \(Self.word(error)) at \(step) after \(Self.seconds(since: start)), giving up")
                 await link.close()
+                // Hanging up right after the greeting, again and again, is how a camera turns away a client it does not know.
+                if error as? LinkError == .closed, step == "greeting", refusals == attempt - 1 {
+                    throw BridgeError.pairingFailed("Die Kamera nimmt diesen Mac noch nicht an. Bitte an der Kamera KOPPLUNG "
+                        + "wählen und noch einmal suchen")
+                }
                 throw Self.readable(error, whileConnecting: true)
             }
         }
@@ -125,7 +137,7 @@ public actor BluetoothSession {
         var status = try await readProtected(.pairingStatus, over: link, until: deadline)
         guard status.count == 4 else { throw BridgeError.pairingFailed("Status mit \(status.count) Bytes") }
         let change = lastStatus.map { $0 == status ? "same as before" : "changed" } ?? "first"
-        note("Bluetooth status: \(change), ends in \(String(format: "%02x", status[status.startIndex + 3]))")
+        note("Bluetooth status: \(change), ends in \(status.suffix(2).map { String(format: "%02x", $0) }.joined(separator: " "))")
         lastStatus = status
         status[status.startIndex + 3] = 0x20
         step = "greeting"
@@ -136,7 +148,7 @@ public actor BluetoothSession {
         try await require([.backupRequest, .backupState, .restoreRequest, .restoreState, .chunkSize, .fileIndex,
                            .fileInformation, .chunk, .transferState, .transferResult], on: link)
         step = "listening"
-        if await link.has(.locationRequest) { try await link.subscribe(to: .locationRequest) }
+        try await listen(over: link)
         step = "model"
         let model = try await readProtected(.model, over: link, until: deadline)
         let firmware = try await readProtected(.firmware, over: link, until: deadline)
@@ -144,6 +156,22 @@ public actor BluetoothSession {
         try await Task.sleep(for: timing.settle)
         guard await link.isOpen else { throw LinkError.closed }
         return BluetoothIdentity(reported: Self.text(model), firmware: Self.text(firmware))
+    }
+
+    /// A state this camera does not have or does not report is not worth losing the connection for.
+    private func listen(over link: any GattLink) async throws {
+        var heard = 0
+        for state in FujiCharacteristic.listened where await link.has(state) {
+            do {
+                try await link.subscribe(to: state)
+                heard += 1
+            } catch LinkError.closed {
+                throw LinkError.closed
+            } catch {
+                continue
+            }
+        }
+        note("Bluetooth states: \(heard) of \(FujiCharacteristic.listened.count)")
     }
 
     private func require(_ characteristics: [FujiCharacteristic], on link: any GattLink) async throws {
