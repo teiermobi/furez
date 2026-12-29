@@ -92,29 +92,59 @@ export const SETTING_NAMES: Readonly<Record<SettingsPath, string>> = {
   'monochromaticColor.magentaGreen': 'Monochrom MG',
 };
 
-/** "+1,5", "−2", "0": a real minus sign and a German decimal comma. */
-export function formatSigned(value: number): string {
-  const magnitude = Math.abs(value).toLocaleString('de-DE', { maximumFractionDigits: 1 });
+/** The words and the number format of one language. */
+export interface Labels {
+  /** For numbers, e.g. "en-GB". */
+  readonly locale: string;
+  readonly values: {
+    readonly films: Readonly<Record<FilmSimulation, string>>;
+    readonly effects: Readonly<Record<Effect, string>>;
+    readonly grainSizes: Readonly<Record<RecipeSettings['grain']['size'], string>>;
+    readonly whiteBalance: Readonly<Record<WhiteBalanceMode, string>>;
+    readonly dynamicRange: Readonly<Record<DynamicRange, string>>;
+    readonly priority: Readonly<Record<DynamicRangePriority, string>>;
+    readonly settings: Readonly<Record<SettingsPath, string>>;
+  };
+}
+
+/** What every function below speaks unless it is given other labels. */
+const GERMAN: Labels = {
+  locale: 'de-DE',
+  values: {
+    films: FILM_NAMES,
+    effects: EFFECT_NAMES,
+    grainSizes: { small: 'Klein', large: 'Groß' },
+    whiteBalance: WHITE_BALANCE_NAMES,
+    dynamicRange: DYNAMIC_RANGE_NAMES,
+    priority: DR_PRIORITY_NAMES,
+    settings: SETTING_NAMES,
+  },
+};
+
+/** "+1,5", "−2", "0": a real minus sign and the decimal mark of the language. */
+export function formatSigned(value: number, { locale }: Pick<Labels, 'locale'> = GERMAN): string {
+  const magnitude = Math.abs(value).toLocaleString(locale, { maximumFractionDigits: 1 });
   if (value > 0) return `+${magnitude}`;
   if (value < 0) return `−${magnitude}`;
   return '0';
 }
 
-export function formatKelvin(kelvin: number): string {
-  return `${kelvin.toLocaleString('de-DE')} K`;
+export function formatKelvin(kelvin: number, { locale }: Pick<Labels, 'locale'> = GERMAN): string {
+  return `${kelvin.toLocaleString(locale)} K`;
 }
 
-export function formatGrain(grain: RecipeSettings['grain']): string {
-  if (grain.strength === 'off') return EFFECT_NAMES.off;
-  return `${EFFECT_NAMES[grain.strength]}, ${grain.size === 'small' ? 'klein' : 'groß'}`;
+export function formatGrain(grain: RecipeSettings['grain'], { values }: Labels = GERMAN): string {
+  if (grain.strength === 'off') return values.effects.off;
+  return `${values.effects[grain.strength]}, ${values.grainSizes[grain.size].toLowerCase()}`;
 }
 
-export function formatWhiteBalance(wb: RecipeSettings['whiteBalance']): string {
+export function formatWhiteBalance(wb: RecipeSettings['whiteBalance'], labels: Labels = GERMAN): string {
   const mode =
-    wb.mode === 'kelvin' && wb.kelvin !== undefined ? formatKelvin(wb.kelvin) : WHITE_BALANCE_NAMES[wb.mode];
-  return `${mode}, R ${formatSigned(wb.shiftRed)} · B ${formatSigned(wb.shiftBlue)}`;
+    wb.mode === 'kelvin' && wb.kelvin !== undefined
+      ? formatKelvin(wb.kelvin, labels)
+      : labels.values.whiteBalance[wb.mode];
+  return `${mode}, R ${formatSigned(wb.shiftRed, labels)} · B ${formatSigned(wb.shiftBlue, labels)}`;
 }
-
 export interface SettingRow {
   path: SettingsPath;
   label: string;
@@ -122,34 +152,37 @@ export interface SettingRow {
 }
 
 /** The rows a person reads, in the order the camera menu shows them; fields that do not apply are left out. */
-export function describeSettings(settings: RecipeSettings): SettingRow[] {
+export function describeSettings(settings: RecipeSettings, labels: Labels = GERMAN): SettingRow[] {
+  const { values } = labels;
+  const signed = (value: number) => formatSigned(value, labels);
+  const row = (path: SettingsPath, value: string): SettingRow => ({
+    path,
+    label: values.settings[path],
+    value,
+  });
   const mono = isMonochrome(settings.filmSimulation);
   const priority = settings.dynamicRangePriority !== 'off';
   const rows: (SettingRow | false)[] = [
-    row('filmSimulation', FILM_NAMES[settings.filmSimulation]),
+    row('filmSimulation', values.films[settings.filmSimulation]),
     priority
-      ? row('dynamicRangePriority', DR_PRIORITY_NAMES[settings.dynamicRangePriority])
-      : row('dynamicRange', DYNAMIC_RANGE_NAMES[settings.dynamicRange]),
-    row('grain.strength', formatGrain(settings.grain)),
-    !mono && row('colorChrome', EFFECT_NAMES[settings.colorChrome]),
-    !mono && row('colorChromeBlue', EFFECT_NAMES[settings.colorChromeBlue]),
-    row('whiteBalance.mode', formatWhiteBalance(settings.whiteBalance)),
-    !priority && row('highlight', formatSigned(settings.highlight)),
-    !priority && row('shadow', formatSigned(settings.shadow)),
-    !mono && row('color', formatSigned(settings.color)),
+      ? row('dynamicRangePriority', values.priority[settings.dynamicRangePriority])
+      : row('dynamicRange', values.dynamicRange[settings.dynamicRange]),
+    row('grain.strength', formatGrain(settings.grain, labels)),
+    !mono && row('colorChrome', values.effects[settings.colorChrome]),
+    !mono && row('colorChromeBlue', values.effects[settings.colorChromeBlue]),
+    row('whiteBalance.mode', formatWhiteBalance(settings.whiteBalance, labels)),
+    !priority && row('highlight', signed(settings.highlight)),
+    !priority && row('shadow', signed(settings.shadow)),
+    !mono && row('color', signed(settings.color)),
     mono &&
       settings.filmSimulation !== 'sepia' &&
       row(
         'monochromaticColor.warmCool',
-        `WC ${formatSigned(settings.monochromaticColor.warmCool)} · MG ${formatSigned(settings.monochromaticColor.magentaGreen)}`,
+        `WC ${signed(settings.monochromaticColor.warmCool)} · MG ${signed(settings.monochromaticColor.magentaGreen)}`,
       ),
-    row('sharpness', formatSigned(settings.sharpness)),
-    row('noiseReduction', formatSigned(settings.noiseReduction)),
-    row('clarity', formatSigned(settings.clarity)),
+    row('sharpness', signed(settings.sharpness)),
+    row('noiseReduction', signed(settings.noiseReduction)),
+    row('clarity', signed(settings.clarity)),
   ];
   return rows.filter((entry): entry is SettingRow => entry !== false);
-}
-
-function row(path: SettingsPath, value: string): SettingRow {
-  return { path, label: SETTING_NAMES[path], value };
 }
