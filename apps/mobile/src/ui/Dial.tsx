@@ -36,12 +36,16 @@ const FULL_SIZE_LETTERS = 17;
 const MARK_ROOM = 16;
 /** Closer than this to a detent (in names) the dial stands on it. */
 const STANDING = 0.02;
+/** Slower than this (points per frame) nobody sees it move. */
+const CREEPING = 0.5;
 /** How a flick runs out: between the two speeds iOS knows, so one flick turns a handful of names and stops softly. */
 const RUN_OUT = 0.9955;
 /** More ticks than one in so many ms are a rattle. */
 const TICK_PAUSE = 70;
 /** Longer than this (ms) without a new place, and the finger stood still: no frame was late. */
 const STILL = 100;
+/** A turn of so few frames says nothing. */
+const SHORT = 10;
 
 /** How clearly a name is seen at a distance from the mark (points): full on it, a step back beside it, then gone. */
 const DISTANCES = [0, 20, 44, 88, 150, 210];
@@ -112,21 +116,20 @@ export function Dial({
     },
     [onRest],
   );
-  /** At the end of every movement: either the dial stands on a name, or it is led to the nearest one. */
-  const settle = (y: number): void => {
+  /** Tells React when the dial stands on a name. */
+  const arrive = (y: number): boolean => {
     'worklet';
     const index = clampIndex(Math.round(y / SPACING), count);
-    if (Math.abs(y / SPACING - index) > STANDING) {
-      scrollTo(list, 0, index * SPACING, true);
-      return;
-    }
+    if (Math.abs(y / SPACING - index) > STANDING) return false;
     scheduleOnRN(rest, index);
     const { frames, time, longest } = turn.value;
-    if (frames > 0) scheduleOnRN(noteTurn, frames, time / frames, longest);
+    if (frames > SHORT) scheduleOnRN(noteTurn, frames, time / frames, longest);
     turn.value = { frames: 0, time: 0, last: 0, longest: 0 };
+    return true;
   };
   const scroll = useAnimatedScrollHandler({
     onScroll: ({ contentOffset }) => {
+      const moved = Math.abs(contentOffset.y / SPACING - position.value) * SPACING;
       position.value = contentOffset.y / SPACING;
       const now = Date.now();
       turn.modify((all) => {
@@ -140,16 +143,21 @@ export function Dial({
         all.last = now;
         return all;
       }, false);
+      // The last event of a movement does not always come: after a bounce at the end of the row it can be missing.
+      if (!held.value && moved < CREEPING) arrive(contentOffset.y);
     },
     onBeginDrag: () => {
       held.value = true;
     },
     onEndDrag: ({ contentOffset, velocity }) => {
       held.value = false;
-      if (!velocity || Math.abs(velocity.y) < 0.01) settle(contentOffset.y);
+      // Let go between two names, the system leads it to one by itself.
+      if (!velocity || Math.abs(velocity.y) < 0.01) arrive(contentOffset.y);
     },
-    onMomentumEnd: ({ contentOffset }) => {
-      if (!held.value) settle(contentOffset.y);
+    onMomentumEnd: ({ contentOffset: { y } }) => {
+      if (held.value || arrive(y)) return;
+      // A touch caught it between two names.
+      scrollTo(list, 0, clampIndex(Math.round(y / SPACING), count) * SPACING, true);
     },
   });
   useAnimatedReaction(
@@ -205,8 +213,12 @@ export function Dial({
               key={name.key}
               name={name}
               onPress={() => {
-                if (index === stood.current) onOpen(index);
-                else turnTo(index, true);
+                if (Math.abs(position.value - index) > STANDING) {
+                  turnTo(index, true);
+                  return;
+                }
+                rest(index);
+                onOpen(index);
               }}
             />
           ))}
