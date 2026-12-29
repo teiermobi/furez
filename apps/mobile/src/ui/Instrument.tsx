@@ -27,7 +27,7 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
-import { DialAxes, firmTick, prepareTicks, tick } from '../../modules/dial-touch';
+import { DialAxes, firmTick, prepareTicks, RESTS_BY_ITSELF, tick } from '../../modules/dial-touch';
 import type { RowId } from '../core/describe';
 import { clampIndex, DETENT } from '../core/dial';
 import {
@@ -152,8 +152,6 @@ export function Instrument({ settings, looks, size, busy, invite, onTurned, onSe
   const goal = useSharedValue(FREE);
   const held = useSharedValue(false);
   const down = useSharedValue(false);
-  /** The finger stopped the band between two stops and still lies there. */
-  const caught = useSharedValue(false);
   const ticked = useSharedValue(0);
   /** The row of looks this instrument laid out. Once someone else changes the photo, the band no longer moves it. */
   const mine = useSharedValue(-1);
@@ -186,9 +184,13 @@ export function Instrument({ settings, looks, size, busy, invite, onTurned, onSe
   // ---- The wheel ---------------------------------------------------------------------------------------------------
 
   const stood = useRef(index);
+  const rows = controls.map((one) => one.id).join();
+  const listed = useRef(rows);
   useLayoutEffect(() => {
+    // Only settings that came or went move it from here. Otherwise the wheel may be further on than the page by now.
+    if (listed.current === rows) return;
+    listed.current = rows;
     if (stood.current === index) return;
-    // Settings above it came or went.
     stood.current = index;
     scheduleOnUI(() => {
       'worklet';
@@ -196,7 +198,7 @@ export function Instrument({ settings, looks, size, busy, invite, onTurned, onSe
       at.value = withTiming(index, MAKE_ROOM);
     });
     wheel.current?.scrollTo({ y: index * step, animated: false });
-  }, [index, step, at, wheel, wheeling]);
+  }, [rows, index, step, at, wheel, wheeling]);
   const turnTo = useCallback(
     (next: number, feel: boolean): void => {
       const one = controls[next];
@@ -358,7 +360,6 @@ export function Instrument({ settings, looks, size, busy, invite, onTurned, onSe
         held.value = true;
         turning.value = true;
         goal.value = FREE;
-        caught.value = false;
         busy.value = withTiming(1, { duration: HUSH_MS, ...SOFTLY });
         scheduleOnRN(onTurned);
       },
@@ -367,10 +368,8 @@ export function Instrument({ settings, looks, size, busy, invite, onTurned, onSe
         if (!velocity || Math.abs(velocity.x) < 0.01) arrive(contentOffset.x);
       },
       onMomentumEnd: ({ contentOffset }) => {
-        if (!turning.value || held.value || arrive(contentOffset.x)) return;
-        // Stopped by a finger, it waits for what the finger does next.
-        if (down.value) caught.value = true;
-        else lead(nearest(contentOffset.x));
+        if (!turning.value || held.value || arrive(contentOffset.x) || RESTS_BY_ITSELF) return;
+        lead(nearest(contentOffset.x));
       },
     },
     [id, stops, stride, looks, take, onTurned],
@@ -394,6 +393,7 @@ export function Instrument({ settings, looks, size, busy, invite, onTurned, onSe
         scrollTo(band, to, 0, false);
       },
       onMomentumEnd: ({ contentOffset }) => {
+        if (RESTS_BY_ITSELF) return;
         const next = clampIndex(Math.round(contentOffset.y / step), count);
         if (Math.abs(contentOffset.y - next * step) > STANDING) scrollTo(wheel, 0, next * step, true);
       },
@@ -457,9 +457,6 @@ export function Instrument({ settings, looks, size, busy, invite, onTurned, onSe
     onFinalize: () => {
       'worklet';
       down.value = false;
-      if (!caught.value) return;
-      caught.value = false;
-      if (!held.value) lead(nearest(offset.value));
     },
   });
 

@@ -9,7 +9,7 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import { prepareTicks, SoftEdges, tick } from '../../modules/dial-touch';
+import { prepareTicks, RESTS_BY_ITSELF, SoftEdges, tick } from '../../modules/dial-touch';
 import { clampIndex } from '../core/dial';
 import { noteTurn } from '../state/log';
 import { Mark } from './Press';
@@ -175,7 +175,7 @@ export function Dial({
       if (!velocity || Math.abs(velocity.y) < 0.01) arrive(contentOffset.y);
     },
     onMomentumEnd: ({ contentOffset: { y } }) => {
-      if (held.value || arrive(y)) return;
+      if (held.value || arrive(y) || RESTS_BY_ITSELF) return;
       // A touch caught it between two names.
       scrollTo(list, 0, clampIndex(Math.round(y / spacing), count) * spacing, true);
     },

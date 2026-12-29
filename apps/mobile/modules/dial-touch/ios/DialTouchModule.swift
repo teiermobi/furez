@@ -56,6 +56,8 @@ public final class DialAxes: ExpoView {
   private let sideways = AxisRecognizer(.horizontal)
   private weak var outer: UIScrollView?
   private weak var inner: UIScrollView?
+  private let wheelStops = Detents()
+  private let bandStops = Detents()
 
   public required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -75,17 +77,118 @@ public final class DialAxes: ExpoView {
   }
 
   private func connect() {
-    guard outer == nil || inner == nil, let wheel = scrollView(in: self), let band = scrollView(in: wheel) else { return }
+    guard outer == nil || inner == nil, let wheel = scrollView(in: self), let band = scrollView(in: wheel) else {
+      return
+    }
+    wheelStops.keep(wheel)
+    bandStops.keep(band)
     wheel.panGestureRecognizer.require(toFail: sideways)
     band.panGestureRecognizer.require(toFail: upright)
     (outer, inner) = (wheel, band)
   }
 
-  private func scrollView(in view: UIView) -> UIScrollView? {
-    for child in view.subviews {
-      if let found = child as? UIScrollView ?? scrollView(in: child) { return found }
+}
+
+private func scrollView(in view: UIView) -> UIScrollView? {
+  for child in view.subviews {
+    if let found = child as? UIScrollView ?? scrollView(in: child) { return found }
+  }
+  return nil
+}
+
+/// Brings a dial to rest on a stop, whatever a finger does to it. React Native does so after every pull, except for two
+/// cases: a finger that only stops it between two stops, and one that lets go beyond its end.
+private final class Detents: UIGestureRecognizer, UIScrollViewDelegate {
+  /// Faster than this (points per millisecond) the finger wants to go on.
+  private static let slow: CGFloat = 0.6
+  private weak var list: UIScrollView?
+  private var fingers = 0
+  /// A finger stopped it and still lies there. What happens next is up to the finger.
+  private var caught = false
+
+  init() {
+    super.init(target: nil, action: nil)
+    cancelsTouchesInView = false
+    delaysTouchesEnded = false
+  }
+
+  func keep(_ list: UIScrollView) {
+    guard self.list !== list else { return }
+    let add = NSSelectorFromString("addDelegate:")
+    guard list.responds(to: NSSelectorFromString("delegateSplitter")),
+      let delegates = list.value(forKey: "delegateSplitter") as? NSObject,
+      // Asked itself, it answers for the delegates it knows.
+      type(of: delegates).instancesRespond(to: add)
+    else { return }
+    delegates.perform(add, with: self)
+    list.addGestureRecognizer(self)
+    self.list = list
+  }
+
+  // It only watches, and takes no touch away from anyone.
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { fingers += touches.count }
+  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { lift(touches) }
+  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { lift(touches) }
+  override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
+  override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
+
+  private func lift(_ touches: Set<UITouch>) {
+    fingers = max(0, fingers - touches.count)
+    guard fingers == 0 else { return }
+    state = .failed
+    DispatchQueue.main.async { [weak self] in self?.rest() }
+  }
+
+  func scrollViewWillBeginDragging(_ list: UIScrollView) { caught = false }
+
+  func scrollViewDidEndDecelerating(_ list: UIScrollView) {
+    // The list hears of a finger before this does.
+    DispatchQueue.main.async { [weak self] in
+      guard let self, fingers > 0, !list.isDragging else { return }
+      caught = true
     }
-    return nil
+  }
+
+  private func rest() {
+    guard caught, fingers == 0, let list else { return }
+    caught = false
+    guard !list.isDragging, !list.isDecelerating else { return }
+    let last = last(of: list)
+    let sideways = last.x > 0
+    let now = sideways ? list.contentOffset.x : list.contentOffset.y
+    guard let stop = stop(near: now, last: sideways ? last.x : last.y), abs(stop - now) > 0.5 else { return }
+    list.setContentOffset(sideways ? CGPoint(x: stop, y: 0) : CGPoint(x: 0, y: stop), animated: true)
+  }
+
+  private func stop(near now: CGFloat, last: CGFloat) -> CGFloat? {
+    if let stops = list?.value(forKey: "snapToOffsets") as? [NSNumber], !stops.isEmpty {
+      return stops.map { CGFloat(truncating: $0) }.min { abs($0 - now) < abs($1 - now) }
+    }
+    guard let apart = list?.value(forKey: "snapToInterval") as? CGFloat, apart > 0 else { return nil }
+    return min(last, max(0, (now / apart).rounded() * apart))
+  }
+
+  private func last(of list: UIScrollView) -> CGPoint {
+    let (room, whole) = (list.bounds.size, list.contentSize)
+    return CGPoint(x: max(0, whole.width - room.width), y: max(0, whole.height - room.height))
+  }
+
+  /// Let go beyond the end of the list, a dial comes back to its end. React Native would send it on to the next stop as
+  /// soon as the finger moved a little inwards.
+  func scrollViewWillEndDragging(
+    _ list: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset target: UnsafeMutablePointer<CGPoint>
+  ) {
+    let (now, last) = (list.contentOffset, last(of: list))
+    if let end = end(at: now.x, last: last.x, velocity.x) { target.pointee.x = end }
+    if let end = end(at: now.y, last: last.y, velocity.y) { target.pointee.y = end }
+  }
+
+  /// React Native may look for the next stop only after this, always in the direction of the finger. A hair before the
+  /// end, seen from there, that stop is the end itself.
+  private func end(at now: CGFloat, last: CGFloat, _ velocity: CGFloat) -> CGFloat? {
+    guard now < 0 || now > last, abs(velocity) < Self.slow else { return nil }
+    return (now < 0 ? 0 : last) - (velocity == 0 ? 0 : velocity > 0 ? 0.01 : -0.01)
   }
 }
 
@@ -140,11 +243,12 @@ public final class SoftEdges: ExpoView {
   /// For a list instead of a dial: so many points fade at the top and at the bottom, everything between is seen whole.
   var ends: [Double] = [] { didSet { setNeedsLayout() } }
   private let fade = CAGradientLayer()
+  private let stops = Detents()
 
   public override func layoutSubviews() {
     super.layoutSubviews()
     let height = Double(bounds.height)
-    let all = stops(over: height)
+    let all = shades(over: height)
     guard height > 0, !all.isEmpty else {
       layer.mask = nil
       return
@@ -158,7 +262,13 @@ public final class SoftEdges: ExpoView {
     CATransaction.commit()
   }
 
-  private func stops(over height: Double) -> [(at: Double, seen: Double)] {
+  public override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    // The list of a dial. It comes after this view.
+    if !distances.isEmpty, let list = scrollView(in: self) { stops.keep(list) }
+    return super.hitTest(point, with: event)
+  }
+
+  private func shades(over height: Double) -> [(at: Double, seen: Double)] {
     if ends.count == 2 {
       guard ends[0] + ends[1] > 0 else { return [] }
       return [(0, ends[0] > 0 ? 0 : 1), (ends[0], 1), (height - ends[1], 1), (height, ends[1] > 0 ? 0 : 1)]

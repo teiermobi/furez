@@ -31,6 +31,9 @@ const native = requireOptionalNativeModule<DialTouch>('DialTouch');
 const NativeEdges = native && requireNativeView<Edges>('DialTouch');
 const NativeAxes = native && requireNativeView<Axes>('DialTouch', 'DialAxes');
 
+/** A dial that a finger stopped between two stops goes on to the nearer one by itself, once the finger has left it. */
+export const RESTS_BY_ITSELF = native !== null;
+
 export const prepareTicks = (): void => native?.prepare();
 export const tick = (): void => native?.tick();
 export const firmTick = (): void => native?.firmTick();
