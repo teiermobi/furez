@@ -443,12 +443,17 @@ final class Tour: XCTestCase {
     settle(1.6)
     shot("foto-daneben")
     find(keep).tap()
-    let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-    if system.alerts.firstMatch.waitForExistence(timeout: 5) {
+    // The simulator may remember the permission of an earlier run. Then the note is there at once, and gone again soon.
+    let question = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+    let kept = app.descendants(matching: .any)
+      .matching(NSPredicate(format: "label == %@", say("In Fotos gesichert", "Saved to Photos"))).firstMatch
+    for _ in 0..<40 where !kept.exists {
+      guard question.exists else { settle(0.2); continue }
+      settle()
       shot("fotos-erlauben")
-      system.alerts.firstMatch.buttons.allElementsBoundByIndex.last?.tap()
+      question.buttons.allElementsBoundByIndex.last?.tap()
     }
-    _ = find(say("In Fotos gesichert", "Saved to Photos"), 15)
+    XCTAssertTrue(kept.exists, "fehlt: In Fotos gesichert")
     shot("foto-gesichert")
     find(say("Zurück", "Back")).tap()
     settle()
