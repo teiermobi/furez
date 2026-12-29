@@ -286,6 +286,7 @@ final class PhotoSessionTests: XCTestCase {
         let it = await setup()
         _ = try await it.session.open()
         _ = try await it.session.files(from: 0, count: 3)
+        await it.camera.configure { $0.section = 1_048_544 }
         let (folder, session) = (try folder(), it.session)
         try await withThrowingTaskGroup(of: Void.self) { group in
             for round in 0..<3 {
@@ -297,10 +298,10 @@ final class PhotoSessionTests: XCTestCase {
             try await group.waitForAll()
         }
         let questions = await it.camera.questions
-        let starts = questions.indices.filter { questions[$0].hasPrefix("101B 3 0 100000") }.suffix(3)
+        let starts = questions.indices.filter { questions[$0] == "101B 3 0 FFFE0" }.suffix(3)
         XCTAssertEqual(starts.count, 3)
         for start in starts {
-            XCTAssertEqual(questions[start - 1], "1008 3")
+            XCTAssertEqual(questions[(start - 2)..<start], ["1008 3", "1015 D235"])
             XCTAssertEqual(questions[start...].prefix(3).filter { $0.hasPrefix("101B 3 ") }.count, 3)
         }
     }
@@ -343,15 +344,37 @@ final class PhotoSessionTests: XCTestCase {
         let it = await setup()
         _ = try await it.session.open()
         _ = try await it.session.files(from: 0, count: 3)
+        await it.camera.configure { $0.section = 1_048_544 }
         let folder = try folder()
         let name = try await it.session.download(handle: 3, to: folder, as: "Bild.JPG")
         let copy = try Data(contentsOf: folder.appendingPathComponent("Bild.JPG"))
         XCTAssertEqual(name, "Bild.JPG")
         XCTAssertEqual(copy, Self.files[3]?.data)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["Bild.JPG"])
-        XCTAssertEqual(it.progress.all, ["3 1048576/\(copy.count)", "3 2097152/\(copy.count)", "3 \(copy.count)/\(copy.count)"])
+        let steps = it.progress.all.compactMap { $0.split(separator: "/").first?.split(separator: " ").last.flatMap { Int($0) } }
+        XCTAssertEqual(steps, steps.sorted())
+        XCTAssertEqual(Set(steps).count, 5, "it moves within a piece as well")
+        XCTAssertEqual(it.progress.all.last, "3 \(copy.count)/\(copy.count)")
+        let asked = await it.camera.questions.suffix(5)
+        XCTAssertEqual(Array(asked), ["1008 3", "1015 D235", "101B 3 0 FFFE0", "101B 3 FFFE0 FFFE0",
+                                      "101B 3 1FFFC0 \(String(copy.count - 0x1FFFC0, radix: 16, uppercase: true))"])
         await assertFails(.invalidParams("Es gibt schon eine Datei mit diesem Namen")) {
             try await it.session.download(handle: 3, to: folder, as: "Bild.JPG")
+        }
+    }
+
+    /// An X-E5 1.12 ended a RAW after 12,582,880 of 45,891,952 bytes: the next question began before that place again.
+    func testGoesOnWhereASectionEnds() async throws {
+        let it = await setup()
+        await it.camera.configure { ($0.section, $0.tellsSection) = (1_048_544, false) }
+        _ = try await it.session.open()
+        _ = try await it.session.files(from: 0, count: 3)
+        let folder = try folder()
+        _ = try await it.session.download(handle: 3, to: folder, as: "a.JPG")
+        XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("a.JPG")), Self.files[3]?.data)
+        for start in [1_048_000, 1_048_543, 1_048_544, 1_048_545] {
+            let part = try await it.session.read(handle: 3, offset: Int64(start), length: 1_200_000)
+            XCTAssertEqual(part, Self.files[3].map { Data($0.data.dropFirst(start).prefix(1_200_000)) }, "from \(start)")
         }
     }
 
@@ -392,7 +415,7 @@ final class PhotoSessionTests: XCTestCase {
         let it = await setup()
         _ = try await it.session.open()
         _ = try await it.session.files(from: 0, count: 3)
-        await it.camera.configure { $0.breaksAtPiece = $0.pieces + 2 }
+        await it.camera.configure { ($0.section, $0.breaksAtPiece) = (1_048_544, $0.pieces + 2) }
         let folder = try folder()
         await assertFails(.photosLost) { try await it.session.download(handle: 3, to: folder, as: "a.JPG") }
         let left = await it.camera.left

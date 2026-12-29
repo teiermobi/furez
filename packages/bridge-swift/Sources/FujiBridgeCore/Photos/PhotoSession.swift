@@ -153,9 +153,8 @@ public actor PhotoSession {
             defer { try? file.close() }
             let onProgress = onProgress
             try await use { gallery in
-                try await gallery.fetch(handle) { data, received, size in
-                    try file.write(contentsOf: data)
-                    onProgress(PhotoProgress(handle: handle, received: received, size: size))
+                try await gallery.fetch(handle) { onProgress(PhotoProgress(handle: handle, received: $0, size: $1)) } _: {
+                    try file.write(contentsOf: $0)
                 }
             }
             let size = try file.offset()
