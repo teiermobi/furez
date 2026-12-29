@@ -81,6 +81,8 @@ developer certificate.
 
 ## On the iPhone
 
+<img src="docs/images/phone.png" width="100%" alt="The film dial with a recipe on a sample photo, the page of a recipe with its film being changed, and the photos on the card">
+
 - **The film dial:** turn through your recipes, and the photo behind them shows what each one does. Swipe to the side to
   see the same recipe in another light, at night or indoors, or on a photo of your own.
 - **Every value on one page:** tap it to change it, and the photo follows your finger. Paste recipes from a text, or
