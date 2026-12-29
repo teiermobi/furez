@@ -23,7 +23,9 @@ struct Server {
             access: MacNetwork(note: note),
             note: note,
             onStage: { news.yield(BridgeService.notification(method: "photos.stage", params: ["stage": $0])) },
-            onProgress: { news.yield(BridgeService.notification(method: "photos.progress", params: $0)) }
+            onProgress: { news.yield(BridgeService.notification(method: "photos.progress", params: $0)) },
+            // A window is there to be looked at: a connection that ends by itself comes back with the next question.
+            attended: {}
         )
         let service = BridgeService(provider: browser, version: version, bluetooth: bluetooth, photos: photos)
 

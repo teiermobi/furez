@@ -191,7 +191,9 @@ export interface ShotDetails {
 
 /** The way to the camera's photos over its own Wi-Fi. */
 export interface WirelessView {
-  stage: WirelessStage;
+  stage: Exclude<WirelessStage, 'resting' | 'again'>;
+  /** While it is open: the connection broke off and is coming back, and what a person has to do for it. */
+  back?: 'again' | 'permit' | 'confirm';
   /** Why it closed by itself: nobody asked for anything for a while, or the camera is gone. */
   ended?: 'rest' | 'lost';
 }

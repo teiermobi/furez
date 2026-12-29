@@ -17,6 +17,8 @@ export class SimulatedWireless implements WirelessPort {
   onStage: (stage: WirelessStage) => void = () => undefined;
   onProgress: (handle: number, received: number, size: number) => void = () => undefined;
   isOpen = false;
+  /** The connection is gone, until the next question; for good when the camera is switched off. */
+  private broken: 'off' | 'gone' | undefined;
 
   constructor(
     private readonly media: SimulatedMedia,
@@ -42,6 +44,7 @@ export class SimulatedWireless implements WirelessPort {
       await this.wait(20);
     }
     this.isOpen = true;
+    this.broken = undefined;
     const files = await this.media.list();
     return files.ok ? ok(files.value.length) : files;
   }
@@ -51,41 +54,71 @@ export class SimulatedWireless implements WirelessPort {
     return Promise.resolve();
   }
 
-  /** The camera is switched off. */
-  lose(): void {
+  /** The connection breaks off, or the camera is switched off. */
+  lose(how: 'off' | 'gone'): void {
     if (!this.isOpen) return;
-    this.isOpen = false;
-    this.onStage('closed');
+    this.broken = how;
+    this.onStage('resting');
   }
 
-  async page(start: number, count: number): Promise<Result<CameraFile[], CameraError>> {
-    await this.wait(2);
-    const files = await this.media.list();
-    return files.ok ? ok(files.value.slice(start, start + count)) : files;
+  page(start: number, count: number): Promise<Result<CameraFile[], CameraError>> {
+    return this.ask(2, async () => {
+      const files = await this.media.list();
+      return files.ok ? ok(files.value.slice(start, start + count)) : files;
+    });
   }
 
-  async thumbnail(handle: number): Promise<Result<Uint8Array, CameraError>> {
-    await this.wait(0.3);
-    return this.media.thumbnail(handle, 160);
+  thumbnail(handle: number): Promise<Result<Uint8Array, CameraError>> {
+    return this.ask(0.3, () => this.media.thumbnail(handle, 160));
   }
 
-  async preview(handle: number): Promise<Result<Uint8Array, CameraError>> {
-    await this.wait(1);
-    return this.media.thumbnail(handle, 2048);
+  preview(handle: number): Promise<Result<Uint8Array, CameraError>> {
+    return this.ask(1, () => this.media.thumbnail(handle, 2048));
   }
 
-  async read(handle: number, offset: number, length: number): Promise<Result<Uint8Array, CameraError>> {
-    await this.wait(0.2);
-    return this.media.read(handle, offset, length);
+  read(handle: number, offset: number, length: number): Promise<Result<Uint8Array, CameraError>> {
+    return this.ask(0.2, () => this.media.read(handle, offset, length));
   }
 
   async download(handle: number, folder: string, name: string): Promise<Result<string, CameraError>> {
     for (let part = 1; part <= 8; part++) {
+      if (this.broken) {
+        const back = await this.comeBack();
+        if (!back.ok) return back;
+        part = 1;
+      }
       await this.wait(1);
-      if (!this.isOpen) return err(cameraError('DISCONNECTED', messages.helper.photosLost));
       this.onProgress(handle, part, 8);
     }
     return this.media.download(handle, folder, name);
+  }
+
+  private async ask<T>(
+    steps: number,
+    answer: () => Promise<Result<T, CameraError>>,
+  ): Promise<Result<T, CameraError>> {
+    if (this.broken) {
+      const back = await this.comeBack();
+      if (!back.ok) return back;
+    }
+    await this.wait(steps);
+    return answer();
+  }
+
+  private async comeBack(): Promise<Result<true, CameraError>> {
+    this.onStage('again');
+    await this.wait(30);
+    if (this.asks) {
+      this.onStage('confirm');
+      await this.wait(20);
+    }
+    if (this.broken === 'gone') {
+      this.onStage('resting');
+      return err(cameraError('DISCONNECTED', messages.helper.photosLost));
+    }
+    this.broken = undefined;
+    this.onStage('open');
+    return ok(true);
   }
 
   private wait(steps: number): Promise<void> {

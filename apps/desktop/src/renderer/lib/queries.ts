@@ -214,9 +214,10 @@ export function useShotEvents(): void {
 
   const onWireless = useCallback(
     (view: WirelessView) => {
+      const before = client.getQueryData<WirelessView>(KEYS.wireless);
       client.setQueryData(KEYS.wireless, view);
-      // Every way there starts a list of its own.
-      if (view.stage === 'open' || view.stage === 'closed')
+      // Every way there starts a list of its own. One that only comes back goes on with the same.
+      if (view.stage !== before?.stage && (view.stage === 'open' || view.stage === 'closed'))
         for (const kind of ['list', 'details'])
           client.removeQueries({ queryKey: [...KEYS.shots, kind, 'wireless'] });
     },

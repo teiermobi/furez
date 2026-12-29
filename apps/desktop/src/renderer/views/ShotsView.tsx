@@ -221,9 +221,16 @@ export function ShotsView() {
       >
         {isWireless ? (
           !isClosed && (
-            <Button tone="quiet" onClick={() => void disconnect()}>
-              {t.shots.withoutCable.disconnect}
-            </Button>
+            <>
+              <span role="status" className="text-base text-dim">
+                {wireless.back && (
+                  <span className="animate-breathe">{t.shots.withoutCable.back[wireless.back]}</span>
+                )}
+              </span>
+              <Button tone="quiet" onClick={() => void disconnect()}>
+                {t.shots.withoutCable.disconnect}
+              </Button>
+            </>
           )
         ) : (
           <Button

@@ -100,7 +100,13 @@ export function simulatorMenu(
       {
         label: simulated.loseWifi,
         click: () => {
-          wireless.lose();
+          wireless.lose('off');
+        },
+      },
+      {
+        label: simulated.switchOff,
+        click: () => {
+          wireless.lose('gone');
         },
       },
       { type: 'separator' },
