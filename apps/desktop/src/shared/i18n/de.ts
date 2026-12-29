@@ -68,6 +68,7 @@ export const de = {
     cardReader: 'Kartenleser-Modus',
     wrongMode: 'Falscher USB-Modus',
     overBluetooth: 'Über Bluetooth',
+    overWifi: 'Über ihr WLAN',
     camera: 'Kamera',
     plugged: (name: string) => `${name} verbunden`,
     unplugged: (name: string) => `${name} getrennt`,
@@ -394,7 +395,7 @@ export const de = {
     otherApps: 'FUJIFILM TETHER APP und Fotos sollten dabei geschlossen sein.',
     cardReaderNote: (place: string) =>
       `So zeigt die Kamera ihre Fotos: Du findest sie unter *${place}*. Rezepte und Slots gibt sie in diesem Modus nicht frei. Für Rezepte stellst du so um:`,
-    bluetooth: 'Bluetooth (Test)',
+    bluetooth: 'Ohne Kabel',
     unverified:
       'Diese Firmware ist nicht geprüft. Geschrieben wird nur, weil du es in den Einstellungen erlaubt hast; Backup, Prüfung und Rückbau bleiben aktiv.',
     neverRead: (slot: string) => `${slot} wurde nicht gelesen, solange die Kamera verbunden war.`,
@@ -428,7 +429,13 @@ export const de = {
       'Bluetooth braucht einen sicheren Stand, zu dem du immer zurückkannst. Schließe die Kamera einmal per USB an und wähle dort „Jetzt sichern“.',
     connectTitle: 'Kamera verbinden',
     connectText: (model: string) =>
-      `Deine ${model} nimmt Rezepte auch über Bluetooth. Vor jedem Übertragen entsteht ein Backup, danach wird jedes Byte verglichen.`,
+      `Deine ${model} nimmt Rezepte auch über Bluetooth. Nach jedem Übertragen wird jedes Byte verglichen.`,
+    knownText:
+      'Dein Mac kennt diese Kamera. Schalte sie ein und tippe den Auslöser an, bis das Livebild zu sehen ist.',
+    pairAnother: 'Andere Kamera koppeln',
+    photosTitle: 'Die Fotos sind noch verbunden',
+    photosText:
+      'Solange der Mac im WLAN der Kamera ist, nimmt sie keine Rezepte an. Trenne die Fotos, dann geht es hier weiter.',
     search: 'Kamera suchen',
     searchAgain: 'Noch einmal suchen',
     onTitle: 'Jetzt wieder einschalten',
@@ -468,7 +475,7 @@ export const de = {
       '*KOPPLUNG* wählen und *MENU/OK* drücken. War die Kamera schon einmal mit diesem Mac verbunden, genügt es, sie einzuschalten.',
     ],
     onlyFor: (model: string, firmware: string) =>
-      `Nur für die ${model} mit Firmware ${firmware}. Bluetooth ist noch ein Test: Über das Kabel geht alles wie gewohnt weiter.`,
+      `Für die ${model} mit Firmware ${firmware}. Vor jedem Übertragen entsteht ein Backup.`,
     noneFound:
       'Keine Kamera gefunden. Tippe den Auslöser an, damit sie wach ist, und such noch einmal. Beim ersten Mal muss KOPPLUNG auf dem Bildschirm stehen. Ist sie gerade mit dem Telefon verbunden, schalte dort Bluetooth kurz aus.',
     found: 'Gefundene Kameras',
@@ -490,7 +497,8 @@ export const de = {
     yesterday: 'Gestern',
     count: (count: number) => plural(count, 'Aufnahme', 'Aufnahmen'),
     readFrom: 'Lesen von',
-    camera: 'Kamera',
+    camera: 'Über Kabel',
+    wireless: 'Ohne Kabel',
     card: 'SD-Karte',
     onlyFormat: 'Nur Aufnahmen in diesem Format',
     all: 'Alle',
@@ -498,7 +506,7 @@ export const de = {
     unreadable: 'Die Karte lässt sich nicht lesen',
     noCameraTitle: 'Keine Kamera verbunden',
     noCameraText:
-      'Schließe die Kamera per USB-C an, oder steck ihre Speicherkarte in einen Kartenleser am Mac. Die Aufnahmen erscheinen hier, die neuesten zuerst, als RAW und JPEG so, wie sie auf der Karte liegen.',
+      'Schließe die Kamera per USB-C an, verbinde sie ohne Kabel, oder steck ihre Speicherkarte in einen Kartenleser am Mac. Die Aufnahmen erscheinen hier, die neuesten zuerst, als RAW und JPEG so, wie sie auf der Karte liegen.',
     cardGone: 'Die Karte ist nicht mehr da',
     nothingToSee: 'Keine Aufnahmen zu sehen',
     noneTitle: 'Auf der Karte sind keine Aufnahmen',
@@ -532,6 +540,35 @@ export const de = {
     formatsLabel: 'Formate',
     standard: 'Standard für diese Dateien',
     reveal: 'Im Finder zeigen',
+    download: 'Auf den Mac laden',
+    downloaded: (count: number) =>
+      count === 1
+        ? 'Eine Datei liegt jetzt in Bilder › FUREZ'
+        : `${count} Dateien liegen jetzt in Bilder › FUREZ`,
+    copyingPart: (percent: string) => `Lade … ${percent}`,
+    copyingPartOf: (at: number, count: number, percent: string) => `Lade ${at} von ${count} … ${percent}`,
+    withoutCable: {
+      title: 'Fotos ohne Kabel',
+      text: 'Die App weckt die Kamera über Bluetooth und holt die Bilder über das WLAN der Kamera. Solange ist der Mac nicht im Internet. Nach dem Trennen kehrt er in dein WLAN zurück.',
+      steps: [
+        'USB-Kabel abziehen und die Kamera einschalten.',
+        'Auslöser antippen, bis das Livebild zu sehen ist.',
+      ],
+      connect: 'Verbinden',
+      disconnect: 'Trennen',
+      disconnected: 'Getrennt. Der Mac ist gleich wieder in deinem WLAN.',
+      stages: { bluetooth: 'Kamera wecken', network: 'WLAN der Kamera', camera: 'Fotos' },
+      waking: 'Kamera eingeschaltet lassen.',
+      joining: 'Die Kamera öffnet ihr WLAN, und der Mac wechselt dorthin. Das dauert ein paar Sekunden.',
+      asking: 'Die Kamera sucht ihre Fotos zusammen.',
+      confirm: 'Die Kamera fragt, ob dieser Mac ihre Fotos sehen darf. Bestätige es dort mit *MENU/OK*.',
+      setUp: 'Kamera koppeln',
+      rest: 'Fünf Minuten lang wurde nichts angesehen. Damit der Mac wieder ins Internet kommt, hat die App getrennt.',
+      lost: 'Die Kamera ist nicht mehr erreichbar. Vielleicht hat sie sich ausgeschaltet.',
+      older: 'Ältere werden gelesen …',
+      noneTitle: 'Auf der Kamera sind keine Fotos',
+      noneText: 'Sobald du fotografierst und neu verbindest, erscheinen sie hier.',
+    },
     copyNote: (count: number) =>
       `${count === 1 ? 'Die Datei wird' : `Die ${count} Dateien werden`} zuerst in den Ordner Bilder › FUREZ kopiert. Auf der Karte ändert sich nichts.`,
   },
@@ -814,6 +851,8 @@ export const de = {
       corruptTransfer: 'Bluetooth: nächste Übertragung verfälschen',
       cutTransfer: 'Bluetooth: nächste Übertragung abreißen',
       offAfterTransfer: 'Bluetooth: Kamera nach der nächsten Übertragung aus',
+      askForOk: 'WLAN: Kamera fragt nach OK',
+      loseWifi: 'WLAN: Verbindung abreißen',
       pullCable: 'Beim nächsten Schreiben Kabel ziehen',
       refuseValue: 'Nächsten Wert ablehnen (Schärfe)',
       corruptReading: 'Rücklesen verfälschen',

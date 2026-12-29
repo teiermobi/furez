@@ -12,17 +12,27 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { diffSettings, type Recipe, type RecipeSettings } from '@frs/domain';
 import { matchRecipe, type RecipeMatch, type ShotFormat } from '@frs/application';
-import type { AppChoice, ShotView } from '../../shared/api';
+import type { AppChoice, Events, ShotView } from '../../shared/api';
 import { say, type Strings } from '../../shared/i18n';
 import { Choice } from '../components/Choice';
 import { Waiting } from '../components/Flow';
 import { Icon } from '../components/icons';
 import { Button, Empty, Mark, Menu, Toolbar } from '../components/ui';
 import { UsbModeGuide } from '../components/UsbModeGuide';
+import { Older, WithoutCable } from '../components/WithoutCable';
 import { attempt, call, errorText, messageOf, useEvent } from '../lib/api';
 import { formatDateTime, formatSetting, shotFacts } from '../lib/format';
 import { useStrings } from '../lib/language';
-import { KEYS, shotDetails, useCamera, useRecipes, useShots, useShotSource } from '../lib/queries';
+import {
+  KEYS,
+  shotDetails,
+  shotList,
+  useCamera,
+  useRecipes,
+  useShots,
+  useShotSource,
+  useWireless,
+} from '../lib/queries';
 import { nameOf, placeOf } from '../lib/places';
 import { useUi } from '../lib/store';
 
@@ -36,6 +46,8 @@ import { useUi } from '../lib/store';
 const FORMAT_ORDER: readonly ShotFormat[] = ['raw', 'jpeg', 'heif', 'tiff', 'movie'];
 const FORMATS_KEY = 'frs.shotFormats';
 const APP_KEY = 'frs.openWith';
+/** Without a cable a large picture takes a moment: it is fetched for a shot someone stays at. */
+const REST_MS = 250;
 
 type Filter = 'all' | ShotFormat;
 
@@ -72,7 +84,12 @@ export function ShotsView() {
   const t = useStrings();
   const { source, sources, ready } = useShotSource();
   const choose = useUi((state) => state.chooseShotSource);
-  const shots = useShots(source.id, ready);
+  const wireless = useWireless();
+  const isWireless = source.kind === 'wireless';
+  const isClosed = isWireless && wireless.stage !== 'open';
+  const shots = useShots(source.id, ready && !isClosed);
+  const client = useQueryClient();
+  const toast = useUi((state) => state.toast);
   const recipes = useRecipes();
   const camera = useCamera();
   const [chosenFilter, setFilter] = useState<Filter>('all');
@@ -82,7 +99,18 @@ export function ShotsView() {
   /** The frame last clicked or reached by key: it carries the index and the inspector shows it. */
   const [cursor, setCursor] = useState<string>();
 
-  const all = useMemo(() => shots.data?.shots ?? [], [shots.data]);
+  /** One portion more, where a source gives its shots in portions. */
+  const readOlder = useCallback(async (): Promise<void> => {
+    const reply = await attempt('shots.older', { source: source.id });
+    if (reply.ok) client.setQueryData(shotList(source.id), reply.value);
+  }, [client, source.id]);
+  const onOlder = useCallback(() => void readOlder(), [readOlder]);
+  const disconnect = async (): Promise<void> => {
+    toast(t.shots.withoutCable.disconnected);
+    await attempt('wireless.close');
+  };
+
+  const all = useMemo(() => (isClosed ? [] : (shots.data?.shots ?? [])), [isClosed, shots.data]);
   const present = useMemo(
     () =>
       FORMAT_ORDER.filter((format) => all.some((shot) => shot.files.some((file) => file.format === format))),
@@ -185,21 +213,29 @@ export function ShotsView() {
         title={
           <>
             {place.name}
-            {data?.state === 'ready' && all.length > 0 && (
+            {data?.state === 'ready' && all.length > 0 && !data.older && (
               <span className="ml-3 text-lg font-normal text-faint">{all.length}</span>
             )}
           </>
         }
       >
-        <Button
-          tone="quiet"
-          disabled={shots.isFetching}
-          onClick={() => {
-            void shots.refetch();
-          }}
-        >
-          {shots.isFetching && data ? t.common.reading : t.common.readAgain}
-        </Button>
+        {isWireless ? (
+          !isClosed && (
+            <Button tone="quiet" onClick={() => void disconnect()}>
+              {t.shots.withoutCable.disconnect}
+            </Button>
+          )
+        ) : (
+          <Button
+            tone="quiet"
+            disabled={shots.isFetching}
+            onClick={() => {
+              void shots.refetch();
+            }}
+          >
+            {shots.isFetching && data ? t.common.reading : t.common.readAgain}
+          </Button>
+        )}
       </Toolbar>
       {(sources.length > 1 || present.length > 1) && (
         <div className="flex shrink-0 flex-wrap items-center gap-x-14 gap-y-1 px-10 pb-5">
@@ -209,7 +245,7 @@ export function ShotsView() {
               value={source.id}
               options={sources.map((entry) => ({
                 value: entry.id,
-                label: entry.name ?? (entry.kind === 'camera' ? t.shots.camera : t.shots.card),
+                label: entry.name ?? t.shots[entry.kind],
               }))}
               onChange={choose}
             />
@@ -228,7 +264,9 @@ export function ShotsView() {
         </div>
       )}
 
-      {shots.isPending ? (
+      {isClosed ? (
+        <WithoutCable view={wireless} />
+      ) : shots.isPending ? (
         <div className="px-10 pt-4">
           <Waiting>{t.shots.reading}</Waiting>
         </div>
@@ -240,13 +278,25 @@ export function ShotsView() {
           </Button>
         </Empty>
       ) : data?.state === 'noCamera' ? (
-        <Empty title={t.shots.noCameraTitle}>{t.shots.noCameraText}</Empty>
+        <Empty title={t.shots.noCameraTitle}>
+          <p>{t.shots.noCameraText}</p>
+          <Button
+            className="mt-4"
+            onClick={() => {
+              choose('wireless');
+            }}
+          >
+            {t.shots.wireless}
+          </Button>
+        </Empty>
       ) : data?.state === 'unavailable' ? (
         <Empty title={source.kind === 'card' ? t.shots.cardGone : t.shots.nothingToSee}>
           {data.message && say(data.message, t)}
         </Empty>
       ) : all.length === 0 ? (
-        source.kind === 'card' ? (
+        isWireless ? (
+          <Empty title={t.shots.withoutCable.noneTitle}>{t.shots.withoutCable.noneText}</Empty>
+        ) : source.kind === 'card' ? (
           <Empty title={t.shots.noneTitle}>
             {t.shots.noneText(source.volume ?? source.name ?? t.shots.card)}
           </Empty>
@@ -296,6 +346,7 @@ export function ShotsView() {
                   </ul>
                 </section>
               ))}
+              {data?.older && <Older key={all.length} onReach={onOlder} />}
             </div>
           </div>
           <Inspector
@@ -420,10 +471,17 @@ function Picture({
   className?: string;
 }) {
   const t = useStrings();
+  // A better picture of the same shot fades in over the one that is there.
+  const [under, setUnder] = useState<string>();
   return (
     <span className={`photo relative block aspect-[3/2] w-full bg-raised ${className}`}>
       {src ? (
-        <FadeImage key={src} src={src} label={label} />
+        <>
+          {under && under !== src && (
+            <img src={under} alt="" draggable={false} className="absolute inset-0 size-full object-contain" />
+          )}
+          <FadeImage key={src} src={src} label={label} onShown={setUnder} />
+        </>
       ) : (
         <span className="absolute inset-0 flex items-center justify-center text-sm text-faint">
           {formats.includes('movie') ? t.shots.formats.movie : ''}
@@ -433,7 +491,7 @@ function Picture({
   );
 }
 
-function FadeImage({ src, label }: { src: string; label: string }) {
+function FadeImage({ src, label, onShown }: { src: string; label: string; onShown?: (src: string) => void }) {
   const [ready, setReady] = useState(false);
   return (
     <img
@@ -445,9 +503,24 @@ function FadeImage({ src, label }: { src: string; label: string }) {
       onLoad={() => {
         setReady(true);
       }}
+      onTransitionEnd={() => onShown?.(src)}
       className={`absolute inset-0 size-full object-contain transition-opacity ${ready ? 'opacity-100' : 'opacity-0'}`}
     />
   );
+}
+
+/** `value` once it has stayed the same for a moment. */
+function useRested(value: string | undefined, moment: number): string | undefined {
+  const [rested, setRested] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setRested(value);
+    }, moment);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [value, moment]);
+  return rested;
 }
 
 /** The chosen shots: the large picture, how it was taken, the film, and where to open it. */
@@ -465,10 +538,12 @@ function Inspector({
   openerRef: RefObject<(() => void) | undefined>;
 }) {
   const t = useStrings();
+  // Going through the frames by key asks only for the one it ends at.
+  const rested = useRested(primary?.id, source === 'wireless' ? REST_MS : 0);
   const details = useQuery({
     queryKey: shotDetails(source, primary?.id),
     queryFn: () => call('shots.details', { source, id: primary?.id ?? '' }),
-    enabled: primary !== undefined && shots.length === 1,
+    enabled: primary !== undefined && shots.length === 1 && rested === primary.id,
     staleTime: Infinity,
   });
   if (!primary) return null;
@@ -519,9 +594,9 @@ function Inspector({
         {single && facts?.lens && <p className="text-base text-dim">{facts.lens}</p>}
       </header>
 
-      {single && <TakenWith shot={primary} match={matches.get(primary.id)} />}
-
       <OpenSection source={source} shots={shots} openerRef={openerRef} />
+
+      {single && <TakenWith shot={primary} match={matches.get(primary.id)} />}
     </aside>
   );
 }
@@ -633,6 +708,16 @@ function differences(recipe: RecipeSettings, shot: RecipeSettings, t: Strings): 
     .join(', ');
 }
 
+/** "Loading 2 of 5 … 40 %": what is under way, as far as the source tells. */
+function copyLine(progress: Events['shots.copy'] | undefined, t: Strings): string {
+  if (!progress) return t.shots.copying;
+  const { done, total, part } = progress;
+  const at = Math.min(done + 1, total);
+  if (part === undefined) return total > 1 ? t.shots.copyingOf(at, total) : t.shots.copying;
+  const percent = part.toLocaleString(t.locale, { style: 'percent' });
+  return total > 1 ? t.shots.copyingPartOf(at, total, percent) : t.shots.copyingPart(percent);
+}
+
 /** Which formats to open, in which program; the files are copied to the Mac first. */
 function OpenSection({
   source,
@@ -647,7 +732,7 @@ function OpenSection({
   const toast = useUi((state) => state.toast);
   const [chosen, setChosen] = useState<ShotFormat[]>(savedFormats);
   const [preferred, setPreferred] = useState(() => localStorage.getItem(APP_KEY) ?? undefined);
-  const [progress, setProgress] = useState<{ done: number; total: number }>();
+  const [progress, setProgress] = useState<Events['shots.copy']>();
   const [busy, setBusy] = useState(false);
 
   const present = FORMAT_ORDER.filter((format) =>
@@ -670,7 +755,7 @@ function OpenSection({
   const list = apps.data ?? [];
   const main = list.find((entry) => entry.path === preferred) ?? list[0];
 
-  const onCopy = useCallback((event: { done: number; total: number }) => {
+  const onCopy = useCallback((event: Events['shots.copy']) => {
     setProgress(event);
   }, []);
   useEvent('shots.copy', onCopy);
@@ -706,6 +791,16 @@ function OpenSection({
     const opened = reply.value.files.length;
     toast(target ? t.shots.openedFilesIn(opened, target.name) : t.shots.openedFiles(opened), 'good');
   };
+  const download = async (): Promise<void> => {
+    if (busy || formats.length === 0) return;
+    setBusy(true);
+    setProgress(undefined);
+    const reply = await attempt('shots.download', { source, ids: shots.map((shot) => shot.id), formats });
+    setBusy(false);
+    setProgress(undefined);
+    if (!reply.ok) toast(messageOf(reply.error), 'bad');
+    else if (reply.value.files.length > 0) toast(t.shots.downloaded(reply.value.files.length), 'good');
+  };
   const reveal = async (): Promise<void> => {
     if (busy || formats.length === 0) return;
     setBusy(true);
@@ -720,9 +815,7 @@ function OpenSection({
   });
 
   const label = busy
-    ? progress && progress.total > 1
-      ? t.shots.copyingOf(Math.min(progress.done + 1, progress.total), progress.total)
-      : t.shots.copying
+    ? copyLine(progress, t)
     : main
       ? t.shots.openIn(main.name.replace(/^Adobe /, ''))
       : t.shots.open;
@@ -772,9 +865,18 @@ function OpenSection({
           />
         )}
       </div>
-      <Button tone="quiet" className="-ml-3 w-fit" disabled={busy} onClick={() => void reveal()}>
-        {t.shots.reveal}
+      <Button disabled={busy} onClick={() => void download()}>
+        {t.shots.download}
       </Button>
+      {busy && progress && progress.total > 1 ? (
+        <Button tone="quiet" className="-ml-3 w-fit" onClick={() => void attempt('shots.stop', { source })}>
+          {t.common.cancel}
+        </Button>
+      ) : (
+        <Button tone="quiet" className="-ml-3 w-fit" disabled={busy} onClick={() => void reveal()}>
+          {t.shots.reveal}
+        </Button>
+      )}
       <p className="text-sm text-faint">{t.shots.copyNote(files.length)}</p>
     </section>
   );

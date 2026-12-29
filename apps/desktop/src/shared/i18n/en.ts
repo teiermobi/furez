@@ -59,6 +59,7 @@ export const en: Strings = {
     cardReader: 'Card reader mode',
     wrongMode: 'Wrong USB mode',
     overBluetooth: 'Over Bluetooth',
+    overWifi: 'Over its Wi-Fi',
     camera: 'Camera',
     plugged: (name) => `${name} connected`,
     unplugged: (name) => `${name} disconnected`,
@@ -434,7 +435,7 @@ export const en: Strings = {
     otherApps: 'FUJIFILM TETHER APP and Photos should be closed while you do this.',
     cardReaderNote: (place) =>
       `This is how the camera shows its photos: you find them in *${place}*. In this mode it does not hand out recipes and slots. For recipes, switch over like this:`,
-    bluetooth: 'Bluetooth (test)',
+    bluetooth: 'Without a cable',
     unverified:
       'This firmware has not been tested. Writing only works because you allowed it in the settings; backup, checking and restoring stay active.',
     neverRead: (slot) => `${slot} was not read while the camera was connected.`,
@@ -467,7 +468,13 @@ export const en: Strings = {
       'Bluetooth needs a safe state you can always go back to. Connect the camera by USB once and choose “Back up now” there.',
     connectTitle: 'Connect camera',
     connectText: (model) =>
-      `Your ${model} takes recipes over Bluetooth too. Every transfer starts with a backup, and every byte is compared afterwards.`,
+      `Your ${model} takes recipes over Bluetooth too. After every transfer, every byte is compared.`,
+    knownText:
+      'Your Mac knows this camera. Switch it on and half-press the shutter button until the live view is there.',
+    pairAnother: 'Pair another camera',
+    photosTitle: 'The photos are still connected',
+    photosText:
+      'While the Mac is on the camera’s Wi-Fi, the camera takes no recipes. Disconnect the photos, then it goes on here.',
     search: 'Find camera',
     searchAgain: 'Search again',
     onTitle: 'Now switch it on again',
@@ -507,7 +514,7 @@ export const en: Strings = {
       'Choose *PAIRING* and press *MENU/OK*. If the camera already knows this Mac, switching it on is enough.',
     ],
     onlyFor: (model, firmware) =>
-      `Only for the ${model} with firmware ${firmware}. Bluetooth is still a test: everything keeps working over the cable as usual.`,
+      `For the ${model} with firmware ${firmware}. Every transfer starts with a backup.`,
     noneFound:
       'No camera found. Half-press the shutter button to wake it, then search again. The first time, it must show PAIRING on its screen. If it is connected to your phone, switch Bluetooth off there for a moment.',
     found: 'Cameras found',
@@ -528,7 +535,8 @@ export const en: Strings = {
     yesterday: 'Yesterday',
     count: (count) => plural(count, 'photo', 'photos'),
     readFrom: 'Read from',
-    camera: 'Camera',
+    camera: 'By cable',
+    wireless: 'Without a cable',
     card: 'SD card',
     onlyFormat: 'Only photos in this format',
     all: 'All',
@@ -536,7 +544,7 @@ export const en: Strings = {
     unreadable: 'The card can’t be read',
     noCameraTitle: 'No camera connected',
     noCameraText:
-      'Connect the camera by USB-C, or put its memory card into a card reader on the Mac. The photos appear here, newest first, as RAW and JPEG just as they are on the card.',
+      'Connect the camera by USB-C or without a cable, or put its memory card into a card reader on the Mac. The photos appear here, newest first, as RAW and JPEG just as they are on the card.',
     cardGone: 'The card is no longer there',
     nothingToSee: 'No photos to see',
     noneTitle: 'There are no photos on the card',
@@ -570,6 +578,33 @@ export const en: Strings = {
     formatsLabel: 'Formats',
     standard: 'Default for these files',
     reveal: 'Show in Finder',
+    download: 'Load onto the Mac',
+    downloaded: (count) =>
+      count === 1 ? 'One file is now in Pictures › FUREZ' : `${count} files are now in Pictures › FUREZ`,
+    copyingPart: (percent) => `Loading … ${percent}`,
+    copyingPartOf: (at, count, percent) => `Loading ${at} of ${count} … ${percent}`,
+    withoutCable: {
+      title: 'Photos without a cable',
+      text: 'The app wakes the camera over Bluetooth and fetches the pictures over the camera’s own Wi-Fi. During that time the Mac is not on the internet. After disconnecting, it returns to your Wi-Fi.',
+      steps: [
+        'Unplug the USB cable and switch the camera on.',
+        'Half-press the shutter button until the live view is there.',
+      ],
+      connect: 'Connect',
+      disconnect: 'Disconnect',
+      disconnected: 'Disconnected. The Mac will be back on your Wi-Fi in a moment.',
+      stages: { bluetooth: 'Wake the camera', network: 'The camera’s Wi-Fi', camera: 'Photos' },
+      waking: 'Keep the camera on.',
+      joining: 'The camera opens its Wi-Fi and the Mac moves there. This takes a few seconds.',
+      asking: 'The camera is gathering its photos.',
+      confirm: 'The camera asks whether this Mac may see its photos. Confirm there with *MENU/OK*.',
+      setUp: 'Pair camera',
+      rest: 'Nothing was looked at for five minutes. The app disconnected so the Mac gets back on the internet.',
+      lost: 'The camera can’t be reached any more. It may have switched itself off.',
+      older: 'Reading older ones …',
+      noneTitle: 'There are no photos on the camera',
+      noneText: 'Take some pictures and connect again, and they appear here.',
+    },
     copyNote: (count) =>
       `${count === 1 ? 'The file is' : `The ${count} files are`} first copied to the folder Pictures › FUREZ. Nothing on the card changes.`,
   },
@@ -848,6 +883,8 @@ export const en: Strings = {
       corruptTransfer: 'Bluetooth: Corrupt the Next Transfer',
       cutTransfer: 'Bluetooth: Cut Off the Next Transfer',
       offAfterTransfer: 'Bluetooth: Camera Off After the Next Transfer',
+      askForOk: 'Wi-Fi: Camera Asks for OK',
+      loseWifi: 'Wi-Fi: Break Off the Connection',
       pullCable: 'Pull the Cable During the Next Write',
       refuseValue: 'Refuse the Next Value (Sharpness)',
       corruptReading: 'Corrupt Reading Back',

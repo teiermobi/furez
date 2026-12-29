@@ -25,6 +25,10 @@ export const CAMERA_ERROR_KINDS = [
   'BLUETOOTH_DENIED',
   'PAIRING_FAILED',
   'TRANSFER_FAILED',
+  // fuji-bridge over the camera's Wi-Fi
+  'NOT_PAIRED',
+  'NETWORK_FAILED',
+  'NETWORK_DENIED',
   'INTERNAL',
   // desktop
   'BRIDGE_UNAVAILABLE',

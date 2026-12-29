@@ -17,6 +17,8 @@ import {
   type RestoreReport,
   type SlotSnapshot,
   type SlotWriteReport,
+  type WirelessPort,
+  type WirelessStage,
 } from '@frs/application';
 import { messages } from '../shared/i18n';
 
@@ -36,11 +38,16 @@ const TIMEOUT = {
   media: 60_000,
   /** A RAW file can be 60 MB; the bridge times out per MB itself, this is only the outer bound. */
   download: 600_000,
+  /** Over Wi-Fi a film of several GB takes its time. */
+  film: 3_600_000,
   bluetooth: 10_000,
   scan: 45_000,
   /** Pairing waits for a person to compare six digits, and connects again after it. */
   pair: 240_000,
   transfer: 180_000,
+  /** Someone may have to press OK on the camera in between. */
+  open: 240_000,
+  close: 30_000,
 } as const;
 const RESTART_DELAYS = [500, 1_000, 2_000, 5_000, 10_000, 30_000] as const;
 const STABLE_AFTER = 30_000;
@@ -55,7 +62,7 @@ interface RpcFailure {
 }
 interface RpcNotification {
   method: string;
-  params?: { name?: string };
+  params?: { name?: string; stage?: WirelessStage; handle?: number; received?: number; size?: number };
 }
 
 interface Pending {
@@ -69,6 +76,8 @@ export interface BridgeEvents {
   attached: [name: string | undefined];
   detached: [name: string | undefined];
   state: [state: BridgeState];
+  photosStage: [stage: WirelessStage];
+  photosProgress: [handle: number, received: number, size: number];
 }
 
 export class BridgeClient extends EventEmitter<BridgeEvents> {
@@ -165,6 +174,12 @@ export class BridgeClient extends EventEmitter<BridgeEvents> {
       const note = message as RpcNotification;
       if (note.method === 'camera.attached') this.emit('attached', note.params?.name);
       if (note.method === 'camera.detached') this.emit('detached', note.params?.name);
+      if (note.method === 'photos.stage' && note.params?.stage) this.emit('photosStage', note.params.stage);
+      if (note.method === 'photos.progress' && note.params) {
+        const { handle, received, size } = note.params;
+        if (handle !== undefined && received !== undefined && size !== undefined)
+          this.emit('photosProgress', handle, received, size);
+      }
       return;
     }
     const id = (message as { id?: unknown }).id;
@@ -292,6 +307,55 @@ export class BridgeMedia implements MediaPort {
   }
 }
 
+/** WirelessPort over the bridge: the photos.* methods of BridgeService.swift. Read-only on the card. */
+export class BridgeWireless implements WirelessPort {
+  constructor(private readonly bridge: BridgeClient) {}
+
+  async open(): Promise<Result<number, CameraError>> {
+    const reply = await this.bridge.request<{ total: number }>('photos.open', {}, TIMEOUT.open);
+    return reply.ok ? ok(reply.value.total) : reply;
+  }
+
+  async close(): Promise<void> {
+    await this.bridge.request('photos.close', {}, TIMEOUT.close);
+  }
+
+  async page(start: number, count: number): Promise<Result<CameraFile[], CameraError>> {
+    const reply = await this.bridge.request<{ files: CameraFile[] }>(
+      'photos.list',
+      { start, count },
+      TIMEOUT.list,
+    );
+    return reply.ok ? ok(reply.value.files) : reply;
+  }
+
+  thumbnail(handle: number): Promise<Result<Uint8Array, CameraError>> {
+    return this.bytes('photos.thumbnail', { handle });
+  }
+
+  preview(handle: number): Promise<Result<Uint8Array, CameraError>> {
+    return this.bytes('photos.preview', { handle });
+  }
+
+  read(handle: number, offset: number, length: number): Promise<Result<Uint8Array, CameraError>> {
+    return this.bytes('photos.read', { handle, offset, length });
+  }
+
+  async download(handle: number, folder: string, name: string): Promise<Result<string, CameraError>> {
+    const reply = await this.bridge.request<{ name: string }>(
+      'photos.download',
+      { handle, directory: folder, name },
+      TIMEOUT.film,
+    );
+    return reply.ok ? ok(reply.value.name) : reply;
+  }
+
+  private async bytes(method: string, params: object): Promise<Result<Uint8Array, CameraError>> {
+    const reply = await this.bridge.request<MediaBytes>(method, params, TIMEOUT.media);
+    return reply.ok ? ok(fromBase64(reply.value)) : reply;
+  }
+}
+
 /** BluetoothPort over the bridge: the bluetooth.* methods of BridgeService.swift. */
 export class BridgeBluetooth implements BluetoothPort {
   constructor(private readonly bridge: BridgeClient) {}
@@ -300,8 +364,11 @@ export class BridgeBluetooth implements BluetoothPort {
     const reply = await this.bridge.request<{
       power: BluetoothState['power'];
       camera?: NonNullable<BluetoothState['camera']>;
+      known?: string;
     }>('bluetooth.state', {}, TIMEOUT.bluetooth);
-    return reply.ok ? ok({ power: reply.value.power, camera: reply.value.camera ?? null }) : reply;
+    if (!reply.ok) return reply;
+    const { power, camera, known } = reply.value;
+    return ok({ power, camera: camera ?? null, ...(known ? { known } : {}) });
   }
 
   async scan(): Promise<Result<BluetoothFinding[], CameraError>> {

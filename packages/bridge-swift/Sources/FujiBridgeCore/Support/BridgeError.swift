@@ -132,7 +132,7 @@ public enum BridgeError: Error, Equatable, Sendable {
         case .transferFailed(let detail):
             "Die Übertragung über Bluetooth ist gescheitert. \(detail)."
         case .notPaired:
-            "Diese Kamera ist noch nicht verbunden. Verbinde sie zuerst über Bluetooth."
+            "Diese Kamera ist noch nicht gekoppelt. Kopple sie zuerst über Bluetooth."
         case .networkBusy:
             "Die Kamera öffnet ihr WLAN gerade nicht. Den Auslöser antippen, bis das Livebild zu sehen ist, und das "
                 + "USB-Kabel abziehen."

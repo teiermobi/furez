@@ -84,7 +84,9 @@ const config: ForgeConfig = {
       NSCameraUsageDescription: 'FUREZ reads and writes film recipes in your Fujifilm camera over USB.',
       // The helper asks for Bluetooth as part of the app; without this text macOS ends it on the first use.
       NSBluetoothAlwaysUsageDescription:
-        'FUREZ transfers film recipes to your Fujifilm camera without a cable.',
+        'FUREZ transfers film recipes to your Fujifilm camera without a cable and wakes up its Wi-Fi for the photos.',
+      // The photos come over the camera's own Wi-Fi.
+      NSLocalNetworkUsageDescription: 'FUREZ fetches the photos of your Fujifilm camera over its Wi-Fi.',
     },
     ...(signing ? { osxSign: { identity: signing } } : {}),
     ...(notarize ? { osxNotarize: notarize } : {}),

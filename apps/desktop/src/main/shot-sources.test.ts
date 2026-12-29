@@ -13,6 +13,7 @@ describe('ShotSources', () => {
   let made: string[];
   let sources: ShotSources;
   const camera = { camera: true } as unknown as ShotService;
+  const wireless = { wireless: true } as unknown as ShotService;
 
   beforeEach(async () => {
     volumes = await mkdtemp(path.join(os.tmpdir(), 'furez-volumes-'));
@@ -20,6 +21,7 @@ describe('ShotSources', () => {
     made = [];
     sources = new ShotSources({
       camera,
+      wireless,
       apps: new AppChooser(volumes, () => undefined),
       volumesRoot: volumes,
       forCard: (id) => {
@@ -40,13 +42,17 @@ describe('ShotSources', () => {
 
   it('has the camera, and a card for every volume with DCIM, named for people', async () => {
     await sources.rescan();
-    expect(sources.list()).toEqual([{ id: 'camera', kind: 'camera', name: null }]);
+    expect(sources.list()).toEqual([
+      { id: 'camera', kind: 'camera', name: null },
+      { id: 'wireless', kind: 'wireless', name: null },
+    ]);
     expect(sent).toEqual([]);
     await mkdir(path.join(volumes, 'Untitled', 'DCIM'), { recursive: true });
     await mkdir(path.join(volumes, 'Reise', 'DCIM'), { recursive: true });
     await sources.rescan();
     expect(sources.list().map((source) => [source.id, source.name])).toEqual([
       ['camera', null],
+      ['wireless', null],
       ['card:Reise', 'Reise'],
       ['card:Untitled', null],
     ]);
@@ -66,7 +72,10 @@ describe('ShotSources', () => {
     await rm(path.join(volumes, 'Untitled'), { recursive: true });
     await sources.rescan();
     expect(sources.service('card:Untitled')).toBeUndefined();
-    expect(sent.at(-1)).toEqual([{ id: 'camera', kind: 'camera', name: null }]);
+    expect(sent.at(-1)).toEqual([
+      { id: 'camera', kind: 'camera', name: null },
+      { id: 'wireless', kind: 'wireless', name: null },
+    ]);
     expect(sources.service('card:../../etc')).toBeUndefined();
   });
 
@@ -80,7 +89,7 @@ describe('ShotSources', () => {
     await vi.waitFor(
       async () => {
         if (sent.length === 0) await writeFile(path.join(volumes, `.poke-${String((poke += 1))}`), '');
-        expect(sent.at(-1)?.map((source) => source.id)).toEqual(['camera', 'card:Untitled']);
+        expect(sent.at(-1)?.map((source) => source.id)).toEqual(['camera', 'wireless', 'card:Untitled']);
       },
       { timeout: 8000, interval: 500 },
     );

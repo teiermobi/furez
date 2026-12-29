@@ -112,6 +112,11 @@ export const messages = {
     malformed: (detail: string) => `Unerwartete Daten von der Kamera: ${detail}`,
     unreadType: (type: string, code: string) => `Datentyp ${type} von ${code} wird nicht gelesen`,
     shortAnswer: (bytes: string) => `PTP-Antwort mit ${bytes} Bytes ist zu kurz`,
+    shortList: (count: string, bytes: string) => `Liste mit ${count} Einträgen, aber nur ${bytes} Bytes`,
+    greeting: (kind: string) => `Gruß der Art ${kind}`,
+    otherAnswer: 'Antwort auf eine andere Frage',
+    container: (kind: string) => `Container der Art ${kind}`,
+    packet: (bytes: string) => `Paket mit ${bytes} Bytes`,
     shortData: (bytes: string, offset: string, rest: string) =>
       `${bytes} Bytes ab Offset ${offset} erwartet, nur ${rest} vorhanden`,
     slotsUnavailable: (response: string) =>
@@ -161,6 +166,27 @@ export const messages = {
     wrongSum: 'Summe stimmt nicht',
     bluetoothAnswer: (code: string) => `Bluetooth-Antwort ${code}`,
     bluetoothError: (code: string) => `Bluetooth-Fehler ${code}`,
+    notPaired: 'Diese Kamera ist noch nicht gekoppelt. Kopple sie zuerst über Bluetooth.',
+    networkBusy:
+      'Die Kamera öffnet ihr WLAN gerade nicht. Den Auslöser antippen, bis das Livebild zu sehen ist, und das USB-Kabel abziehen.',
+    networkFailed: (detail: string) => `Das WLAN der Kamera ließ sich nicht verbinden. ${detail}.`,
+    noWifi: 'Dieser Mac hat kein WLAN',
+    noLaunch: 'Diese Kamera öffnet ihr WLAN nicht über Bluetooth',
+    noNetworkName: 'Die Kamera nennt kein WLAN',
+    networkNotFound: 'macOS findet es nicht',
+    phoneNotFound: 'iOS findet es nicht',
+    joinRefused: 'Das Verbinden wurde abgelehnt',
+    noAnswerThere: 'Die Kamera antwortet dort nicht',
+    onlySmall: 'Die Kamera gibt nur verkleinerte Bilder heraus',
+    newerWay: (version: string) => `Diese Kamera verlangt eine neuere Art der Übertragung (${version})`,
+    localNetworkDenied:
+      'FUREZ darf Geräte im lokalen Netzwerk nicht ansprechen. Erlaube es in den Systemeinstellungen unter Datenschutz & Sicherheit › Lokales Netzwerk.',
+    notAllowed:
+      'An der Kamera wurde die Verbindung nicht bestätigt. Noch einmal verbinden und dort MENU/OK drücken.',
+    photosLost: 'Die Verbindung zum WLAN der Kamera ist abgerissen. Bitte neu verbinden.',
+    photoIncomplete: (received: string, expected: string) =>
+      `Das Foto kam nicht vollständig an: ${received} von ${expected} Bytes. Bitte noch einmal laden.`,
+    notWritable: 'In diesen Ordner lässt sich nichts schreiben',
     notEncodable: 'Antwort nicht kodierbar',
     camera: 'Fujifilm-Kamera',
     aFile: 'die Datei',
@@ -194,6 +220,8 @@ export const messages = {
     unreadable: 'Die Datei lässt sich nicht lesen.',
     notCopied: 'Die Datei ließ sich nicht kopieren.',
     appNotOffered: 'Dieses Programm wurde nicht angeboten.',
+    connecting: 'Die Verbindung zur Kamera wird gerade aufgebaut.',
+    photosOpen: 'Die Fotos der Kamera sind noch verbunden. Bitte zuerst unter „Fotos ansehen“ trennen.',
   },
   simulator: {
     disconnected: 'Die Kamera wurde getrennt.',

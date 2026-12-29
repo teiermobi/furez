@@ -83,6 +83,23 @@ export interface MediaPort {
   read(handle: number, offset: number, length: number): Promise<Result<Uint8Array, CameraError>>;
   /** Copies the file into an existing folder; returns the name it was saved under. */
   download(handle: number, folder: string, name: string): Promise<Result<string, CameraError>>;
+  /** A small copy the camera makes for a screen, where it offers one. Fetching the original takes seconds there. */
+  preview?(handle: number): Promise<Result<Uint8Array, CameraError>>;
+}
+
+/**
+ * On the way to the photos without a cable: Bluetooth wakes the camera, it opens its own Wi-Fi, this device joins it,
+ * the camera is asked for its list and may want OK pressed on it first.
+ */
+export type WirelessStage = 'closed' | 'bluetooth' | 'network' | 'camera' | 'confirm' | 'open';
+
+/** The camera's photos over its own Wi-Fi. While it is open, this device is not on its usual network. */
+export interface WirelessPort extends Required<Omit<MediaPort, 'list'>> {
+  /** Gives the number of files on the card. */
+  open(): Promise<Result<number, CameraError>>;
+  close(): Promise<void>;
+  /** `start` counts from the newest file. */
+  page(start: number, count: number): Promise<Result<CameraFile[], CameraError>>;
 }
 
 /** Who a backup or an operation belongs to. The serial number itself is never stored outside the file. */
@@ -142,6 +159,8 @@ export interface BluetoothState {
   power: 'unknown' | 'on' | 'off' | 'denied' | 'unsupported';
   /** Model and firmware from the camera's own device information. */
   camera: { model: string; firmware: string } | null;
+  /** The id of the camera connected last: it can be connected without a search. */
+  known?: string;
 }
 
 export interface BluetoothFinding {

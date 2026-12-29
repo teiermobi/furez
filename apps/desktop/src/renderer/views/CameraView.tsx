@@ -71,7 +71,7 @@ function ReadButton({ view }: { view: Camera }) {
   );
 }
 
-/** The way without a cable, for as long as it is on trial a quiet one. */
+/** The way without a cable. */
 function BluetoothButton() {
   const { bluetooth } = useStrings().camera;
   const go = useUi((state) => state.go);

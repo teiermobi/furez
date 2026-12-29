@@ -3,10 +3,11 @@ import type { EventName, Events, ShotSourceView } from '../shared/api';
 import { cardVolumes, type CardVolume } from './card-media';
 import type { AppChooser } from './open-with';
 import type { ShotService } from './shots';
+import { WIRELESS_SOURCE } from './wireless-media';
 
 /*
- * Where the Aufnahmen view can read from: the camera over USB, and every memory card macOS has mounted (a volume
- * with a DCIM folder). Cards come and go; the window hears of each change at once.
+ * Where the photo view can read from: the camera over USB or without a cable, and every memory card macOS has mounted
+ * (a volume with a DCIM folder). Cards come and go; the window hears of each change at once.
  */
 
 export const CAMERA_SOURCE = 'camera';
@@ -22,6 +23,8 @@ const UNNAMED = /^(untitled|no name|unbenannt|ohne titel)( \d+)?$/i;
 
 export interface ShotSourcesDeps {
   camera: ShotService;
+  /** The camera without a cable. */
+  wireless: ShotService;
   apps: AppChooser;
   /** "/Volumes"; the simulator points it at a folder of its own. */
   volumesRoot: string;
@@ -76,16 +79,18 @@ export class ShotSources {
     for (const timer of this.settle) clearTimeout(timer);
   }
 
-  /** The camera first, then the cards by name. */
+  /** The camera first, with and without its cable, then the cards by name. */
   list(): ShotSourceView[] {
     return [
       { id: CAMERA_SOURCE, kind: 'camera', name: null },
+      { id: WIRELESS_SOURCE, kind: 'wireless', name: null },
       ...[...this.cards.values()].map((card) => card.view),
     ];
   }
 
   service(id: string): ShotService | undefined {
-    return id === CAMERA_SOURCE ? this.deps.camera : this.cards.get(id)?.service;
+    if (id === CAMERA_SOURCE) return this.deps.camera;
+    return id === WIRELESS_SOURCE ? this.deps.wireless : this.cards.get(id)?.service;
   }
 
   /** The thumbnails and previews of every source live in one cache. */
