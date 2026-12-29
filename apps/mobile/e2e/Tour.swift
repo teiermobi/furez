@@ -70,7 +70,10 @@ final class Tour: XCTestCase {
 
   /// The first start: the page that says what this is, and the three examples.
   private func begin() {
-    find(say("Mit drei Beispielen beginnen", "Begin with three examples")).tap()
+    let first = find(say("Mit drei Beispielen beginnen", "Begin with three examples"))
+    // The mark of the start still lies over the page for a moment, and takes the tap.
+    settle(1.5)
+    first.tap()
     _ = dial
     settle()
   }
@@ -437,11 +440,15 @@ final class Tour: XCTestCase {
     XCTAssertTrue(again.waitForNonExistence(timeout: 15))
     settle(1.6)
     shot("foto-nach-der-rueckkehr")
-    find(say("In Fotos sichern", "Save to Photos")).tap()
-    settle(2)
-    let question = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
-    if question.exists { question.buttons.allElementsBoundByIndex.last?.tap() }
-    settle(2)
+    // A whole file as well.
+    find(say("Teilen", "Share")).tap()
+    settle()
+    app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'JPEG, '")).firstMatch.tap()
+    XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 20), "fehlt: Teilen")
+    settle()
+    app.swipeDown(velocity: .fast)
+    settle(1.5)
+    if app.buttons[say("Abbrechen", "Cancel")].exists { app.buttons[say("Abbrechen", "Cancel")].firstMatch.tap() }
     find(say("Zurück", "Back")).tap()
     settle()
     XCTAssertTrue(picture(1074).exists)
@@ -449,36 +456,41 @@ final class Tour: XCTestCase {
     _ = find(say("Fotos ohne Kabel", "Photos without a cable"))
   }
 
-  /// The network goes away while somebody looks at the pictures. First it comes back by itself, then it does not.
+  /// The network goes away after 14 seconds, while somebody looks at the pictures.
+  private func breakAway(_ kind: String) {
+    app.terminate()
+    app.launchArguments += ["-photosBreak", kind]
+    app.launch()
+    openPhotos()
+    XCTAssertTrue(again.waitForExistence(timeout: 25), "fehlt: Verbinde neu")
+    XCTAssertTrue(picture(1074).exists)
+    shot("fotos-verbinde-neu")
+    XCTAssertTrue(again.waitForNonExistence(timeout: 15))
+    XCTAssertTrue(picture(1074).exists)
+  }
+
+  private func readOn() {
+    settle(5)
+    shot("fotos-danach")
+    app.swipeUp()
+    XCTAssertTrue(picture(1050).waitForExistence(timeout: 15), "fehlt: was nach dem Abriss gelesen wurde")
+  }
+
   func testPhotosBreak() {
-    for kind in ["back", "gone"] {
-      app.terminate()
-      app.launchArguments += ["-photosBreak", kind]
-      app.launch()
-      if kind == "back" {
-        openPhotos()
-      } else {
-        find(say("Fotos", "Photos")).tap()
-        find(say("Verbinden", "Connect")).tap()
-        XCTAssertTrue(picture(1074).waitForExistence(timeout: 20))
-      }
-      XCTAssertTrue(again.waitForExistence(timeout: 25), "fehlt: Verbinde neu")
-      XCTAssertTrue(picture(1074).exists)
-      shot("fotos-verbinde-neu-\(kind)")
-      XCTAssertTrue(again.waitForNonExistence(timeout: 15))
-      XCTAssertTrue(picture(1074).exists)
-      if kind == "gone" {
-        let reopen = find(say("Neu verbinden", "Reconnect"))
-        settle()
-        shot("fotos-weg-geblieben")
-        reopen.tap()
-        XCTAssertTrue(reopen.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(again.waitForNonExistence(timeout: 15))
-      }
-      settle(5)
-      shot("fotos-danach-\(kind)")
-      XCTAssertTrue(picture(1060).exists || picture(1059).exists, "fehlt: was nach dem Abriss gelesen wurde")
-    }
+    breakAway("back")
+    readOn()
+  }
+
+  /// It does not come back by itself: the pictures stay, and one tap tries again.
+  func testPhotosGone() {
+    breakAway("gone")
+    let reopen = find(say("Neu verbinden", "Reconnect"))
+    settle()
+    shot("fotos-weg-geblieben")
+    reopen.tap()
+    XCTAssertTrue(reopen.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(again.waitForNonExistence(timeout: 15))
+    readOn()
   }
 
   /// From a phone that knows no camera to its pictures in Photos and in the share sheet.
