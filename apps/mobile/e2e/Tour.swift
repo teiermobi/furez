@@ -157,6 +157,14 @@ final class Tour: XCTestCase {
     turnScene(left: false)
     settle(1)
     XCTAssertEqual(scene, chosen)
+    // The same without swiping: a tap beside the middle of the dots.
+    let dots = CGVector(dx: 0.5, dy: 1)
+    scenePhoto.coordinate(withNormalizedOffset: dots).withOffset(CGVector(dx: 40, dy: -20)).tap()
+    settle(1.2)
+    XCTAssertNotEqual(scene, chosen)
+    scenePhoto.coordinate(withNormalizedOffset: dots).withOffset(CGVector(dx: -40, dy: -20)).tap()
+    settle(1.2)
+    XCTAssertEqual(scene, chosen)
     settle(2)
     shot("rezept-hinweis-halten")
     shot("rezept-gehalten", after: 1.6) { scenePhoto.press(forDuration: 2.2) }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { usePanGesture } from 'react-native-gesture-handler';
+import { usePanGesture, useTapGesture } from 'react-native-gesture-handler';
 import {
   cancelAnimation,
   Easing,
@@ -62,9 +62,10 @@ export function useStage(open = false): Stage {
       come: (index: number): void => {
         setAt(index);
         const id = ids[index];
+        const { photo: before, ownPhoto: own } = useApp.getState().preferences;
+        if (id === undefined || id === before) return;
         // The empty place for the own photo is only a question, not a choice.
-        if (id !== undefined && (id !== 'own' || useApp.getState().preferences.ownPhoto !== null))
-          void prefer({ photo: id });
+        if (id !== 'own' || own !== null) void prefer({ photo: id });
       },
     }),
     [ids, centre, turn, told, at],
@@ -78,6 +79,8 @@ const EDGE = 24;
 const SHOW_MS = 160;
 const TELL_MS = 1400;
 const HUSH_MS = 500;
+/** So far beside the middle a tap still means the dots. */
+const DOTS_REACH = 96;
 
 /** Shows the name of the scene for a moment. */
 export function tellScene(told: SharedValue<number>, stays = TELL_MS): void {
@@ -92,12 +95,52 @@ export function tellScene(told: SharedValue<number>, stays = TELL_MS): void {
   });
 }
 
+/** Lets the picture go over to a neighbour, or back to where it was. It is the new middle when it has arrived. */
+function useGoOver({ ids, centre, turn, told, come }: Stage) {
+  const count = ids.length;
+  return (to: number, duration: number): void => {
+    'worklet';
+    turn.value = withTiming(
+      to,
+      // One photo shining through another is no motion.
+      { duration, easing: Easing.out(Easing.quad), reduceMotion: ReduceMotion.Never },
+      (finished) => {
+        if (!finished) return;
+        const next = wrap(centre.value + to, count);
+        centre.value = next;
+        turn.value = 0;
+        tellScene(told);
+        scheduleOnRN(come, next);
+      },
+    );
+  };
+}
+
+const TAP_MS = 520;
+
+/** A tap beside the middle of the dots, as on every row of dots of the system. */
+export function useDotsTap(stage: Stage, width: number, top: number) {
+  const { turn, told } = stage;
+  const goOver = useGoOver(stage);
+  return useTapGesture({
+    onActivate: ({ x, y }) => {
+      'worklet';
+      if (y < top || Math.abs(x - width / 2) > DOTS_REACH || turn.value !== 0) return;
+      told.value = withTiming(1, { duration: SHOW_MS, reduceMotion: ReduceMotion.Never });
+      scheduleOnRN(tick);
+      goOver(x < width / 2 ? -1 : 1, TAP_MS);
+    },
+  });
+}
+
 /**
  * Sideways to the next scene. Nothing moves sideways: how far the finger has gone is how much of the next photo shines
  * through. The first few points decide between this and whatever goes up and down on the same page.
  */
-export function useSceneSwipe({ ids, centre, turn, told, come }: Stage, width: number, onSwipe: () => void) {
+export function useSceneSwipe(stage: Stage, width: number, onSwipe: () => void) {
+  const { ids, centre, turn, told } = stage;
   const count = ids.length;
+  const goOver = useGoOver(stage);
   const from = useSharedValue(0);
   const grabbedAt = useSharedValue(0);
   const felt = useSharedValue(0);
@@ -135,23 +178,7 @@ export function useSceneSwipe({ ids, centre, turn, told, come }: Stage, width: n
       'worklet';
       const to = landing(turn.value, -event.velocityX / (width * REACH));
       if (to !== felt.value && to !== 0) scheduleOnRN(tick);
-      turn.value = withTiming(
-        to,
-        {
-          duration: 160 + 300 * Math.abs(to - turn.value),
-          easing: Easing.out(Easing.quad),
-          // One photo shining through another is no motion.
-          reduceMotion: ReduceMotion.Never,
-        },
-        (finished) => {
-          if (!finished) return;
-          const next = wrap(centre.value + to, count);
-          centre.value = next;
-          turn.value = 0;
-          tellScene(told);
-          if (to !== 0) scheduleOnRN(come, next);
-        },
-      );
+      goOver(to, 160 + 300 * Math.abs(to - turn.value));
     },
   });
 }

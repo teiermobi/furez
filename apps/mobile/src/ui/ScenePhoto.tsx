@@ -17,13 +17,13 @@ import type { Strings } from '../i18n/strings';
 import { LookPhoto } from '../look/LookPhoto';
 import type { Looks } from '../look/looks';
 import type { Size } from '../look/photos';
-import { useSceneStep, useSceneSwipe, useStage, type Stage } from '../look/stage';
+import { useDotsTap, useSceneStep, useSceneSwipe, useStage, type Stage } from '../look/stage';
 import { ownPhoto, tell, useApp, useStrings } from '../state/library';
 import { GlassButton } from './Glass';
 import { Icon } from './Icon';
 import { Press } from './Press';
 import { SceneSign } from './SceneSign';
-import { COLOR, FADE_MS, LARGEST_DIAL_TEXT, useAccent } from './theme';
+import { COLOR, FADE_MS, LARGEST_DIAL_TEXT, TARGET, useAccent } from './theme';
 import { Txt } from './Txt';
 import { useHint } from './useHint';
 
@@ -80,7 +80,8 @@ export function ScenePhoto({ looks, size, label }: { looks: Looks; size: Size; l
         plain.value = withTiming(0, { duration: PLAIN_MS, reduceMotion: ReduceMotion.Never });
     },
   });
-  const gesture = useCompetingGestures(pan, press);
+  const dots = useDotsTap(stage, size.width, size.height - TARGET);
+  const gesture = useCompetingGestures(pan, press, dots);
 
   const scene = stage.ids[stage.at];
   return (
@@ -139,12 +140,12 @@ function Empty({
   const seen = useAnimatedStyle(() => ({ opacity: nearness(index, centre.value, turn.value, count) }));
   return (
     <Animated.View
-      style={[StyleSheet.absoluteFill, seen]}
+      style={[StyleSheet.absoluteFill, styles.empty, seen]}
       pointerEvents={here ? 'auto' : 'none'}
       accessibilityElementsHidden={!here}
       importantForAccessibility={here ? 'auto' : 'no-hide-descendants'}
     >
-      <Press accessibilityLabel={t.recipe.chooseOwn} onPress={onPress} style={styles.empty}>
+      <Press accessibilityLabel={t.recipe.chooseOwn} onPress={onPress} style={styles.choose}>
         <Icon name="pictures" size={40} color={accent} line={1.6} />
         <Txt kind="row" maxFontSizeMultiplier={LARGEST_DIAL_TEXT}>
           {t.recipe.chooseOwn}
@@ -157,12 +158,7 @@ function Empty({
 const styles = StyleSheet.create({
   sign: { position: 'absolute', left: 0, right: 0, bottom: 14 },
   other: { position: 'absolute', right: 21, bottom: 14 },
-  empty: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    paddingBottom: 18,
-    backgroundColor: COLOR.raised,
-  },
+  // The dots below it keep their own taps.
+  empty: { paddingBottom: TARGET, backgroundColor: COLOR.raised },
+  choose: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 },
 });
