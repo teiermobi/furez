@@ -154,6 +154,8 @@ the serial number of your camera and the keys of the devices it is paired with.
 | ------------------------------------------------ | -------------------------------------------------------------- |
 | [`camera/x-e5`](camera/x-e5)                     | The interface for the X-E5: sources, build, tests and findings |
 | [`camera/x-e5/install`](camera/x-e5/install)     | The cards to try, install, update and remove it                |
+| [`camera/port`](camera/port)                     | What another firmware or another camera changes for it         |
+| [`camera/walk`](camera/walk)                     | Walks through its menu in the emulator and compares            |
 | [`apps/desktop`](apps/desktop)                   | The Mac app (Electron, React)                                  |
 | [`apps/mobile`](apps/mobile)                     | The phone app (Expo, React Native)                             |
 | [`packages/domain`](packages/domain)             | Recipes, their formats and the layout of the camera's settings |
