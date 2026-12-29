@@ -21,6 +21,8 @@ interface CameraState {
   overview: BluetoothOverview | undefined;
   interrupted: PendingOperation | undefined;
   trialReturned: boolean;
+  /** This phone was paired with a camera and tried out: nobody has to be led to the pairing again. */
+  known: boolean;
   work: Work | undefined;
   step: BluetoothStep | undefined;
   /** Undefined before a search, empty after one that found nothing. */
@@ -39,6 +41,7 @@ export const useCamera = create<CameraState>(() => ({
   overview: undefined,
   interrupted: undefined,
   trialReturned: false,
+  known: false,
   work: undefined,
   step: undefined,
   found: undefined,
@@ -84,10 +87,12 @@ function current(): Backend {
 async function readStored(): Promise<void> {
   const { backups, journal, trust } = current();
   const [interrupted] = await journal.pending();
+  const trusted = await trust.get();
   set({
     interrupted,
     backups: await backups.list(),
-    trialReturned: (await trust.get()).some((entry) => entry.stage === 'returned'),
+    trialReturned: trusted.some((entry) => entry.stage === 'returned'),
+    known: trusted.length > 0,
   });
 }
 

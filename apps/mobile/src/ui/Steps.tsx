@@ -56,7 +56,7 @@ export function TransferSteps({ step }: { step: BluetoothStep | undefined }) {
   const t = useStrings();
   const states = stepStates(step, false);
   const line = (name: BluetoothStep, state: StepState) => (
-    <View key={name} style={styles.step} accessible accessibilityState={{ busy: state === 'now' }}>
+    <View key={name} style={styles.step} accessible accessibilityState={{ selected: state === 'now' }}>
       <View style={styles.sign}>
         {state === 'done' && <Icon name="check" size={22} color={COLOR.dim} />}
         {state === 'now' && <Working />}

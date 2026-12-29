@@ -1,6 +1,6 @@
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { moment } from '../../core/describe';
@@ -22,16 +22,22 @@ import {
   useCamera,
 } from '../../state/camera';
 import { recipeOf, useStrings } from '../../state/library';
+import { CameraDrawing, type CameraPart } from '../../ui/CameraDrawing';
+import { Icon } from '../../ui/Icon';
 import { Button, IconButton, Press } from '../../ui/Press';
 import { Passage, Row } from '../../ui/Row';
 import { Screen } from '../../ui/Screen';
 import { TransferSteps, WorkingLine } from '../../ui/Steps';
-import { COLOR, FADE_MS, MARGIN } from '../../ui/theme';
+import { COLOR, FADE_MS, MARGIN, useAccent } from '../../ui/theme';
 import { Txt } from '../../ui/Txt';
 
 /** How often the page looks whether the camera is still there. */
 const LOOK_MS = 1500;
 const AWAKE = 'camera';
+/** What is lit on the pages of the guide. */
+const PARTS: readonly CameraPart[] = ['switch', 'bluetooth', 'menu'];
+/** Where the camera shows its code. The real one is only on the camera and in the message of the phone. */
+const DIGITS = ['•  •  •  •  •  •'];
 
 /**
  * The way to the camera, one page after the other: connect, trial, off and on, compare, and then its three slots. The
@@ -99,57 +105,47 @@ function Page({ page }: { page: CameraPage }) {
     </Press>
   );
 
+  const missed = found?.length === 0 && work === undefined && error === undefined && (
+    <Passage warn>{c.none}</Passage>
+  );
+  const seen = found?.map((camera) => (
+    <Row key={camera.id} label={c.connectTo(camera.model)} leads onPress={() => void connect(camera.id)} />
+  ));
+
   switch (page) {
     case 'unavailable':
       return (
-        <Screen title={c.unavailableTitle}>
+        <Screen title={c.unavailableTitle} picture={<CameraDrawing part="film" />}>
           <Text>{c.unavailableText}</Text>
         </Screen>
       );
 
     case 'start':
-    case 'switchOn': {
-      const first = page === 'start';
-      const label = work === 'search' ? c.searching : first ? c.search : c.onAgain;
+      return <Guide seen={seen} notes={failure || missed || undefined} stored={stored} />;
+
+    case 'switchOn':
       return (
         <Screen
-          title={first ? c.connectTitle : c.offTitle}
-          foot={<Button label={label} disabled={work !== undefined} onPress={() => void search()} />}
-        >
-          <Text>{first ? c.connectText : c.onText}</Text>
-          {failure}
-          {found?.length === 0 && work === undefined && error === undefined && (
-            <Passage warn>{c.none}</Passage>
-          )}
-          {found?.map((camera) => (
-            <Row
-              key={camera.id}
-              label={c.connectTo(camera.model)}
-              leads
-              onPress={() => void connect(camera.id)}
+          title={c.onAgainTitle}
+          picture={<CameraDrawing part="switch" waiting={work === undefined} />}
+          foot={
+            <Button
+              label={work === 'search' ? c.searching : c.onAgain}
+              disabled={work !== undefined}
+              onPress={() => void search()}
             />
-          ))}
-          {first && (
-            <View style={styles.steps}>
-              {c.steps.map((text, index) => (
-                <View key={text} style={styles.step}>
-                  <Txt kind="row" color={COLOR.faint} style={styles.number} accessible={false}>
-                    {index + 1}
-                  </Txt>
-                  <Txt style={styles.grow}>{text}</Txt>
-                </View>
-              ))}
-            </View>
-          )}
-          {first && <Passage>{c.onlyFor}</Passage>}
-          {stored}
+          }
+        >
+          <Text>{c.onText}</Text>
+          {failure}
+          {missed}
+          {seen}
         </Screen>
       );
-    }
 
     case 'pairing':
       return (
-        <Screen title={c.pairingTitle}>
+        <Screen title={c.pairingTitle} picture={<CameraDrawing part="menu" waiting screen={DIGITS} />}>
           <Text>{c.pairingText}</Text>
           <WorkingLine text={c.working.connect} />
         </Screen>
@@ -180,9 +176,7 @@ function Page({ page }: { page: CameraPage }) {
             {c.interruptedText(targetText(interrupted.target, t), moment(interrupted.startedAt, t))}
           </Text>
           {!connected && <Passage>{c.interruptedFirst}</Passage>}
-          {found?.length === 0 && work === undefined && error === undefined && (
-            <Passage warn>{c.none}</Passage>
-          )}
+          {missed}
           {work === 'recover' && <WorkingLine text={c.working.write} />}
           {failure}
         </Screen>
@@ -193,6 +187,7 @@ function Page({ page }: { page: CameraPage }) {
       return (
         <Screen
           title={c.trialTitle}
+          picture={work === undefined && <CameraDrawing part="film" />}
           corner={work === undefined && letGo}
           foot={
             work === undefined && (
@@ -213,6 +208,7 @@ function Page({ page }: { page: CameraPage }) {
       return (
         <Screen
           title={c.offTitle}
+          picture={<CameraDrawing part="switch" waiting />}
           foot={powerCycle && <Button quiet label={c.simulatedCycle} onPress={powerCycle} />}
         >
           <Text>{c.offText}</Text>
@@ -224,6 +220,7 @@ function Page({ page }: { page: CameraPage }) {
       return (
         <Screen
           title={c.compareTitle}
+          picture={<CameraDrawing part="film" />}
           corner={work === undefined && letGo}
           foot={
             work === undefined && (
@@ -267,11 +264,10 @@ function Page({ page }: { page: CameraPage }) {
             ['FS1', 'FS2', 'FS3'].map((label) => {
               const slot = slots?.find((entry) => entry.slot === label);
               return (
-                <Row
+                <SlotRow
                   key={label}
-                  label={label}
-                  value={slot ? slotText(slot, t) : '…'}
-                  leads
+                  slot={label}
+                  {...(slot ? slotText(slot, t) : { name: '…' })}
                   disabled={work !== undefined || slot === undefined}
                   onPress={() => {
                     router.push(
@@ -293,11 +289,135 @@ function Page({ page }: { page: CameraPage }) {
   }
 }
 
+/** The way to the first connection, one thing at a time. Whoever has been through it starts at the search. */
+function Guide({ seen, notes, stored }: { seen: ReactNode; notes: ReactNode; stored: ReactNode }) {
+  const t = useStrings();
+  const c = t.camera;
+  const { work, known } = useCamera();
+  /** 0 is the page before the first step. */
+  const [step, setStep] = useState(0);
+  const find = (
+    <Button
+      label={work === 'search' ? c.searching : c.search}
+      disabled={work !== undefined}
+      onPress={() => void search()}
+    />
+  );
+  const now = c.steps[step - 1];
+  const last = step === c.steps.length;
+  return (
+    <Animated.View key={step} entering={FadeIn.duration(FADE_MS)} style={styles.page}>
+      {now ? (
+        <Screen
+          back
+          full={false}
+          onBack={() => {
+            setStep(step - 1);
+          }}
+          title={now.title}
+          above={t.home.of(step, c.steps.length)}
+          picture={
+            <CameraDrawing part={PARTS[step - 1] ?? 'menu'} waiting screen={last ? c.menu : undefined} />
+          }
+          foot={
+            last ? (
+              find
+            ) : (
+              <Button
+                label={c.next}
+                onPress={() => {
+                  setStep(step + 1);
+                }}
+              />
+            )
+          }
+        >
+          <Text>{now.text}</Text>
+          {notes}
+          {seen}
+        </Screen>
+      ) : (
+        <Screen
+          title={known ? c.onTitle : c.connectTitle}
+          picture={<CameraDrawing part={known ? 'switch' : 'film'} />}
+          foot={
+            <>
+              {known ? (
+                find
+              ) : (
+                <Button
+                  label={c.begin}
+                  onPress={() => {
+                    setStep(1);
+                  }}
+                />
+              )}
+              <Button
+                quiet
+                label={known ? c.pairAgain : work === 'search' ? c.searching : c.paired}
+                disabled={work !== undefined}
+                onPress={() => {
+                  if (known) setStep(1);
+                  else void search();
+                }}
+              />
+            </>
+          }
+        >
+          {!known && <Text>{c.connectText}</Text>}
+          {notes ?? <Passage>{c.onlyFor}</Passage>}
+          {seen}
+          {stored}
+        </Screen>
+      )}
+    </Animated.View>
+  );
+}
+
+/** A place of the film dial, as large as the camera shows it. */
+function SlotRow({
+  slot,
+  name,
+  film,
+  disabled,
+  onPress,
+}: {
+  slot: string;
+  name: string;
+  film?: string | undefined;
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  const accent = useAccent();
+  return (
+    <Press
+      accessibilityLabel={[slot, name, film].filter(Boolean).join(', ')}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={styles.slot}
+    >
+      <Txt kind="title" color={accent} style={styles.slotName}>
+        {slot}
+      </Txt>
+      <View style={styles.grow}>
+        <Txt kind="title" numberOfLines={1} accessibilityRole="none">
+          {name}
+        </Txt>
+        {film !== undefined && <Txt kind="small">{film}</Txt>}
+      </View>
+      <Icon name="next" size={18} color={COLOR.faint} />
+    </Press>
+  );
+}
+
+/** A recipe says its name and its film; a place that only sets the film says so. */
 function slotText(
   slot: { recipeOn: boolean; name?: string; settings: { filmSimulation: keyof Strings['values']['films'] } },
   t: Strings,
-): string {
-  return slot.recipeOn && slot.name ? slot.name : t.values.films[slot.settings.filmSimulation];
+): { name: string; film: string } {
+  const film = t.values.films[slot.settings.filmSimulation];
+  return slot.recipeOn && slot.name ? { name: slot.name, film } : { name: film, film: t.camera.slotEmpty };
 }
 
 function Text({ children }: { children: ReactNode }) {
@@ -308,9 +428,8 @@ const styles = StyleSheet.create({
   page: { flex: 1 },
   corner: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14 },
   text: { paddingHorizontal: MARGIN, paddingBottom: 14 },
-  steps: { paddingHorizontal: MARGIN, paddingTop: 16, paddingBottom: 12, gap: 20 },
-  step: { flexDirection: 'row', gap: 16 },
-  number: { width: 16 },
+  slot: { minHeight: 88, flexDirection: 'row', alignItems: 'center', paddingHorizontal: MARGIN },
+  slotName: { width: 76 },
   grow: { flex: 1 },
   apart: { marginTop: 18 },
 });
