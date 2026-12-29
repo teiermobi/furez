@@ -392,8 +392,12 @@ def found(data: dict[str, Any]) -> list[str]:
         lines.append(
             f"| {what} | `{place['value']}` | `{place['to']}` | {', '.join(place['found_by'])} | {where(place['used'])} |"
         )
-    return [
-        *lines,
+    lines += [
         "",
         "Texts, pictures, rows, keys and types of elements are in `addresses.json`.",
     ]
+    if lost := [name for name, there in data["walk"].items() if not there]:
+        lines.append(
+            f"`camera/walk` needs a person to find: {', '.join(lost)} (`camera/walk/firmware.json`)."
+        )
+    return lines

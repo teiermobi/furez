@@ -192,6 +192,9 @@ class CompareTests(ToyCase):
         self.assertEqual(
             int(result.of("address", self.at["draw"])["to"], 16), self.there["draw"]
         )
+        # nothing of a real camera is in the toy
+        self.assertEqual(result.data["walk"], dict.fromkeys(["open", "root", "motion"]))
+        self.assertIn("`camera/walk` needs a person to find: open", result.report)
 
     def test_updates(self) -> None:
         """What Fujifilm does to the same camera: a bit of everything at once. Nothing may be handled wrongly."""
@@ -630,6 +633,10 @@ class UpdateTests(unittest.TestCase):
                             changed,
                             f"not noticed: {need} {found}",
                         )
+                stock = json.loads(check.WALK.read_text())
+                for name, there in check.walk(resolver).items():
+                    moved = made.there(int(stock[name], 16))
+                    self.assertEqual(there, f"{moved:#x}", f"walk: {name}")
                 print(
                     f"update {seed}: {handled} of {len(resolver.answers)} places handled, all of them right"
                 )

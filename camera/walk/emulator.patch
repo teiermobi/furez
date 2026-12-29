@@ -1,0 +1,205 @@
+diff --git a/crates/emulator-boot/src/xp5/run.rs b/crates/emulator-boot/src/xp5/run.rs
+index f8a372b..5380787 100644
+--- a/crates/emulator-boot/src/xp5/run.rs
++++ b/crates/emulator-boot/src/xp5/run.rs
+@@ -21,6 +21,9 @@ use std::{
+     time::{Duration, Instant},
+ };
+ 
++#[path = "walk.rs"]
++mod walk;
++
+ /// Write one little-endian word for --poke: a physical address first, else CPU0's virtual view.
+ fn poke_word(
+     board: &fujimod_emulator::board::Board,
+@@ -1211,6 +1214,10 @@ pub(super) fn stop_error(board: &Board, policy: ExecutionPolicy, error: String)
+ /// Run the boot described by `run` until a budget, an interrupt or a stop.
+ pub fn run_boot(run: Run) -> Result<Value, String> {
+     let mut host = RunHost::open(run)?;
++    if walk::wanted() {
++        let outcome = walk::serve(&mut host);
++        return host.finish(outcome);
++    }
+     let outcome = loop {
+         match host.step() {
+             Ok(true) => {
+diff --git a/crates/emulator-boot/src/xp5/walk.rs b/crates/emulator-boot/src/xp5/walk.rs
+new file mode 100644
+index 0000000..37068bf
+--- /dev/null
++++ b/crates/emulator-boot/src/xp5/walk.rs
+@@ -0,0 +1,174 @@
++//! A run that is driven by another program, key by key. With `EMULATOR_WALK=1` the run takes
++//! commands from standard input, one per line, and answers each with one line that begins with
++//! `WALK`. Times are milliseconds of the camera, addresses are physical.
++//!
++//! | Command                           | What it does                                             |
++//! | --------------------------------- | -------------------------------------------------------- |
++//! | `key NAME HOLD_MS`                | the key goes down in 1 ms; the camera does not run yet   |
++//! | `run MS`                          | the camera runs                                          |
++//! | `rest STILL_MS MAX_MS ADDR:LEN…`  | runs until this memory has not changed for `STILL_MS`;   |
++//! |                                   | the answer: how long it changed, how long it stood still |
++//! | `read ADDR LEN`                   | the answer: the bytes in hexadecimal                     |
++//! | `save NAME`, `load NAME`          | a state of the whole camera, kept in memory              |
++//! | `drop NAME`                       | forgets it                                               |
++//! | `shot PATH`                       | the screen as PNG                                        |
++//!
++//! The answer to the others is `ok`. A command that fails is answered with `error` and the
++//! reason. The run ends with its input.
++use super::RunHost;
++use fujimod_emulator_session::checkpoint::Snapshot;
++use fujimod_emulator_xp5_board::keys::Key;
++use std::{
++    collections::BTreeMap,
++    io::{BufRead, Write},
++};
++
++/// How long the camera runs before the memory is compared again.
++const STEP_MS: u64 = 20;
++/// A screen that stands still is drawn again within this many steps.
++const PICTURE_STEPS: u32 = 40;
++
++pub(super) fn wanted() -> bool {
++    std::env::var_os("EMULATOR_WALK").is_some_and(|value| value == "1")
++}
++
++pub(super) fn serve(host: &mut RunHost) -> Result<(), String> {
++    let mut walk = Walk {
++        ms: host.ticks_per_second() / 1000,
++        host,
++        saved: BTreeMap::new(),
++    };
++    walk.host.live = true;
++    say("ready")?;
++    for line in std::io::stdin().lock().lines() {
++        let line = line.map_err(|error| error.to_string())?;
++        match walk.answer(&line) {
++            Ok(answer) => say(&answer)?,
++            Err(error) => say(&format!("error {}", error.replace('\n', " ")))?,
++        }
++    }
++    Ok(())
++}
++
++fn say(answer: &str) -> Result<(), String> {
++    let mut out = std::io::stdout();
++    writeln!(out, "WALK {answer}")
++        .and_then(|()| out.flush())
++        .map_err(|error| error.to_string())
++}
++
++fn number(text: &str) -> Result<u64, String> {
++    text.strip_prefix("0x")
++        .map_or_else(|| text.parse(), |digits| u64::from_str_radix(digits, 16))
++        .map_err(|error| format!("{text}: {error}"))
++}
++
++struct Walk<'a> {
++    host: &'a mut RunHost,
++    /// Ticks of a millisecond.
++    ms: u64,
++    saved: BTreeMap<String, Snapshot>,
++}
++
++impl Walk<'_> {
++    fn answer(&mut self, line: &str) -> Result<String, String> {
++        let words: Vec<&str> = line.split_whitespace().collect();
++        match words.as_slice() {
++            ["key", name, hold] => {
++                let key = Key::parse(name)?;
++                let down = self.host.now() + self.ms;
++                let up = down + number(hold)? * self.ms;
++                let (session, inputs) = self.host.parts_mut();
++                inputs.key(session, down, key, true)?;
++                inputs.key(session, up, key, false)?;
++            }
++            ["run", length] => self.run(number(length)?)?,
++            ["rest", still, most, ranges @ ..] => {
++                return self.rest(number(still)?, number(most)?, ranges);
++            }
++            ["read", address, length] => {
++                let bytes = self.read(number(address)?, number(length)?)?;
++                return Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect());
++            }
++            ["save", name] => {
++                let before = self.saved.values().next_back();
++                let state = self.host.session.checkpoint(before)?;
++                self.saved.insert((*name).to_owned(), state);
++            }
++            ["load", name] => {
++                let state = self.saved.get(*name).ok_or("no such state")?;
++                self.host.session.restore_across_boots(state)?;
++            }
++            ["drop", name] => {
++                self.saved.remove(*name);
++            }
++            ["shot", path] => self.shot(path)?,
++            _ => return Err(format!("unknown command {line}")),
++        }
++        Ok("ok".into())
++    }
++
++    fn run(&mut self, length: u64) -> Result<(), String> {
++        let until = self.host.now() + length * self.ms;
++        while self.host.now() < until {
++            self.host.slice = (until - self.host.now()).clamp(1, STEP_MS * self.ms);
++            if !self.host.step()? {
++                return Err("the limit of this run was reached".into());
++            }
++            drop(self.host.take_frames());
++        }
++        Ok(())
++    }
++
++    fn read(&self, address: u64, length: u64) -> Result<Vec<u8>, String> {
++        let length = usize::try_from(length).map_err(|error| error.to_string())?;
++        let mut bytes = vec![0; length];
++        self.host.board().inspect_physical(address, &mut bytes)?;
++        Ok(bytes)
++    }
++
++    fn rest(&mut self, still: u64, most: u64, ranges: &[&str]) -> Result<String, String> {
++        let ranges = ranges
++            .iter()
++            .map(|range| {
++                let (address, length) = range.split_once(':').ok_or("a range is ADDR:LEN")?;
++                Ok((number(address)?, number(length)?))
++            })
++            .collect::<Result<Vec<_>, String>>()?;
++        let start = self.host.now();
++        let (mut last, mut since) = (Vec::new(), start);
++        loop {
++            let mut memory = Vec::new();
++            for (address, length) in &ranges {
++                memory.extend(self.read(*address, *length)?);
++            }
++            let now = self.host.now();
++            if memory != last {
++                last = memory;
++                since = now;
++            }
++            if now - since >= still * self.ms || now - start >= most * self.ms {
++                return Ok(format!(
++                    "{} {}",
++                    (since - start) / self.ms,
++                    (now - since) / self.ms
++                ));
++            }
++            self.run(STEP_MS)?;
++        }
++    }
++
++    fn shot(&mut self, path: &str) -> Result<(), String> {
++        self.host.latest_frame = None;
++        for _ in 0..PICTURE_STEPS {
++            self.host.board().request_scanouts();
++            self.run(STEP_MS)?;
++            if self.host.latest_frame.is_some() {
++                break;
++            }
++        }
++        let frame = self.host.latest_frame().ok_or("no picture")?;
++        let png = crate::png_writer::rgba_png(frame.width, frame.height, &frame.rgba)?;
++        std::fs::write(path, png).map_err(|error| format!("{path}: {error}"))
++    }
++}

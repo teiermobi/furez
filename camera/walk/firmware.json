@@ -1,0 +1,6 @@
+{
+  "for": "X-E5 1.12; check.py finds the same places in another firmware and writes them to addresses.json",
+  "open": "0x263ef30",
+  "root": "0x19dfc18",
+  "motion": "0x5f8dd20"
+}

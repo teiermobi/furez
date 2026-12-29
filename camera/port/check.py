@@ -36,6 +36,7 @@ from needs import Need  # noqa: E402
 from resolve import Found, Resolver  # noqa: E402
 
 FORMAT = 1
+WALK = HERE.parent / "walk" / "firmware.json"
 
 
 @contextlib.contextmanager
@@ -162,6 +163,17 @@ def menu(resolver: Resolver) -> dict[str, Any]:
     return {"trees": trees, "changes": changes}
 
 
+def walk(resolver: Resolver) -> dict[str, str | None]:
+    """Where camera/walk finds the open page of the menu there; the interface does not wait for these."""
+    found = {}
+    for name in "open", "root", "motion":
+        value = int(json.loads(WALK.read_text())[name], 16)
+        need = Need("address", value, WALK.name, 0, 0, 0, name, "walk")
+        answer = resolver.answer(need)
+        found[name] = hexadecimal(answer.value) if answer.handled else None
+    return found
+
+
 def result(
     resolver: Resolver,
     options: argparse.Namespace,
@@ -188,6 +200,7 @@ def result(
         "rules": rules(resolver),
         "menu": menu(resolver),
         "idle_words": resolver.idle,
+        "walk": walk(resolver),
     }
 
 
