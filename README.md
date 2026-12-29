@@ -23,7 +23,7 @@ Fujifilm's.
 | **Where**     | [`camera/x-e5`](camera/x-e5)                             | [`apps/desktop`](apps/desktop)          |
 | **Runs on**   | X-E5 with firmware 1.12                                  | macOS 14 or later, with an X-E5         |
 | **State**     | Pre-release, installed on one X-E5                       | In use, built from source               |
-| **Languages** | English and German; other camera languages largely as is | German                                  |
+| **Languages** | English and German; other camera languages largely as is | English and German                      |
 
 ## On the camera
 
@@ -59,6 +59,8 @@ step-by-step instructions in English and German. Please read
   or updating it on the camera.
 - **Without a cable:** recipes over Bluetooth are built and being tested. They
   have not run with a real camera yet.
+- **English and German:** the app follows the language of your Mac, or the one you
+  choose in its settings.
 
 ### Build the app
 
