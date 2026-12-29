@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Sidebar } from './components/Frame';
 import { Toasts } from './components/ui';
 import { FADING } from './lib/motion';
-import { useCameraEvents, useShotEvents } from './lib/queries';
+import { useCameraEvents, useShotEvents, useSpokenLanguage } from './lib/queries';
 import { useUi, type View } from './lib/store';
 import { BackupsView } from './views/BackupsView';
 import { BluetoothView } from './views/BluetoothView';
@@ -29,6 +29,7 @@ const VIEWS: Record<View, () => React.JSX.Element> = {
 export function App() {
   useCameraEvents();
   useShotEvents();
+  useSpokenLanguage();
   const view = useUi((state) => state.view);
   const Current = VIEWS[view];
   return (

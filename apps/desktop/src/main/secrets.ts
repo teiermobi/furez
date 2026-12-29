@@ -1,5 +1,6 @@
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { safeStorage } from 'electron';
+import { messages } from '../shared/i18n';
 
 /**
  * The Claude API key, encrypted with the macOS keychain (Electron safeStorage). It is read only in the main
@@ -9,8 +10,7 @@ export class SecretStore {
   constructor(private readonly file: string) {}
 
   async set(key: string): Promise<void> {
-    if (!(await safeStorage.isAsyncEncryptionAvailable()))
-      throw new Error('Der Schlüsselbund ist nicht verfügbar.');
+    if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error(messages.app.noKeychain);
     await writeFile(this.file, await safeStorage.encryptStringAsync(key), { mode: 0o600 });
   }
 

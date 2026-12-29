@@ -1,5 +1,6 @@
 import { memo, useRef, type KeyboardEvent, type PointerEvent } from 'react';
 import { formatSigned } from '@frs/domain';
+import { useStrings } from '../lib/language';
 
 interface Props {
   red: number;
@@ -37,6 +38,7 @@ const Dots = memo(function Dots() {
 
 /** The white balance shift grid of the camera: red to the right, blue upwards, −9 to +9 each. */
 export function WbGrid({ red, blue, onChange }: Props) {
+  const t = useStrings();
   const area = useRef<HTMLDivElement>(null);
   const pick = (event: PointerEvent<HTMLDivElement>): void => {
     const rect = area.current?.getBoundingClientRect();
@@ -68,7 +70,7 @@ export function WbGrid({ red, blue, onChange }: Props) {
         ref={area}
         role="group"
         tabIndex={0}
-        aria-label={`Weißabgleich-Verschiebung: Rot ${formatSigned(red)}, Blau ${formatSigned(blue)}`}
+        aria-label={t.recipe.shiftLabel(formatSigned(red, t), formatSigned(blue, t))}
         onKeyDown={keys}
         onPointerDown={(event) => {
           event.currentTarget.setPointerCapture(event.pointerId);
@@ -87,10 +89,10 @@ export function WbGrid({ red, blue, onChange }: Props) {
         />
       </div>
       <dl className="grid grid-cols-[auto_auto] items-baseline gap-x-5 gap-y-2 text-base">
-        <dt className="text-plain">Rot</dt>
-        <dd className={`text-right ${red === 0 ? 'text-faint' : 'text-chalk'}`}>{formatSigned(red)}</dd>
-        <dt className="text-plain">Blau</dt>
-        <dd className={`text-right ${blue === 0 ? 'text-faint' : 'text-chalk'}`}>{formatSigned(blue)}</dd>
+        <dt className="text-plain">{t.recipe.red}</dt>
+        <dd className={`text-right ${red === 0 ? 'text-faint' : 'text-chalk'}`}>{formatSigned(red, t)}</dd>
+        <dt className="text-plain">{t.recipe.blue}</dt>
+        <dd className={`text-right ${blue === 0 ? 'text-faint' : 'text-chalk'}`}>{formatSigned(blue, t)}</dd>
       </dl>
     </div>
   );

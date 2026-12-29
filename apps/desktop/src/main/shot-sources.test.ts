@@ -40,15 +40,15 @@ describe('ShotSources', () => {
 
   it('has the camera, and a card for every volume with DCIM, named for people', async () => {
     await sources.rescan();
-    expect(sources.list()).toEqual([{ id: 'camera', kind: 'camera', name: 'Kamera' }]);
+    expect(sources.list()).toEqual([{ id: 'camera', kind: 'camera', name: null }]);
     expect(sent).toEqual([]);
     await mkdir(path.join(volumes, 'Untitled', 'DCIM'), { recursive: true });
     await mkdir(path.join(volumes, 'Reise', 'DCIM'), { recursive: true });
     await sources.rescan();
     expect(sources.list().map((source) => [source.id, source.name])).toEqual([
-      ['camera', 'Kamera'],
+      ['camera', null],
       ['card:Reise', 'Reise'],
-      ['card:Untitled', 'SD-Karte'],
+      ['card:Untitled', null],
     ]);
     expect(sent).toHaveLength(1);
     expect(sources.service('camera')).toBe(camera);
@@ -66,7 +66,7 @@ describe('ShotSources', () => {
     await rm(path.join(volumes, 'Untitled'), { recursive: true });
     await sources.rescan();
     expect(sources.service('card:Untitled')).toBeUndefined();
-    expect(sent.at(-1)).toEqual([{ id: 'camera', kind: 'camera', name: 'Kamera' }]);
+    expect(sent.at(-1)).toEqual([{ id: 'camera', kind: 'camera', name: null }]);
     expect(sources.service('card:../../etc')).toBeUndefined();
   });
 

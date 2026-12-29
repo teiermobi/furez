@@ -1,4 +1,5 @@
 import type { InterfaceCardView, InterfaceStatus, InterfaceStep } from '../../shared/api';
+import { messages } from '../../shared/i18n';
 import type { InterfaceCards } from './cards';
 import { compareVersions, InterfaceError, isVersion } from './format';
 import type { InterfacePackages } from './packages';
@@ -73,24 +74,24 @@ export class InterfaceService {
     const { release } = await this.deps.memory.get();
     const [available] = await this.deps.packages.versions();
     if (!release || !isNewer(release.version, available))
-      throw new InterfaceError('Es gibt gerade keine neuere Version.');
+      throw new InterfaceError(messages.interface.noNewer);
     await this.deps.packages.keep(await this.deps.releases.download(release));
-    this.deps.log(`Oberfläche ${release.version}: geladen und geprüft`);
+    this.deps.log(`Interface ${release.version}: loaded and checked`);
     return this.status();
   }
 
   async write(cardId: string): Promise<{ version: string; ejected: boolean; kept: number }> {
-    if (this.writing) throw new InterfaceError('Es wird schon eine Karte beschrieben.');
+    if (this.writing) throw new InterfaceError(messages.interface.alreadyWriting);
     this.writing = true;
     try {
       const [version] = await this.deps.packages.versions();
-      if (version === undefined) throw new InterfaceError('Es ist keine Version der Oberfläche da.');
+      if (version === undefined) throw new InterfaceError(messages.interface.noVersion);
       const found = await this.deps.packages.load(version);
       const card = (await this.deps.cards.list()).find((entry) => entry.id === cardId);
       if (isAhead(card?.version, version))
-        throw new InterfaceError('Auf dieser Karte ist schon eine neuere Version.', card?.version);
+        throw new InterfaceError(messages.interface.cardNewer, card?.version);
       const outcome = await this.deps.cards.write(cardId, found, this.deps.step);
-      this.deps.log(`Oberfläche ${version}: auf Karte geschrieben und geprüft`);
+      this.deps.log(`Interface ${version}: written to a card and checked`);
       return { version, ...outcome };
     } finally {
       this.writing = false;

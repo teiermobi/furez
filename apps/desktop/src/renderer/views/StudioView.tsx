@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { combineLooks, describeSettings, type LookStats } from '@frs/domain';
 import type { ClaudeLook, LookResult } from '../../shared/api';
+import { say } from '../../shared/i18n';
 import { Choice } from '../components/Choice';
 import { DropHere } from '../components/DropHere';
 import { FilmFrame } from '../components/FilmFrame';
@@ -11,29 +12,28 @@ import { Icon } from '../components/icons';
 import { SampleSwitch } from '../components/SampleSwitch';
 import { Ticks } from '../components/Ticks';
 import { Button, Crossfade, Section, Toolbar } from '../components/ui';
-import { attempt, pathsOf } from '../lib/api';
+import { attempt, messageOf, pathsOf } from '../lib/api';
+import { strings, useStrings } from '../lib/language';
 import { KEYS, useInfo } from '../lib/queries';
 import { nameOf, placeOf } from '../lib/places';
 import { useUi } from '../lib/store';
 import { useStudio } from '../lib/studio';
 
-const PLACE = placeOf('studio');
-
 /** Claude looks at no more than four photos per request; the local analysis takes more. */
 const CLAUDE_MAX_PHOTOS = 4;
 const LOCAL_MAX_PHOTOS = 40;
-
-const CONFIDENCE = { low: 'eher unsicher', medium: 'ziemlich sicher', high: 'sicher' } as const;
 
 interface Candidate {
   name: string;
   settings: ClaudeLook['settings'];
   advice: ClaudeLook['advice'];
+  /** In the language of the window. */
   reasons: string[];
   source: 'look' | 'exif' | 'claude';
 }
 
 export function StudioView() {
+  const t = useStrings();
   const client = useQueryClient();
   const info = useInfo();
   const toast = useUi((state) => state.toast);
@@ -64,10 +64,10 @@ export function StudioView() {
     if (useStudio.getState().ticket !== ticket) return;
     patch({ analyzing: false });
     if (!reply.ok) {
-      toast(reply.error.message, 'bad');
+      toast(messageOf(reply.error), 'bad');
       return;
     }
-    patch({ result: reply.value, name: reply.value.suggestion?.name ?? '' });
+    patch({ result: reply.value, name: say(reply.value.suggestion?.name ?? '', strings()) });
   };
   const choose = async (): Promise<void> => {
     const reply = await attempt('photos.choose', { kind: 'photos' });
@@ -99,7 +99,18 @@ export function StudioView() {
     patch({ asking: false, claude: reply.value, showing: 'claude', name: reply.value.name });
   };
 
-  const local: Candidate | undefined = result?.suggestion && { ...result.suggestion };
+  // The measurement speaks German wherever it is kept; Claude already answers in the language of the app.
+  const local: Candidate | undefined = result?.suggestion && {
+    ...result.suggestion,
+    name: say(result.suggestion.name, t),
+    advice: {
+      ...result.suggestion.advice,
+      ...(result.suggestion.advice.exposureCompensation
+        ? { exposureCompensation: say(result.suggestion.advice.exposureCompensation, t) }
+        : {}),
+    },
+    reasons: result.suggestion.reasons.map((reason) => say(reason, t)),
+  };
   const remote: Candidate | undefined = claude && { ...claude, source: 'claude' };
   const candidate = showing === 'claude' && remote ? remote : local;
 
@@ -113,12 +124,12 @@ export function StudioView() {
       source: candidate.source,
     });
     if (!reply.ok) {
-      toast(reply.error.message, 'bad');
+      toast(messageOf(reply.error), 'bad');
       return;
     }
     await client.invalidateQueries({ queryKey: KEYS.recipes });
     select(reply.value.id);
-    toast(`„${reply.value.name}“ liegt jetzt in „${nameOf('library')}“`, 'good');
+    toast(t.library.kept(reply.value.name, nameOf('library', t)), 'good');
     go('library');
   };
 
@@ -136,6 +147,7 @@ export function StudioView() {
 
   const histogram = useMemo(() => averageHistogram(result), [result]);
   const stats = useMemo(() => averageStats(result), [result]);
+  const place = placeOf('studio', t);
 
   return (
     <div
@@ -151,24 +163,21 @@ export function StudioView() {
       }}
       onDrop={onDrop}
     >
-      <Toolbar title={PLACE.name} line={PLACE.line}>
+      <Toolbar title={place.name} line={place.line}>
         {paths.length > 0 && (
           <>
             <Button tone="quiet" onClick={() => void analyze([])}>
-              Leeren
+              {t.studio.clear}
             </Button>
             <Button tone="quiet" onClick={() => void choose()}>
-              Fotos hinzufügen
+              {t.studio.add}
             </Button>
           </>
         )}
       </Toolbar>
       <div className="scroll-area min-h-0 flex-1">
         <div className="@container flex max-w-[1240px] flex-col gap-10 page pt-2 pb-16">
-          <p className="max-w-[64ch] text-base text-dim">
-            Die App misst Tonwerte, Farbe und Kontrast der Fotos und stellt daraus ein Rezept zusammen.
-            Fujifilm-Fotos bringen ihr Rezept in den Metadaten mit.
-          </p>
+          <p className="max-w-[64ch] text-base text-dim">{t.studio.intro}</p>
 
           {paths.length === 0 ? (
             <button
@@ -182,9 +191,9 @@ export function StudioView() {
                 line={1.75}
                 className="mb-7 text-faint transition-colors group-hover:text-accent"
               />
-              <span className="text-lg font-medium text-chalk">Fotos hierher ziehen</span>
-              <span className="pt-1 text-md text-dim">oder klicken, um sie auszuwählen</span>
-              <span className="pt-5 text-sm text-faint">JPEG, HEIC, PNG, TIFF, RAF und DNG</span>
+              <span className="text-lg font-medium text-chalk">{t.studio.dropTitle}</span>
+              <span className="pt-1 text-md text-dim">{t.studio.dropText}</span>
+              <span className="pt-5 text-sm text-faint">{t.studio.dropFormats}</span>
             </button>
           ) : (
             <div className="grid grid-cols-1 items-start gap-x-14 gap-y-12 @min-[760px]:grid-cols-[minmax(0,1fr)_minmax(0,480px)]">
@@ -196,13 +205,10 @@ export function StudioView() {
                   onRemove={(path) => void analyze(paths.filter((entry) => entry !== path))}
                 />
                 {result?.unreadable && result.unreadable.length > 0 && (
-                  <Note tone="warn">
-                    Nicht zu öffnen: {result.unreadable.join(', ')}. Am sichersten geht JPEG; aus Fotos lässt
-                    sich ein Bild mit Ablage, Exportieren als JPEG sichern.
-                  </Note>
+                  <Note tone="warn">{t.studio.unreadable(result.unreadable.join(', '))}</Note>
                 )}
                 {(histogram !== undefined || stats !== undefined) && (
-                  <Section title="Gemessen">
+                  <Section title={t.studio.measured}>
                     {histogram && <Histogram bins={histogram} />}
                     {stats && <Measurements stats={stats} />}
                   </Section>
@@ -212,10 +218,10 @@ export function StudioView() {
               <div className="flex flex-col gap-6">
                 {remote && (
                   <Choice
-                    label="Vorschlag"
+                    label={t.studio.suggestion}
                     value={showing}
                     options={[
-                      { value: 'local', label: 'Gemessen' },
+                      { value: 'local', label: t.studio.measured },
                       { value: 'claude', label: 'Claude' },
                     ]}
                     onChange={(value) => {
@@ -232,7 +238,7 @@ export function StudioView() {
                         <SampleSwitch />
                       </div>
                       <input
-                        aria-label="Name des Rezepts"
+                        aria-label={t.recipe.name}
                         className="field h-12 text-lg font-medium"
                         value={name}
                         maxLength={80}
@@ -240,18 +246,13 @@ export function StudioView() {
                           setName(event.target.value);
                         }}
                       />
-                      {candidate.source === 'exif' && (
-                        <p className="text-base text-dim">
-                          Dieses Foto trägt sein Rezept in den Metadaten: das ist das Rezept, mit dem es
-                          entstanden ist, keine Schätzung.
-                        </p>
-                      )}
+                      {candidate.source === 'exif' && <p className="text-base text-dim">{t.studio.exact}</p>}
                       <dl className="flex flex-col text-base">
-                        {describeSettings(candidate.settings).map((row) => (
+                        {describeSettings(candidate.settings, t).map((row) => (
                           <Fact key={row.path} label={row.label} value={row.value} />
                         ))}
                         {candidate.advice.exposureCompensation && (
-                          <Fact label="Belichtung" value={candidate.advice.exposureCompensation} />
+                          <Fact label={t.recipe.exposure} value={candidate.advice.exposureCompensation} />
                         )}
                       </dl>
                       {candidate.reasons.length > 0 && (
@@ -265,45 +266,41 @@ export function StudioView() {
                       )}
                       {showing === 'claude' && claude && (
                         <p className="text-sm text-faint">
-                          Claude ist {CONFIDENCE[claude.confidence]}.
+                          {t.studio.confidence[claude.confidence]}
                           {claude.corrections.length > 0 &&
-                            ` Angepasst an die Kamera: ${claude.corrections.join('; ')}.`}
+                            ` ${t.studio.corrected(claude.corrections.map((entry) => say(entry, t)).join('; '))}`}
                         </p>
                       )}
                       <Button tone="primary" className="w-fit" onClick={() => void save()}>
-                        Rezept speichern
+                        {t.slots.saveRecipe}
                       </Button>
                     </div>
                   ) : analyzing ? (
-                    <Waiting>Messe die Fotos …</Waiting>
+                    <Waiting>{t.studio.measuring}</Waiting>
                   ) : (
                     <p className="text-base text-dim">
-                      {result?.photos.length === 0
-                        ? 'Keines der Fotos ließ sich öffnen, darum gibt es noch nichts zu messen.'
-                        : 'Aus diesen Fotos ließ sich nichts messen.'}
+                      {result?.photos.length === 0 ? t.studio.nothingOpened : t.studio.nothingMeasured}
                     </p>
                   )}
                 </Crossfade>
 
                 {result && result.photos.length > 0 && (
                   <section className="mt-6 flex flex-col gap-3">
-                    <h2 className="text-lg font-medium text-chalk">Mit Claude verfeinern</h2>
+                    <h2 className="text-lg font-medium text-chalk">{t.studio.refine}</h2>
                     <p className="text-base text-dim">
-                      Claude sieht sich die Fotos an
-                      {paths.length > CLAUDE_MAX_PHOTOS ? ` (die ersten ${CLAUDE_MAX_PHOTOS})` : ''} und
-                      schlägt ein Rezept vor. Die Fotos gehen dafür verkleinert an Anthropic.
-                      {info.data &&
-                        !info.data.claudeKey &&
-                        ' Anmelden mit „ant auth login“ im Terminal, oder einen API-Schlüssel in den Einstellungen hinterlegen.'}
+                      {paths.length > CLAUDE_MAX_PHOTOS
+                        ? t.studio.refineTextFirst(CLAUDE_MAX_PHOTOS)
+                        : t.studio.refineText}
+                      {info.data && !info.data.claudeKey && ` ${t.studio.signIn}`}
                     </p>
                     <div className="flex items-end gap-5">
                       <textarea
-                        aria-label="Wunsch an Claude"
+                        aria-label={t.studio.wish}
                         className="field [field-sizing:content] max-h-48 flex-1"
                         rows={1}
                         maxLength={500}
                         value={wish}
-                        placeholder="Wunsch, z. B. wärmere Hauttöne"
+                        placeholder={t.studio.wishHint}
                         onChange={(event) => {
                           setWish(event.target.value);
                         }}
@@ -315,11 +312,11 @@ export function StudioView() {
                         }}
                       />
                       <Button disabled={asking || paths.length === 0} onClick={() => void askClaude()}>
-                        {asking ? 'Sieht hin …' : claude ? 'Noch einmal' : 'Fragen'}
+                        {asking ? t.studio.asking : claude ? t.studio.askAgain : t.studio.ask}
                       </Button>
                     </div>
-                    {asking && <Waiting>Das dauert meist unter einer Minute.</Waiting>}
-                    {claudeError && <Note tone="warn">{claudeError}</Note>}
+                    {asking && <Waiting>{t.studio.askingText}</Waiting>}
+                    {claudeError && <Note tone="warn">{say(claudeError, t)}</Note>}
                   </section>
                 )}
               </div>
@@ -328,7 +325,7 @@ export function StudioView() {
         </div>
       </div>
 
-      <DropHere show={dropping}>Loslassen zum Messen</DropHere>
+      <DropHere show={dropping}>{t.studio.drop}</DropHere>
     </div>
   );
 }
@@ -344,6 +341,7 @@ function ContactSheet({
   analyzing: boolean;
   onRemove: (path: string) => void;
 }) {
+  const t = useStrings();
   const photos = result?.photos ?? [];
   const placeholders = analyzing ? Math.max(0, pending - photos.length) : 0;
   // One photo is shown large, as the reference it is; several sit side by side on a contact sheet.
@@ -361,7 +359,7 @@ function ContactSheet({
           <figcaption className="truncate text-sm text-faint">{photo.name}</figcaption>
           <button
             type="button"
-            aria-label={`${photo.name} entfernen`}
+            aria-label={t.studio.removePhoto(photo.name)}
             onClick={() => {
               onRemove(photo.path);
             }}
@@ -418,14 +416,15 @@ function Meter({
 const METER_SCALE = { chroma: 0.45, warmth: 0.12, tint: 0.06, texture: 0.09 } as const;
 
 function Measurements({ stats }: { stats: LookStats }) {
+  const { light, contrast, saturation, warmth, tint, texture } = useStrings().studio.meters;
   return (
     <div className="grid grid-cols-1 gap-x-10 gap-y-5 pt-3 @min-[1100px]:grid-cols-2">
-      <Meter label="Helligkeit" value={stats.meanLuma} low="dunkel" high="hell" />
-      <Meter label="Kontrast" value={stats.p98 - stats.p02} low="flach" high="hart" />
-      <Meter label="Sättigung" value={stats.p90Chroma / METER_SCALE.chroma} low="blass" high="kräftig" />
-      <Meter label="Farbstimmung" value={stats.warmth / METER_SCALE.warmth} centred low="kühl" high="warm" />
-      <Meter label="Tönung" value={stats.tint / METER_SCALE.tint} centred low="Magenta" high="Grün" />
-      <Meter label="Struktur" value={stats.texture / METER_SCALE.texture} low="glatt" high="körnig" />
+      <Meter {...light} value={stats.meanLuma} />
+      <Meter {...contrast} value={stats.p98 - stats.p02} />
+      <Meter {...saturation} value={stats.p90Chroma / METER_SCALE.chroma} />
+      <Meter {...warmth} value={stats.warmth / METER_SCALE.warmth} centred />
+      <Meter {...tint} value={stats.tint / METER_SCALE.tint} centred />
+      <Meter {...texture} value={stats.texture / METER_SCALE.texture} />
     </div>
   );
 }

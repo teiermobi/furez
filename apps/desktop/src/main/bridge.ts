@@ -18,6 +18,7 @@ import {
   type SlotSnapshot,
   type SlotWriteReport,
 } from '@frs/application';
+import { messages } from '../shared/i18n';
 
 /**
  * fuji-bridge as a child process: newline-delimited JSON-RPC 2.0 over stdin/stdout (ADR 0001). The bridge owns the
@@ -93,7 +94,7 @@ export class BridgeClient extends EventEmitter<BridgeEvents> {
     try {
       child = spawn(this.binary, ['serve'], { stdio: 'pipe' });
     } catch (error) {
-      this.log(`fuji-bridge startet nicht: ${String(error)}`);
+      this.log(`fuji-bridge does not start: ${String(error)}`);
       this.setState('missing');
       return;
     }
@@ -109,11 +110,7 @@ export class BridgeClient extends EventEmitter<BridgeEvents> {
     child.on('exit', (code, signal) => {
       this.process = undefined;
       this.failAll(
-        cameraError(
-          'BRIDGE_UNAVAILABLE',
-          'Die Verbindung zur Kamera wurde neu gestartet.',
-          `exit ${code ?? signal ?? '?'}`,
-        ),
+        cameraError('BRIDGE_UNAVAILABLE', messages.app.restarted, `exit ${code ?? signal ?? '?'}`),
       );
       if (this.stopping || this.state === 'missing') return;
       if (Date.now() - this.startedAt > STABLE_AFTER) this.restarts = 0;
@@ -135,23 +132,20 @@ export class BridgeClient extends EventEmitter<BridgeEvents> {
     this.stopping = true;
     // Closing stdin ends the serve loop cleanly (the bridge exits on EOF).
     this.process?.stdin.end();
-    this.failAll(cameraError('BRIDGE_UNAVAILABLE', 'Die App wird beendet.'));
+    this.failAll(cameraError('BRIDGE_UNAVAILABLE', messages.app.quitting));
   }
 
   request<T>(method: string, params: unknown, timeout: number): Promise<Result<T, CameraError>> {
     const child = this.process;
     if (!child || this.state !== 'running') {
-      const message =
-        this.state === 'missing'
-          ? 'Das Kamera-Modul fehlt. Bitte die App neu installieren oder `npm run bridge:build` ausführen.'
-          : 'Die Verbindung zur Kamera startet noch.';
+      const message = this.state === 'missing' ? messages.app.noModule : messages.app.starting;
       return Promise.resolve(err(cameraError('BRIDGE_UNAVAILABLE', message)));
     }
     const id = this.nextId++;
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        resolve(err(cameraError('TIMEOUT', 'Die Kamera antwortet nicht.', `${method} nach ${timeout} ms`)));
+        resolve(err(cameraError('TIMEOUT', messages.app.noAnswer, `${method} after ${timeout} ms`)));
       }, timeout);
       this.pending.set(id, { resolve: resolve as Pending['resolve'], timer });
       child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
@@ -163,7 +157,7 @@ export class BridgeClient extends EventEmitter<BridgeEvents> {
     try {
       message = JSON.parse(line);
     } catch {
-      this.log(`fuji-bridge: unlesbare Zeile (${line.length} Zeichen)`);
+      this.log(`fuji-bridge: unreadable line (${line.length} characters)`);
       return;
     }
     if (!message || typeof message !== 'object') return;

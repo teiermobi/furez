@@ -1,24 +1,19 @@
 import { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { FILM_NAMES, type Recipe } from '@frs/domain';
+import type { Recipe } from '@frs/domain';
 import type { ImportPreview } from '@frs/application';
+import { say } from '../../shared/i18n';
 import { FilmFrame } from '../components/FilmFrame';
 import { Icon } from '../components/icons';
 import { Button, Sheet } from '../components/ui';
-import { attempt } from '../lib/api';
+import { attempt, messageOf } from '../lib/api';
+import { strings, useStrings } from '../lib/language';
 import { KEYS } from '../lib/queries';
 import { useUi } from '../lib/store';
 
-const FORMAT_NAMES: Record<ImportPreview['format'], string> = {
-  fujirecipe: 'Rezeptdatei',
-  ofr: 'Open Fuji Recipe',
-  text: 'Text',
-  exif: 'Foto-Metadaten',
-};
-
 const NONE: ReadonlySet<string> = new Set();
 
-/** Shows what an import would add; nothing is saved before "Übernehmen". */
+/** Shows what an import would add; nothing is saved before "Add". */
 export function ImportSheet({
   previews,
   onClose,
@@ -26,6 +21,7 @@ export function ImportSheet({
   previews: ImportPreview[] | undefined;
   onClose: () => void;
 }) {
+  const t = useStrings();
   const client = useQueryClient();
   const toast = useUi((state) => state.toast);
   const select = useUi((state) => state.select);
@@ -49,16 +45,13 @@ export function ImportSheet({
     const reply = await attempt('library.accept', { recipes: selected });
     setBusy(false);
     if (!reply.ok) {
-      toast(reply.error.message, 'bad');
+      toast(messageOf(reply.error), 'bad');
       return;
     }
     await client.invalidateQueries({ queryKey: KEYS.recipes });
     const [first] = reply.value;
     if (first) select(first.id);
-    toast(
-      reply.value.length === 1 ? '1 Rezept übernommen' : `${reply.value.length} Rezepte übernommen`,
-      'good',
-    );
+    toast(strings().import.accepted(reply.value.length), 'good');
     onClose();
   };
 
@@ -73,18 +66,18 @@ export function ImportSheet({
     <Sheet
       open={previews !== undefined}
       onClose={onClose}
-      title="Rezepte importieren"
+      title={t.import.title}
       width={680}
       footer={
         recipes.length === 0 ? (
-          <Button onClick={onClose}>Schließen</Button>
+          <Button onClick={onClose}>{t.common.close}</Button>
         ) : (
           <>
             <Button tone="quiet" onClick={onClose}>
-              Abbrechen
+              {t.common.cancel}
             </Button>
             <Button tone="primary" disabled={chosen.size === 0 || busy} onClick={() => void accept()}>
-              {chosen.size === 1 ? '1 Rezept übernehmen' : `${chosen.size} Rezepte übernehmen`}
+              {t.import.accept(chosen.size)}
             </Button>
           </>
         )
@@ -93,8 +86,8 @@ export function ImportSheet({
       <div className="flex flex-col gap-8">
         {previews?.map((preview, index) => (
           <div key={index} className="flex flex-col gap-3">
-            <span className="text-sm text-faint">{FORMAT_NAMES[preview.format]}</span>
-            {preview.error && <p className="text-base text-warn">{preview.error}</p>}
+            <span className="text-sm text-faint">{t.import.formats[preview.format]}</span>
+            {preview.error && <p className="text-base text-warn">{say(preview.error, t)}</p>}
             {preview.recipes.map((recipe) => (
               <label key={recipe.id} className="group relative flex cursor-pointer items-center gap-5 py-1">
                 <input
@@ -117,7 +110,7 @@ export function ImportSheet({
                 />
                 <span className="flex min-w-0 flex-col opacity-60 transition-opacity peer-checked:opacity-100">
                   <span className="truncate text-md font-medium text-chalk">{recipe.name}</span>
-                  <span className="text-base text-dim">{FILM_NAMES[recipe.settings.filmSimulation]}</span>
+                  <span className="text-base text-dim">{t.values.films[recipe.settings.filmSimulation]}</span>
                 </span>
               </label>
             ))}
@@ -125,8 +118,10 @@ export function ImportSheet({
               <ul className="flex flex-col gap-1.5 pt-1">
                 {preview.issues.map((issue, issueIndex) => (
                   <li key={issueIndex} className="text-base text-dim">
-                    {issue.message}
-                    {issue.found !== undefined && <span className="text-faint"> („{issue.found}“)</span>}
+                    {say(issue.message, t)}
+                    {issue.found !== undefined && (
+                      <span className="text-faint"> {t.import.found(issue.found)}</span>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -134,7 +129,7 @@ export function ImportSheet({
           </div>
         ))}
         {recipes.length === 0 && !previews?.some((preview) => preview.error) && (
-          <p className="text-base text-dim">In der Auswahl steckt kein Rezept.</p>
+          <p className="text-base text-dim">{t.import.nothing}</p>
         )}
       </div>
     </Sheet>

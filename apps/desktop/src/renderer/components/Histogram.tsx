@@ -1,10 +1,12 @@
 import { memo } from 'react';
+import { useStrings } from '../lib/language';
 
 const WIDTH = 256;
 const HEIGHT = 72;
 
 /** Luminance histogram of the reference photos: one thin line over its own quiet shape. */
 export const Histogram = memo(function Histogram({ bins }: { bins: readonly number[] }) {
+  const t = useStrings();
   const peak = Math.max(...bins, 1e-6);
   const step = WIDTH / Math.max(1, bins.length - 1);
   const points = bins.map(
@@ -18,7 +20,7 @@ export const Histogram = memo(function Histogram({ bins }: { bins: readonly numb
         className="block h-[96px] w-full"
         preserveAspectRatio="none"
         role="img"
-        aria-label="Helligkeitsverteilung"
+        aria-label={t.histogram.label}
       >
         <path d={area} className="fill-raised" />
         <path
@@ -30,9 +32,9 @@ export const Histogram = memo(function Histogram({ bins }: { bins: readonly numb
         />
       </svg>
       <div className="mt-2 flex justify-between text-sm text-faint">
-        <span>Schatten</span>
-        <span>Mitten</span>
-        <span>Lichter</span>
+        <span>{t.histogram.shadows}</span>
+        <span>{t.histogram.midtones}</span>
+        <span>{t.histogram.highlights}</span>
       </div>
     </div>
   );

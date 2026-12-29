@@ -79,7 +79,7 @@ export class ShotSources {
   /** The camera first, then the cards by name. */
   list(): ShotSourceView[] {
     return [
-      { id: CAMERA_SOURCE, kind: 'camera', name: 'Kamera' },
+      { id: CAMERA_SOURCE, kind: 'camera', name: null },
       ...[...this.cards.values()].map((card) => card.view),
     ];
   }
@@ -123,7 +123,7 @@ export class ShotSources {
               view: {
                 id,
                 kind: 'card',
-                name: UNNAMED.test(volume.name) ? 'SD-Karte' : volume.name,
+                name: UNNAMED.test(volume.name) ? null : volume.name,
                 volume: volume.name,
               },
               root: volume.root,
@@ -135,7 +135,7 @@ export class ShotSources {
       next.size !== this.cards.size || [...next.keys()].some((id) => next.get(id) !== this.cards.get(id));
     this.cards = next;
     if (!changed) return;
-    this.deps.log(`Aufnahmen: Karten: ${volumes.length === 0 ? 'keine' : String(volumes.length)}`);
+    this.deps.log(`Photos: cards: ${volumes.length}`);
     this.deps.send('shots.sources', this.list());
   }
 
@@ -150,7 +150,7 @@ export class ShotSources {
 
   private polling(): void {
     if (this.poll) return;
-    this.deps.log('Aufnahmen: /Volumes wird regelmäßig angesehen (kein Beobachten möglich).');
+    this.deps.log('Photos: /Volumes is looked at regularly (it cannot be watched).');
     this.poll = setInterval(() => {
       void this.rescan();
     }, POLL_MS);

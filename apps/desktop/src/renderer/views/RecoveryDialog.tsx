@@ -1,29 +1,26 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { PendingOperation } from '@frs/application';
+import type { AppError } from '../../shared/api';
+import { say } from '../../shared/i18n';
 import { Note } from '../components/Flow';
 import { Button, Sheet } from '../components/ui';
 import { attempt } from '../lib/api';
-import { formatDateTime } from '../lib/format';
+import { formatDateTime, formatTarget } from '../lib/format';
+import { strings, useStrings } from '../lib/language';
 import { KEYS, useCamera, usePending } from '../lib/queries';
 import { useUi } from '../lib/store';
 
-const KIND_NAMES: Record<PendingOperation['kind'], string> = {
-  customSlot: 'Schreiben',
-  fsSlot: 'Schreiben',
-  restore: 'Wiederherstellen',
-  bluetooth: 'Übertragen',
-};
-
 /** After a pulled cable or a crash: the write that never finished, and the backup taken right before it. */
 export function RecoveryDialog() {
+  const t = useStrings();
   const client = useQueryClient();
   const toast = useUi((state) => state.toast);
   const writing = useUi((state) => state.writing);
   const camera = useCamera();
   const pending = usePending(Boolean(camera.data));
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<AppError>();
   const operation = pending.data?.[0];
   const open = operation !== undefined && writing === undefined;
 
@@ -37,16 +34,16 @@ export function RecoveryDialog() {
     const reply = await attempt('camera.recover', { operationId: target.id });
     setBusy(false);
     if (!reply.ok) {
-      setError(reply.error.message);
+      setError(reply.error);
       return;
     }
-    toast('Backup zurückgespielt und geprüft', 'good');
+    toast(strings().recovery.done, 'good');
     await refresh();
   };
   const dismiss = async (target: PendingOperation): Promise<void> => {
     const reply = await attempt('camera.dismiss', { operationId: target.id });
     if (!reply.ok) {
-      setError(reply.error.message);
+      setError(reply.error);
       return;
     }
     await refresh();
@@ -57,16 +54,16 @@ export function RecoveryDialog() {
       open={open}
       onClose={() => undefined}
       dismissable={false}
-      title="Unvollständiger Vorgang"
+      title={t.recovery.title}
       width={600}
       footer={
         operation && (
           <>
             <Button tone="quiet" disabled={busy} onClick={() => void dismiss(operation)}>
-              Kamera so lassen
+              {t.recovery.leave}
             </Button>
             <Button tone="primary" disabled={busy} onClick={() => void recover(operation)}>
-              {busy ? 'Spiele zurück …' : 'Backup zurückspielen'}
+              {busy ? t.recovery.puttingBack : t.recovery.putBack}
             </Button>
           </>
         )
@@ -75,13 +72,13 @@ export function RecoveryDialog() {
       {operation && (
         <div className="flex flex-col gap-4 text-base">
           <p className="text-plain">
-            {KIND_NAMES[operation.kind]} von {operation.target} wurde am {formatDateTime(operation.startedAt)}{' '}
-            unterbrochen. Die Kamera kann halb geschrieben sein.
+            {t.recovery.interrupted[operation.kind](
+              formatTarget(operation.target, t),
+              formatDateTime(operation.startedAt, t),
+            )}
           </p>
-          <p className="text-dim">
-            Unmittelbar davor wurde die ganze Kamera gesichert. Dieses Backup zurückspielen?
-          </p>
-          {error && <Note tone="warn">{error}</Note>}
+          <p className="text-dim">{t.recovery.question}</p>
+          {error && <Note tone="warn">{say(error.message, t)}</Note>}
         </div>
       )}
     </Sheet>

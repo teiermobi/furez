@@ -12,6 +12,7 @@ import type {
   RecipeStore,
   SlotSnapshot,
 } from '@frs/application';
+import { messages } from '../shared/i18n';
 
 /**
  * Everything the app keeps, as plain files below the user-data folder: one JSON file per recipe, one pair of
@@ -40,7 +41,7 @@ async function readJson(file: string): Promise<unknown> {
 const SAFE_ID = /^[0-9a-f-]{8,64}$/i;
 
 function idFile(folder: string, id: string, extension: string): string {
-  if (!SAFE_ID.test(id)) throw new Error('Ungültige Kennung');
+  if (!SAFE_ID.test(id)) throw new Error(messages.app.invalidId);
   return path.join(folder, `${id}${extension}`);
 }
 
@@ -57,7 +58,7 @@ export class FileRecipeStore implements RecipeStore {
     for (const name of names) {
       const parsed = recipeSchema.safeParse(await readJson(path.join(this.folder, name)));
       if (parsed.success) recipes.push(parsed.data);
-      else this.log(`Rezept ${name} übersprungen: ${parsed.error.issues[0]?.message ?? 'ungültig'}`);
+      else this.log(`Recipe ${name} skipped: ${parsed.error.issues[0]?.message ?? 'invalid'}`);
     }
     return recipes;
   }

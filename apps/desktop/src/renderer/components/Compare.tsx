@@ -1,6 +1,7 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { RecipeSettings } from '@frs/domain';
+import { useStrings } from '../lib/language';
 import { FADING } from '../lib/motion';
 import { FilmFrame } from './FilmFrame';
 import { Icon } from './icons';
@@ -25,6 +26,7 @@ export function Compare({
   className?: string;
   label: string;
 }) {
+  const t = useStrings();
   const box = useRef<HTMLDivElement>(null);
   const [split, setSplit] = useState(50);
 
@@ -64,11 +66,11 @@ export function Compare({
     >
       <FilmFrame
         settings={before}
-        title="Jetzt"
+        title={t.write.now}
         className="pointer-events-none absolute inset-0 block size-full"
       />
       <div className="pointer-events-none absolute inset-0" style={{ clipPath: `inset(0 0 0 ${split}%)` }}>
-        <FilmFrame settings={after} title="Danach" className="absolute inset-0 block size-full" />
+        <FilmFrame settings={after} title={t.write.after} className="absolute inset-0 block size-full" />
       </div>
       {!finished && (
         <div
@@ -78,7 +80,7 @@ export function Compare({
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(split)}
-          aria-valuetext="Links jetzt, rechts danach"
+          aria-valuetext={t.write.compareValue}
           onKeyDown={onKeyDown}
           className="group absolute inset-y-0 z-10 w-0 outline-none"
           style={{ left: `${split}%` }}
@@ -92,7 +94,7 @@ export function Compare({
       <AnimatePresence initial={false}>
         {finished && (
           <motion.div className="absolute inset-0" {...FADING}>
-            <FilmFrame settings={after} title="Jetzt" className="absolute inset-0 block size-full" />
+            <FilmFrame settings={after} title={t.write.now} className="absolute inset-0 block size-full" />
           </motion.div>
         )}
       </AnimatePresence>

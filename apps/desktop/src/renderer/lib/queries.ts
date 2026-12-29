@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Recipe } from '@frs/domain';
-import type { Events, ShotMetaView, ShotSourceView, ShotsView } from '../../shared/api';
+import type { AppInfo, Events, ShotMetaView, ShotSourceView, ShotsView } from '../../shared/api';
 import { call, errorText, useEvent } from './api';
+import { speak, strings } from './language';
 import { useUi } from './store';
 
 export const KEYS = {
@@ -25,7 +26,7 @@ export const KEYS = {
 export const shotList = (source: string) => [...KEYS.shots, 'list', source] as const;
 export const shotDetails = (source: string, id: string | undefined) =>
   [...KEYS.shots, 'details', source, id] as const;
-const CAMERA_SOURCE: ShotSourceView = { id: 'camera', kind: 'camera', name: 'Kamera' };
+const CAMERA_SOURCE: ShotSourceView = { id: 'camera', kind: 'camera', name: null };
 
 const CAMERA_POLL_MS = 5000;
 
@@ -83,8 +84,10 @@ export function useCameraEvents(): void {
       void client.invalidateQueries({ queryKey: KEYS.camera });
       void client.invalidateQueries({ queryKey: shotList('camera') });
       void client.invalidateQueries({ queryKey: [...KEYS.shots, 'details', 'camera'] });
+      const { status } = strings();
+      const name = event.name ?? status.camera;
       toast(
-        event.attached ? `${event.name ?? 'Kamera'} verbunden` : `${event.name ?? 'Kamera'} getrennt`,
+        event.attached ? status.plugged(name) : status.unplugged(name),
         event.attached ? 'good' : 'plain',
       );
     },
@@ -96,6 +99,23 @@ export function useCameraEvents(): void {
     void client.invalidateQueries({ queryKey: KEYS.camera });
   }, [client]);
   useEvent('bridge.state', onBridge);
+}
+
+/** Follows the language main speaks: after a change in the settings at once, and after a reload of the page. */
+export function useSpokenLanguage(): void {
+  const client = useQueryClient();
+  const language = useInfo().data?.language;
+  useEffect(() => {
+    if (language) speak(language);
+  }, [language]);
+  const onLanguage = useCallback(
+    (event: Events['language.changed']) => {
+      client.setQueryData<AppInfo>(KEYS.info, (info) => info && { ...info, language: event.language });
+      speak(event.language);
+    },
+    [client],
+  );
+  useEvent('language.changed', onLanguage);
 }
 
 /** Where shots can be read from: the camera, and the memory cards the Mac has mounted. */

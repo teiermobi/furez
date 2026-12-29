@@ -1,14 +1,8 @@
 import { useEffect, useMemo } from 'react';
 import { create } from 'zustand';
-import {
-  diffSettings,
-  FILM_NAMES,
-  type Issue,
-  type Recipe,
-  type RecipeSettings,
-  type SettingsPath,
-} from '@frs/domain';
+import { diffSettings, type Issue, type Recipe, type RecipeSettings, type SettingsPath } from '@frs/domain';
 import type { CameraView, SlotTarget } from '../../shared/api';
+import type { Strings } from '../../shared/i18n';
 import { useCamera, useCustomSlots, useFsSlots, useRecipes } from './queries';
 
 export const FS_SLOTS: readonly SlotTarget[] = ['FS1', 'FS2', 'FS3'];
@@ -46,10 +40,10 @@ export function slotContents(
 }
 
 /** What a slot is called in a list: its own name, else the recipe it matches, else its film. */
-export function slotTitle(content: SlotContent): string {
+export function slotTitle(content: SlotContent, t: Strings): string {
   const own = content.name?.trim();
   if (own) return own;
-  return content.match?.name ?? FILM_NAMES[content.settings.filmSimulation];
+  return content.match?.name ?? t.values.films[content.settings.filmSimulation];
 }
 
 /**

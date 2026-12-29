@@ -9,9 +9,6 @@ export type View =
 /** How a recipe gets into the camera. */
 export type WriteWay = 'usb' | 'bluetooth';
 
-/** Loses its "(Test)" once recipes have gone to a real camera this way and stayed. */
-export const BLUETOOTH_NAME = 'Bluetooth (Test)';
-
 interface Toast {
   id: number;
   text: string;

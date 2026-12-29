@@ -2,8 +2,9 @@ import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { BluetoothStatus } from '../../shared/api';
 import { call } from '../lib/api';
+import { useStrings } from '../lib/language';
 import { KEYS, useCamera, useInfo } from '../lib/queries';
-import { nameOf, PLACE_GROUPS, placeForKey, placeOf } from '../lib/places';
+import { nameOf, PLACE_GROUPS, placeForKey } from '../lib/places';
 import { useRememberCamera } from '../lib/slots';
 import { useUi, type View } from '../lib/store';
 import { FurezMark, Icon, PLACE_ICONS } from './icons';
@@ -24,6 +25,7 @@ const LAMPS: Record<Lamp, string> = {
 
 /** The camera that is there, in words. A click opens what is on it. */
 function CameraStatus() {
+  const t = useStrings();
   const camera = useCamera();
   const info = useInfo();
   const go = useUi((state) => state.go);
@@ -39,27 +41,27 @@ function CameraStatus() {
   useRememberCamera();
 
   let lamp: Lamp = 'off';
-  let title = 'Keine Kamera';
-  let detail = simulator ? 'Simulator' : 'Per USB-C anschließen';
+  let title = t.status.none;
+  let detail = simulator ? t.status.simulator : t.status.plugIn;
   if (camera.isError) {
     lamp = 'attention';
-    title = 'Kamera-Modul';
-    detail = 'Startet neu …';
+    title = t.status.module;
+    detail = t.status.restarting;
   } else if (view) {
     // The card-reader mode is chosen on purpose, to look at photos; only other modes are a mistake.
     lamp = view.usbModeOk || view.cardReader ? 'connected' : 'attention';
     title = `Fujifilm ${view.model}`;
     detail = view.usbModeOk
       ? simulator
-        ? 'Simuliert'
-        : 'Verbunden'
+        ? t.status.simulated
+        : t.status.connected
       : view.cardReader
-        ? 'Kartenleser-Modus'
-        : 'Falscher USB-Modus';
+        ? t.status.cardReader
+        : t.status.wrongMode;
   } else if (inBluetooth && wireless) {
     lamp = 'connected';
     title = `Fujifilm ${wireless.model}`;
-    detail = 'Über Bluetooth';
+    detail = t.status.overBluetooth;
   }
 
   return (
@@ -68,7 +70,7 @@ function CameraStatus() {
       onClick={() => {
         go('camera');
       }}
-      aria-label={`Kamera: ${title}, ${detail}`}
+      aria-label={t.status.label(title, detail)}
       className="group no-drag flex flex-col pr-4 pl-7 text-left"
     >
       <span
@@ -118,9 +120,10 @@ function Place({
 }
 
 export function Sidebar() {
+  const t = useStrings();
   const view = useUi((state) => state.view);
   const go = useUi((state) => state.go);
-  const here = placeOf(view).view;
+  const here = view === 'bluetooth' ? 'camera' : view;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -139,32 +142,26 @@ export function Sidebar() {
   return (
     <nav
       className="drag flex w-[clamp(248px,21.3vw,264px)] shrink-0 flex-col pt-[60px] pb-5"
-      aria-label="Bereiche"
+      aria-label={t.places.label}
     >
       <FurezMark className="mb-6 ml-7 h-9 w-auto shrink-0 self-start text-chalk" />
       <CameraStatus />
       <div className="no-drag mt-8 flex flex-col gap-6">
         {PLACE_GROUPS.map((group) => (
-          <div key={group.title} role="group" aria-labelledby={`places-${group.title}`}>
-            <h2 id={`places-${group.title}`} className="pb-1.5 pl-7 text-sm text-faint">
-              {group.title}
+          <div key={group.id} role="group" aria-labelledby={`places-${group.id}`}>
+            <h2 id={`places-${group.id}`} className="pb-1.5 pl-7 text-sm text-faint">
+              {t.places[group.id]}
             </h2>
             <div className="flex flex-col">
-              {group.places.map((place) => (
-                <Place
-                  key={place.view}
-                  view={place.view}
-                  label={place.name}
-                  active={here === place.view}
-                  onGo={go}
-                />
+              {group.views.map((place) => (
+                <Place key={place} view={place} label={nameOf(place, t)} active={here === place} onGo={go} />
               ))}
             </div>
           </div>
         ))}
       </div>
       <div className="no-drag mt-auto flex flex-col">
-        <Place view="settings" label={nameOf('settings')} active={here === 'settings'} onGo={go} />
+        <Place view="settings" label={nameOf('settings', t)} active={here === 'settings'} onGo={go} />
       </div>
     </nav>
   );

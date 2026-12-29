@@ -148,7 +148,7 @@ export class AppChooser {
       for (const [appPath, png] of Object.entries(JSON.parse(stdout) as Record<string, string>))
         if (png) this.icons.set(appPath, png);
     } catch (error) {
-      this.log(`Aufnahmen: Programm-Symbole: ${error instanceof Error ? error.message : String(error)}`);
+      this.log(`Photos: program icons: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 }

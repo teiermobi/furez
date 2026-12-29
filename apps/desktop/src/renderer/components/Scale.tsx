@@ -1,5 +1,6 @@
 import { useRef, type KeyboardEvent, type PointerEvent, type WheelEvent } from 'react';
 import { formatSigned } from '@frs/domain';
+import { useStrings } from '../lib/language';
 import { Ticks } from './Ticks';
 
 interface Props {
@@ -10,7 +11,7 @@ interface Props {
   step: number;
   onChange: (value: number) => void;
   disabled?: boolean;
-  /** Shown instead of the value while disabled ("von D-Range-Priorität bestimmt"). */
+  /** Shown instead of the value while disabled ("set by D range priority"). */
   disabledHint?: string;
   format?: (value: number) => string;
 }
@@ -23,17 +24,9 @@ const THINNING = [1, 2, 5, 10, 20, 50] as const;
  * A setting between two ends, set like the exposure on the camera: a needle on a row of thin ticks. Click or drag it,
  * swipe sideways, or use the arrow keys. It stands on the camera's steps, never in between.
  */
-export function Scale({
-  label,
-  value,
-  min,
-  max,
-  step,
-  onChange,
-  disabled,
-  disabledHint,
-  format = formatSigned,
-}: Props) {
+export function Scale({ label, value, min, max, step, onChange, disabled, disabledHint, format }: Props) {
+  const t = useStrings();
+  const read = format ?? ((at: number) => formatSigned(at, t));
   const steps = Math.round((max - min) / step);
   const index = Math.round((value - min) / step);
   const track = useRef<HTMLDivElement>(null);
@@ -101,7 +94,7 @@ export function Scale({
         aria-valuemin={min}
         aria-valuemax={max}
         aria-valuenow={value}
-        aria-valuetext={disabled && disabledHint ? disabledHint : format(value)}
+        aria-valuetext={disabled && disabledHint ? disabledHint : read(value)}
         aria-disabled={disabled}
         onPointerDown={(event) => {
           if (disabled) return;
@@ -127,11 +120,7 @@ export function Scale({
       <span
         className={`text-right text-base whitespace-nowrap transition-colors group-focus-within:text-accent ${value === 0 ? 'text-faint' : 'text-chalk'}`}
       >
-        {disabled && disabledHint ? (
-          <span className="text-xs text-faint">{disabledHint}</span>
-        ) : (
-          format(value)
-        )}
+        {disabled && disabledHint ? <span className="text-xs text-faint">{disabledHint}</span> : read(value)}
       </span>
     </div>
   );

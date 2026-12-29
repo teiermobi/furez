@@ -19,6 +19,7 @@ import {
   type ShotFormat,
 } from '@frs/application';
 import type { EventName, Events, ShotDetails, ShotMetaView, ShotsView, ShotView } from '../shared/api';
+import { messages } from '../shared/i18n';
 import type { AppChooser } from './open-with';
 import type { PhotoReader } from './photos';
 import { factsFrom, rotationOf } from './shot-facts';
@@ -89,10 +90,10 @@ function extensionOf(name: string): string {
 }
 
 /** "2026-12-12" in local time, the folder a day's copies go to. */
-function dayOf(takenAt: string | undefined): string {
-  if (!takenAt) return 'Ohne Datum';
+function dayOf(takenAt: string | undefined): string | undefined {
+  if (!takenAt) return undefined;
   const date = new Date(takenAt);
-  if (Number.isNaN(date.getTime())) return 'Ohne Datum';
+  if (Number.isNaN(date.getTime())) return undefined;
   const pad = (value: number): string => String(value).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
@@ -108,6 +109,8 @@ export interface ShotServiceDeps {
   cacheDir: string;
   /** Copies for other programs go here, one folder per day. */
   copyRoot: string;
+  /** The folder for copies of photos without a date. */
+  noDate: () => string;
   send: <E extends EventName>(name: E, payload: Events[E]) => void;
   log: (message: string) => void;
   /** Simulator only: the recipe and settings a sample photo stands for, as the real camera would have written. */
@@ -162,7 +165,7 @@ export class ShotService {
   /** A shot with its large preview, made now if it is not cached yet. */
   async details(id: string): Promise<Result<ShotDetails, CameraError>> {
     const shot = this.shots.get(id);
-    if (!shot) return err(cameraError('MEDIA_NOT_FOUND', 'Diese Aufnahme ist nicht mehr auf der Karte.'));
+    if (!shot) return err(cameraError('MEDIA_NOT_FOUND', messages.shots.shotGone));
     try {
       const stored = await this.meta(shot);
       const preview = await this.preview(shot);
@@ -187,7 +190,7 @@ export class ShotService {
     appPath: string | undefined,
   ): Promise<Result<string[], CameraError>> {
     if (appPath !== undefined && !this.deps.apps.offers(appPath))
-      return err(cameraError('INVALID_PARAMS', 'Dieses Programm wurde nicht angeboten.'));
+      return err(cameraError('INVALID_PARAMS', messages.shots.appNotOffered));
     const copied = await this.copy(ids, formats);
     if (!copied.ok) return copied;
     // Absolute paths only, so none can pass for an option; no shell in between.
@@ -201,12 +204,11 @@ export class ShotService {
       const shot = this.shots.get(id);
       return shot ? filesFor(shot, formats).map((file) => ({ shot, file })) : [];
     });
-    if (jobs.length === 0)
-      return err(cameraError('MEDIA_NOT_FOUND', 'Diese Aufnahmen sind nicht mehr auf der Karte.'));
+    if (jobs.length === 0) return err(cameraError('MEDIA_NOT_FOUND', messages.shots.shotsGone));
     const copies: string[] = [];
     this.deps.send('shots.copy', { done: 0, total: jobs.length });
     for (const [index, { shot, file }] of jobs.entries()) {
-      const folder = path.join(this.deps.copyRoot, dayOf(shot.takenAt));
+      const folder = path.join(this.deps.copyRoot, dayOf(shot.takenAt) ?? this.deps.noDate());
       await mkdir(folder, { recursive: true });
       const target = await this.target(folder, file);
       if ('existing' in target) copies.push(target.existing);
@@ -258,11 +260,11 @@ export class ShotService {
           if (error instanceof CardFailure) {
             if (STOP.has(error.failure.kind)) {
               this.queue = [];
-              this.deps.log(`Aufnahmen: Lesen angehalten (${error.failure.kind})`);
+              this.deps.log(`Photos: reading paused (${error.failure.kind})`);
             }
             continue;
           }
-          this.deps.log(`Aufnahmen: ${error instanceof Error ? error.message : String(error)}`);
+          this.deps.log(`Photos: ${error instanceof Error ? error.message : String(error)}`);
         }
       }
     } finally {
@@ -441,7 +443,7 @@ export class ShotService {
       await writeFile(out, jpeg);
       return;
     }
-    const flat = path.join(temp, 'flach.jpg');
+    const flat = path.join(temp, 'flat.jpg');
     await writeFile(flat, jpeg);
     await run('/usr/bin/sips', ['-r', String(turn), flat, '--out', out], { timeout: 30_000 });
   }

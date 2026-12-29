@@ -9,7 +9,6 @@ import {
   type BluetoothService,
   type CameraService,
   type LibraryService,
-  type SimulatedCamera,
   type WritePlan,
 } from '@frs/application';
 import {
@@ -26,6 +25,7 @@ import {
   type WritePlanView,
 } from '../shared/api';
 import { INVOKE } from '../shared/channels';
+import { messages, say, TABLES, type Language } from '../shared/i18n';
 import { ClaudeUnavailable, suggestWithClaude } from './claude';
 import { InterfaceError } from './interface/format';
 import type { InterfaceService } from './interface/service';
@@ -36,7 +36,9 @@ import type { ShotSources } from './shot-sources';
 
 export interface AppContext {
   version: string;
-  simulator: SimulatedCamera | undefined;
+  simulator: boolean;
+  /** The language the app speaks right now. */
+  language: () => Language;
   bridgeState: () => AppInfo['bridge'];
   camera: CameraService;
   bluetooth: BluetoothService;
@@ -72,13 +74,17 @@ const fail = (kind: AppError['kind'], message: string, detail?: string): Reply<n
 /** A card the window still shows, ejected meanwhile. */
 const cardGone = (): AppError => ({
   kind: 'MEDIA_UNAVAILABLE',
-  message: 'Diese Karte ist nicht mehr eingelegt.',
+  message: messages.shots.cardGone,
 });
+
+/** The log is in English, whatever the app speaks. */
+const english = ({ message, detail }: Pick<AppError, 'message' | 'detail'>): string =>
+  say(detail ?? message, TABLES.en);
 
 /** One line in the log for everything that writes over Bluetooth: what, and how it went. Details hold offsets only. */
 async function logged<T>(context: AppContext, what: string, work: Promise<Reply<T>>): Promise<Reply<T>> {
   const reply = await work;
-  const outcome = reply.ok ? 'gut' : `${reply.error.kind} (${reply.error.detail ?? reply.error.message})`;
+  const outcome = reply.ok ? 'good' : `${reply.error.kind} (${english(reply.error)})`;
   context.log(`Bluetooth, ${what}: ${outcome}`);
   return reply;
 }
@@ -89,7 +95,9 @@ async function told<T>(context: AppContext, action: () => Promise<T>): Promise<R
     return ok(await action());
   } catch (error) {
     if (!(error instanceof InterfaceError)) throw error;
-    context.log(`Oberfläche: ${error.message}${error.detail === undefined ? '' : ` (${error.detail})`}`);
+    context.log(
+      `Interface: ${say(error.message, TABLES.en)}${error.detail === undefined ? '' : ` (${error.detail})`}`,
+    );
     return fail('INTERFACE', error.message, error.detail);
   }
 }
@@ -114,15 +122,15 @@ class Plans<T extends { id: string }> {
 export function registerIpc(context: AppContext, trusted: (event: IpcMainInvokeEvent) => boolean): void {
   const handlers = createHandlers(context);
   ipcMain.handle(INVOKE, async (event, channel: unknown, payload: unknown): Promise<Reply<unknown>> => {
-    if (!trusted(event)) return fail('INTERNAL', 'Unbekannter Absender.');
+    if (!trusted(event)) return fail('INTERNAL', messages.app.unknownSender);
     if (typeof channel !== 'string' || !Object.hasOwn(INPUTS, channel))
-      return fail('INVALID_PARAMS', 'Unbekannter Aufruf.');
+      return fail('INVALID_PARAMS', messages.app.unknownCall);
     const name = channel as Channel;
     const parsed = INPUTS[name].safeParse(payload);
     if (!parsed.success)
       return fail(
         'INVALID_PARAMS',
-        'Ungültige Eingabe.',
+        messages.app.invalidInput,
         parsed.error.issues.map((issue) => issue.message).join('; '),
       );
     try {
@@ -133,20 +141,17 @@ export function registerIpc(context: AppContext, trusted: (event: IpcMainInvokeE
       return await handler(parsed.data, event);
     } catch (error) {
       context.log(`${name}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
-      return fail(
-        'INTERNAL',
-        'Etwas ist schiefgegangen. Details stehen im Protokoll.',
-        error instanceof Error ? error.message : String(error),
-      );
+      return fail('INTERNAL', messages.app.failed, error instanceof Error ? error.message : String(error));
     }
   });
 }
 
 function createHandlers(context: AppContext): Handlers {
   const { camera, bluetooth, library } = context;
+  const t = () => TABLES[context.language()];
   const plans = new Plans<WritePlan>();
   const bluetoothPlans = new Plans<BluetoothPlan>();
-  const stalePlan = (): Reply<never> => fail('STALE_PLAN', 'Die Vorschau ist abgelaufen. Bitte neu laden.');
+  const stalePlan = (): Reply<never> => fail('STALE_PLAN', messages.app.previewExpired);
   /** Carries a preview out while the window is told each step. */
   const carryOut = async <T>(planId: string, execute: () => Promise<Reply<T>>): Promise<Reply<T>> => {
     context.executing(planId);
@@ -162,9 +167,10 @@ function createHandlers(context: AppContext): Handlers {
     'app.info': async () =>
       ok({
         version: context.version,
-        simulator: context.simulator !== undefined,
+        simulator: context.simulator,
         bridge: context.bridgeState(),
         claudeKey: await context.secrets.has(),
+        language: context.language(),
       }),
     'settings.get': async () => ok(await context.settings.get()),
     'settings.set': async (input) => ok(await context.settings.set(input)),
@@ -181,11 +187,12 @@ function createHandlers(context: AppContext): Handlers {
         const analysis = await context.photos.analyze(input.paths);
         const images = await Promise.all(input.paths.map((file) => context.photos.forClaude(file)));
         const stats = analysis.photos.find((photo) => photo.stats)?.stats;
-        const look = await suggestWithClaude(await context.secrets.get(), {
+        const request = {
           images,
           ...(stats ? { stats } : {}),
           ...(input.wish ? { wish: input.wish } : {}),
-        });
+        };
+        const look = await suggestWithClaude(await context.secrets.get(), request, t());
         return ok(look);
       } catch (error) {
         if (error instanceof ClaudeUnavailable) return fail('CLAUDE', error.message);
@@ -196,7 +203,7 @@ function createHandlers(context: AppContext): Handlers {
     'library.list': async () => ok(await library.list()),
     'library.create': async (input) => ok(await library.add({ name: input.name })),
     'library.save': async (input) => ok(await library.update(input)),
-    'library.duplicate': async (input) => ok((await library.duplicate(input.id)) ?? null),
+    'library.duplicate': async (input) => ok((await library.duplicate(input.id, t().recipe.copyOf)) ?? null),
     'library.remove': async (input) => {
       await library.remove(input.id);
       return ok(true as const);
@@ -206,7 +213,9 @@ function createHandlers(context: AppContext): Handlers {
       for (const file of input.paths) {
         const name = path.basename(file);
         if (EXIF_EXTENSIONS.has(path.extname(file).toLowerCase())) {
-          previews.push(library.previewExif(file, await context.photos.tags(file)));
+          const preview = library.previewExif(file, await context.photos.tags(file));
+          const recipes = preview.recipes.map((recipe) => ({ ...recipe, notes: say(recipe.notes, t()) }));
+          previews.push({ ...preview, recipes });
           continue;
         }
         const info = await stat(file);
@@ -215,7 +224,7 @@ function createHandlers(context: AppContext): Handlers {
             format: 'text' as const,
             recipes: [],
             issues: [],
-            error: `${name} ist zu groß für eine Rezeptdatei.`,
+            error: messages.import.tooLarge(name),
           });
           continue;
         }
@@ -223,7 +232,7 @@ function createHandlers(context: AppContext): Handlers {
       }
       return ok(previews);
     },
-    'library.importText': async (input) => ok(await library.previewImport('Eingefügter Text', input.text)),
+    'library.importText': async (input) => ok(await library.previewImport(t().import.pasted, input.text)),
     'library.accept': async (input) =>
       ok(await library.accept({ format: 'text', recipes: input.recipes, issues: [] })),
     'library.export': async (input) => {
@@ -232,34 +241,37 @@ function createHandlers(context: AppContext): Handlers {
       const window = context.window();
       if (input.format === 'pdf') {
         const options = {
-          defaultPath: recipes.length === 1 && recipes[0] ? `${recipes[0].name}.pdf` : 'Rezepte.pdf',
+          defaultPath: recipes.length === 1 && recipes[0] ? `${recipes[0].name}.pdf` : t().dialogs.recipesPdf,
         };
         const target = window
           ? await dialog.showSaveDialog(window, options)
           : await dialog.showSaveDialog(options);
-        if (target.canceled || !target.filePath) return fail('CANCELLED', 'Abgebrochen.');
-        await writeFile(target.filePath, await recipesToPdf(recipes));
+        if (target.canceled || !target.filePath) return fail('CANCELLED', messages.app.cancelled);
+        await writeFile(target.filePath, await recipesToPdf(recipes, t()));
         return ok({ saved: [target.filePath] });
       }
       const files = await library.exportRecipes(recipes, input.format);
       const [single] = files;
       if (files.length === 1 && single) {
+        // Several recipes in one file: its name is a word of the app, not the name of a recipe.
+        const defaultPath =
+          recipes.length > 1 ? `${t().dialogs.recipesFile}${path.extname(single.fileName)}` : single.fileName;
         const target = window
-          ? await dialog.showSaveDialog(window, { defaultPath: single.fileName })
-          : await dialog.showSaveDialog({ defaultPath: single.fileName });
-        if (target.canceled || !target.filePath) return fail('CANCELLED', 'Abgebrochen.');
+          ? await dialog.showSaveDialog(window, { defaultPath })
+          : await dialog.showSaveDialog({ defaultPath });
+        if (target.canceled || !target.filePath) return fail('CANCELLED', messages.app.cancelled);
         await writeFile(target.filePath, single.content, 'utf8');
         return ok({ saved: [target.filePath] });
       }
       const options = {
         properties: ['openDirectory', 'createDirectory'] as ('openDirectory' | 'createDirectory')[],
-        buttonLabel: 'Hier sichern',
+        buttonLabel: t().dialogs.saveHere,
       };
       const folder = window
         ? await dialog.showOpenDialog(window, options)
         : await dialog.showOpenDialog(options);
       const [directory] = folder.filePaths;
-      if (folder.canceled || !directory) return fail('CANCELLED', 'Abgebrochen.');
+      if (folder.canceled || !directory) return fail('CANCELLED', messages.app.cancelled);
       const saved: string[] = [];
       for (const file of files) {
         const target = path.join(directory, file.fileName);
@@ -289,8 +301,13 @@ function createHandlers(context: AppContext): Handlers {
         properties: ['openFile', 'multiSelections'] as ('openFile' | 'multiSelections')[],
         filters:
           input.kind === 'photos'
-            ? [{ name: 'Fotos', extensions: PHOTO_EXTENSIONS }]
-            : [{ name: 'Rezepte und Fotos', extensions: [...RECIPE_EXTENSIONS, ...PHOTO_EXTENSIONS] }],
+            ? [{ name: t().dialogs.photos, extensions: PHOTO_EXTENSIONS }]
+            : [
+                {
+                  name: t().dialogs.recipesAndPhotos,
+                  extensions: [...RECIPE_EXTENSIONS, ...PHOTO_EXTENSIONS],
+                },
+              ],
       };
       const chosen = window
         ? await dialog.showOpenDialog(window, options)
@@ -335,7 +352,7 @@ function createHandlers(context: AppContext): Handlers {
     'camera.fsSlots': async () => camera.readFsSlots(),
     'camera.prepare': async (input) => {
       const recipe = (await library.list()).find((entry) => entry.id === input.recipeId);
-      if (!recipe) return fail('INVALID_PARAMS', 'Dieses Rezept gibt es nicht mehr.');
+      if (!recipe) return fail('INVALID_PARAMS', messages.app.recipeGone);
       const number = Number(input.target.replace(/^\D+/, ''));
       const prepared = input.target.startsWith('FS')
         ? await camera.prepareFsWrite(number - 1, recipe)
@@ -364,7 +381,7 @@ function createHandlers(context: AppContext): Handlers {
       const plan = plans.take(input.planId);
       return plan ? carryOut(plan.id, () => camera.execute(plan)) : stalePlan();
     },
-    'camera.backup': async () => camera.backupNow('Manuell gesichert'),
+    'camera.backup': async () => camera.backupNow(messages.reasons.manual),
     'camera.backups': async () => ok(await camera.listBackups()),
     'camera.restore': async (input) => camera.restoreBackup(input.backupId),
     'camera.pending': async () => ok(await camera.pendingOperations()),
@@ -377,8 +394,7 @@ function createHandlers(context: AppContext): Handlers {
     'shots.sources': () => Promise.resolve(ok(context.shots.list())),
     'shots.list': async (input) => {
       const source = context.shots.service(input.source);
-      if (!source)
-        return ok({ state: 'unavailable', message: 'Diese Karte ist nicht mehr eingelegt.', shots: [] });
+      if (!source) return ok({ state: 'unavailable', message: messages.shots.cardGone, shots: [] });
       return source.list();
     },
     'shots.details': async (input) => {
@@ -421,12 +437,12 @@ function createHandlers(context: AppContext): Handlers {
       await bluetooth.disconnect();
       return ok(true as const);
     },
-    'bluetooth.tryOut': () => logged(context, 'Probe', bluetooth.tryOut()),
-    'bluetooth.confirm': () => logged(context, 'Vergleich nach dem Einschalten', bluetooth.confirmTrial()),
+    'bluetooth.tryOut': () => logged(context, 'trial', bluetooth.tryOut()),
+    'bluetooth.confirm': () => logged(context, 'comparison after switching on', bluetooth.confirmTrial()),
     'bluetooth.slots': () => bluetooth.readSlots(),
     'bluetooth.prepare': async (input) => {
       const recipe = (await library.list()).find((entry) => entry.id === input.recipeId);
-      if (!recipe) return fail('INVALID_PARAMS', 'Dieses Rezept gibt es nicht mehr.');
+      if (!recipe) return fail('INVALID_PARAMS', messages.app.recipeGone);
       const prepared = await bluetooth.prepare(input.target, recipe);
       if (!prepared.ok) return prepared;
       bluetoothPlans.keep(prepared.value);
@@ -453,7 +469,7 @@ function createHandlers(context: AppContext): Handlers {
       if (!plan) return stalePlan();
       return carryOut(plan.id, () => logged(context, plan.label, bluetooth.execute(plan)));
     },
-    'bluetooth.recover': (input) => logged(context, 'Backup zurück', bluetooth.recover(input.operationId)),
+    'bluetooth.recover': (input) => logged(context, 'backup restored', bluetooth.recover(input.operationId)),
     'bluetooth.dismiss': async (input) => {
       await bluetooth.dismiss(input.operationId);
       return ok(true as const);

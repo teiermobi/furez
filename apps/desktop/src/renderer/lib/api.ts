@@ -1,5 +1,7 @@
 import { useEffect } from 'react';
 import type { AppError, Channel, EventName, Events, Input, Outputs, Reply } from '../../shared/api';
+import { say } from '../../shared/i18n';
+import { strings } from './language';
 
 /** An error from main, carried through TanStack Query. */
 export class AppFailure extends Error {
@@ -36,10 +38,15 @@ export function useEvent<E extends EventName>(name: E, listener: (payload: Event
   );
 }
 
+/** What went wrong, in the language of the window. */
+export function messageOf(error: AppError): string {
+  return say(error.message, strings());
+}
+
 export function errorText(error: unknown): string {
-  if (error instanceof AppFailure) return error.error.message;
+  if (error instanceof AppFailure) return messageOf(error.error);
   if (error instanceof Error) return error.message;
-  return 'Unbekannter Fehler';
+  return strings().common.unknownError;
 }
 
 export function pathsOf(files: FileList | readonly File[]): string[] {

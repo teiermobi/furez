@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
+import { messages, say, TABLES } from '../../shared/i18n';
 import {
   CAMERA_FIRMWARE,
   CAMERA_MODEL,
@@ -47,14 +48,18 @@ export function checkPackage(files: ReadonlyMap<string, Uint8Array>, version: st
   const part = (name: PackageFile): Uint8Array => {
     const bytes = files.get(name);
     if (!bytes || bytes.length === 0 || bytes.length > MAX_FILE)
-      throw new InterfaceError('Das Paket ist unvollständig.', `${name} fehlt oder hat eine falsche Größe`);
+      throw new InterfaceError(
+        messages.interface.packageIncomplete,
+        `${name} is missing or has a wrong size`,
+      );
     return bytes;
   };
   const complete = forEachFile(part);
   const found = interfaceVersion(complete['FUREZ.BIN']);
-  if (found === undefined) throw new InterfaceError('Das Paket ist beschädigt.', 'Summe von FUREZ.BIN');
+  if (found === undefined)
+    throw new InterfaceError(messages.interface.packageDamaged, 'checksum of FUREZ.BIN');
   if (found !== version)
-    throw new InterfaceError('Das Paket ist nicht die Version, die es angibt.', `${found} statt ${version}`);
+    throw new InterfaceError(messages.interface.packageVersion, `${found} instead of ${version}`);
   return { version, files: complete };
 }
 
@@ -91,7 +96,7 @@ export class InterfacePackages {
     const good: { version: string; tested: boolean }[] = [];
     for (const version of found) {
       const loaded = await this.find(version).catch((error: unknown) => {
-        const line = `Oberfläche ${version}: ${error instanceof Error ? error.message : String(error)}`;
+        const line = `Interface ${version}: ${error instanceof Error ? say(error.message, TABLES.en) : String(error)}`;
         if (!this.told.has(line)) this.log(line);
         this.told.add(line);
         return undefined;
@@ -104,12 +109,12 @@ export class InterfacePackages {
   /** Reads one version that may go on a card and checks it byte for byte against its paket.json. */
   async load(version: string): Promise<InterfacePackage> {
     const { found, tested } = await this.find(version);
-    if (!tested) throw new InterfaceError('Diese Version ist noch an keiner Kamera geprüft.', version);
+    if (!tested) throw new InterfaceError(messages.interface.untested, version);
     return found;
   }
 
   private async find(version: string): Promise<{ found: InterfacePackage; tested: boolean }> {
-    if (!isVersion(version)) throw new InterfaceError('Diese Version gibt es nicht.');
+    if (!isVersion(version)) throw new InterfaceError(messages.interface.noSuchVersion);
     let failure: unknown;
     let untested: { found: InterfacePackage; tested: boolean } | undefined;
     for (const root of [this.bundled, this.downloaded]) {
@@ -126,7 +131,7 @@ export class InterfacePackages {
     if (untested) return untested;
     throw failure instanceof InterfaceError
       ? failure
-      : new InterfaceError('Diese Version gibt es nicht.', version);
+      : new InterfaceError(messages.interface.noSuchVersion, version);
   }
 
   /** Keeps a checked download. The folder appears at once and whole, or not at all. */
@@ -145,16 +150,16 @@ export class InterfacePackages {
     const manifest = manifestSchema.safeParse(
       JSON.parse(await readFile(path.join(folder, MANIFEST), 'utf8')) as unknown,
     );
-    if (!manifest.success) throw new InterfaceError('Das Paket ist beschädigt.', MANIFEST);
+    if (!manifest.success) throw new InterfaceError(messages.interface.packageDamaged, MANIFEST);
     const { data } = manifest;
     if (data.version !== version || data.camera !== CAMERA_MODEL || data.firmware !== CAMERA_FIRMWARE)
-      throw new InterfaceError('Das Paket passt nicht zu dieser Kamera.', `${data.camera} ${data.firmware}`);
+      throw new InterfaceError(messages.interface.packageCamera, `${data.camera} ${data.firmware}`);
     const files = new Map<string, Uint8Array>();
     for (const name of PACKAGE_FILES) {
       const bytes = new Uint8Array(await readFile(path.join(folder, name)));
       const expected = data.files[name];
       if (bytes.length !== expected.size || sha256(bytes) !== expected.sha256)
-        throw new InterfaceError('Das Paket ist beschädigt.', `Prüfsumme von ${name}`);
+        throw new InterfaceError(messages.interface.packageDamaged, `checksum of ${name}`);
       files.set(name, bytes);
     }
     return { found: checkPackage(files, version), tested: data.tested };

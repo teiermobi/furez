@@ -12,9 +12,9 @@ import { grainOf, lookTransform } from './preview';
  */
 
 export const SAMPLES = [
-  { id: 'street', label: 'Straße', url: streetUrl },
-  { id: 'portrait', label: 'Porträt', url: portraitUrl },
-  { id: 'landscape', label: 'Landschaft', url: landscapeUrl },
+  { id: 'street', url: streetUrl },
+  { id: 'portrait', url: portraitUrl },
+  { id: 'landscape', url: landscapeUrl },
 ] as const;
 export type SampleId = (typeof SAMPLES)[number]['id'];
 /** Width of every sample photo in pixels (all 3:2). */
@@ -111,7 +111,7 @@ function loadImage(id: SampleId): Promise<ImageBitmap> {
         resolve(element);
       };
       element.onerror = () => {
-        reject(new Error('Vorschaufoto nicht ladbar'));
+        reject(new Error('The sample photo does not load'));
       };
       element.src = url;
       // GL's rows run bottom up: flip once here, so the output comes out the right way round.
@@ -123,7 +123,7 @@ function loadImage(id: SampleId): Promise<ImageBitmap> {
 
 function compile(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
   const shader = gl.createShader(type);
-  if (!shader) throw new Error('Shader nicht anlegbar');
+  if (!shader) throw new Error('The shader cannot be created');
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
   if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS))

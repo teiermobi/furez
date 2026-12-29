@@ -15,6 +15,7 @@ import {
   type RecipeSettings,
 } from '@frs/domain';
 import type { ClaudeLook } from '../shared/api';
+import { messages, type Strings } from '../shared/i18n';
 
 /**
  * Reference photos → recipe with Claude's vision. Runs in the main process only: the API key never reaches the
@@ -39,44 +40,50 @@ const WB_MODES = [
   'kelvin',
 ] as const;
 
-const answerSchema = z.object({
-  name: z.string().describe('Short evocative recipe name in German, at most 25 characters'),
-  filmSimulation: z.enum(FILM_SIMULATIONS),
-  grainStrength: z.enum(EFFECT_LEVELS),
-  grainSize: z.enum(GRAIN_SIZES),
-  colorChrome: z.enum(EFFECT_LEVELS),
-  colorChromeBlue: z.enum(EFFECT_LEVELS),
-  whiteBalanceMode: z.enum(WB_MODES),
-  kelvin: z
-    .number()
-    .int()
-    .nullable()
-    .describe('Only for whiteBalanceMode "kelvin": 2500 to 10000 in steps of 10'),
-  shiftRed: z.number().int().describe('White balance shift red, -9 to 9'),
-  shiftBlue: z.number().int().describe('White balance shift blue, -9 to 9'),
-  dynamicRange: z.enum(DYNAMIC_RANGES),
-  dynamicRangePriority: z.enum(DYNAMIC_RANGE_PRIORITIES),
-  highlight: z.number().describe('Highlight tone, -2 to +4 in steps of 0.5'),
-  shadow: z.number().describe('Shadow tone, -2 to +4 in steps of 0.5'),
-  color: z.number().int().describe('Color (saturation), -4 to 4; ignored for monochrome films'),
-  sharpness: z.number().int().describe('-4 to 4'),
-  noiseReduction: z.number().int().describe('High ISO NR, -4 to 4'),
-  clarity: z.number().int().describe('-5 to 5'),
-  monochromaticWarmCool: z
-    .number()
-    .int()
-    .describe('Monochromatic color warm/cool, -18 to 18; only for Acros and Monochrome films'),
-  monochromaticMagentaGreen: z.number().int().describe('Monochromatic color magenta/green, -18 to 18'),
-  exposureCompensation: z.string().describe('Advice in German, e.g. "+1/3 bis +2/3"; empty if none'),
-  iso: z.string().describe('Advice in German, e.g. "Auto bis ISO 6400"; empty if none'),
-  reasons: z
-    .array(z.string())
-    .describe('2 to 6 short German sentences: what you see in the photos and which setting reproduces it'),
-  confidence: z.enum(['low', 'medium', 'high']),
-});
-type Answer = z.infer<typeof answerSchema>;
+/** What Claude answers, with every text in the language of the app. */
+const answerIn = ({ language, exposure, iso }: Strings['claude']) =>
+  z.object({
+    name: z.string().describe(`Short evocative recipe name in ${language}, at most 25 characters`),
+    filmSimulation: z.enum(FILM_SIMULATIONS),
+    grainStrength: z.enum(EFFECT_LEVELS),
+    grainSize: z.enum(GRAIN_SIZES),
+    colorChrome: z.enum(EFFECT_LEVELS),
+    colorChromeBlue: z.enum(EFFECT_LEVELS),
+    whiteBalanceMode: z.enum(WB_MODES),
+    kelvin: z
+      .number()
+      .int()
+      .nullable()
+      .describe('Only for whiteBalanceMode "kelvin": 2500 to 10000 in steps of 10'),
+    shiftRed: z.number().int().describe('White balance shift red, -9 to 9'),
+    shiftBlue: z.number().int().describe('White balance shift blue, -9 to 9'),
+    dynamicRange: z.enum(DYNAMIC_RANGES),
+    dynamicRangePriority: z.enum(DYNAMIC_RANGE_PRIORITIES),
+    highlight: z.number().describe('Highlight tone, -2 to +4 in steps of 0.5'),
+    shadow: z.number().describe('Shadow tone, -2 to +4 in steps of 0.5'),
+    color: z.number().int().describe('Color (saturation), -4 to 4; ignored for monochrome films'),
+    sharpness: z.number().int().describe('-4 to 4'),
+    noiseReduction: z.number().int().describe('High ISO NR, -4 to 4'),
+    clarity: z.number().int().describe('-5 to 5'),
+    monochromaticWarmCool: z
+      .number()
+      .int()
+      .describe('Monochromatic color warm/cool, -18 to 18; only for Acros and Monochrome films'),
+    monochromaticMagentaGreen: z.number().int().describe('Monochromatic color magenta/green, -18 to 18'),
+    exposureCompensation: z.string().describe(`Advice in ${language}, e.g. "${exposure}"; empty if none`),
+    iso: z.string().describe(`Advice in ${language}, e.g. "${iso}"; empty if none`),
+    reasons: z
+      .array(z.string())
+      .describe(
+        `2 to 6 short sentences in ${language}: what you see in the photos and which setting reproduces it`,
+      ),
+    confidence: z.enum(['low', 'medium', 'high']),
+  });
+type Answer = z.infer<ReturnType<typeof answerIn>>;
 
-const SYSTEM = `You design Fujifilm film simulation recipes for an X-E5 (X-Trans V sensor, X-Processor 5).
+const systemFor = (
+  language: string,
+): string => `You design Fujifilm film simulation recipes for an X-E5 (X-Trans V sensor, X-Processor 5).
 Given reference photos, choose the in-camera settings that make straight-out-of-camera JPEGs look as close as possible to them.
 
 How the controls behave:
@@ -88,7 +95,7 @@ How the controls behave:
 - Dynamic range DR200/DR400 protect highlights (DR400 needs ISO 640+). D-Range Priority replaces DR and tones; use it only for very flat looks.
 
 Judge the look, not the scene: tone curve, black point, highlight roll-off, saturation, colour casts, split toning, grain and sharpness.
-The local measurements are a hint; trust what you see. Write every reason and advice text in German.`;
+The local measurements are a hint; trust what you see. Write every reason and advice text in ${language}.`;
 
 export interface ClaudeRequest {
   images: { mediaType: 'image/jpeg'; data: string }[];
@@ -101,6 +108,7 @@ export class ClaudeUnavailable extends Error {}
 export async function suggestWithClaude(
   apiKey: string | undefined,
   request: ClaudeRequest,
+  t: Strings,
 ): Promise<ClaudeLook> {
   const client = apiKey ? new Anthropic({ apiKey }) : new Anthropic();
   const content: Anthropic.Beta.BetaContentBlockParam[] = request.images.map((image) => ({
@@ -120,51 +128,51 @@ export async function suggestWithClaude(
       model: CLAUDE_MODEL,
       max_tokens: MAX_TOKENS,
       thinking: { type: 'adaptive' },
-      output_config: { effort: 'high', format: betaZodOutputFormat(answerSchema) },
+      output_config: { effort: 'high', format: betaZodOutputFormat(answerIn(t.claude)) },
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
-      system: SYSTEM,
+      system: systemFor(t.claude.language),
       messages: [{ role: 'user', content }],
     });
   } catch (error) {
     if (error instanceof Anthropic.AuthenticationError)
-      throw new ClaudeUnavailable('Der API-Schlüssel wurde abgelehnt. Bitte in den Einstellungen prüfen.');
+      throw new ClaudeUnavailable(messages.claude.keyRefused);
     if (error instanceof Anthropic.PermissionDeniedError)
-      throw new ClaudeUnavailable('Dieser API-Schlüssel darf das Modell nicht nutzen.');
-    if (error instanceof Anthropic.RateLimitError)
-      throw new ClaudeUnavailable('Zu viele Anfragen. Bitte in einer Minute erneut versuchen.');
-    if (error instanceof Anthropic.APIConnectionError)
-      throw new ClaudeUnavailable('Keine Verbindung zu Claude. Bitte die Internetverbindung prüfen.');
+      throw new ClaudeUnavailable(messages.claude.keyMayNot);
+    if (error instanceof Anthropic.RateLimitError) throw new ClaudeUnavailable(messages.claude.tooMany);
+    if (error instanceof Anthropic.APIConnectionError) throw new ClaudeUnavailable(messages.claude.offline);
     if (error instanceof Anthropic.APIError)
-      throw new ClaudeUnavailable(`Claude meldet einen Fehler (${error.status ?? '?'}).`);
+      throw new ClaudeUnavailable(messages.claude.failed(String(error.status ?? '?')));
     if (error instanceof Error && /api key|apiKey|authToken|credentials/i.test(error.message)) {
-      throw new ClaudeUnavailable(
-        'Kein API-Schlüssel hinterlegt. Bitte in den Einstellungen einen Schlüssel der Claude Console eintragen.',
-      );
+      throw new ClaudeUnavailable(messages.claude.noKey);
     }
     throw error;
   }
-  if (response.stop_reason === 'refusal')
-    throw new ClaudeUnavailable('Claude hat diese Bilder nicht bearbeitet.');
-  if (response.stop_reason === 'max_tokens')
-    throw new ClaudeUnavailable('Die Antwort war unvollständig. Bitte erneut versuchen.');
+  if (response.stop_reason === 'refusal') throw new ClaudeUnavailable(messages.claude.refused);
+  if (response.stop_reason === 'max_tokens') throw new ClaudeUnavailable(messages.claude.incomplete);
   const answer = response.parsed_output;
-  if (!answer) throw new ClaudeUnavailable('Die Antwort war nicht lesbar. Bitte erneut versuchen.');
-  return toLook(answer);
+  if (!answer) throw new ClaudeUnavailable(messages.claude.unreadable);
+  return toLook(answer, t);
 }
 
 /** Claude's answer → settings the camera accepts. Out-of-range values are clamped and named. */
-export function toLook(answer: Answer): ClaudeLook {
+export function toLook(answer: Answer, t: Strings): ClaudeLook {
   const corrections: string[] = [];
-  const fit = (label: string, value: number, range: { min: number; max: number; step: number }): number => {
+  const names = messages.claude.settings;
+  const fit = (
+    key: keyof typeof names,
+    value: number,
+    range: { min: number; max: number; step: number },
+  ): number => {
     const stepped = Math.round(value / range.step) * range.step;
     const clamped = Math.min(range.max, Math.max(range.min, stepped)) || 0;
-    if (clamped !== value) corrections.push(`${label}: ${value} → ${clamped}`);
+    if (clamped !== value)
+      corrections.push(messages.claude.corrected(names[key], String(value), String(clamped)));
     return clamped;
   };
   const kelvin =
     answer.whiteBalanceMode === 'kelvin'
-      ? fit('Kelvin', answer.kelvin ?? 5500, { min: KELVIN.min, max: KELVIN.max, step: KELVIN.step })
+      ? fit('kelvin', answer.kelvin ?? 5500, { min: KELVIN.min, max: KELVIN.max, step: KELVIN.step })
       : undefined;
   const settings: RecipeSettings = {
     filmSimulation: answer.filmSimulation,
@@ -174,24 +182,20 @@ export function toLook(answer: Answer): ClaudeLook {
     whiteBalance: {
       mode: answer.whiteBalanceMode,
       ...(kelvin === undefined ? {} : { kelvin }),
-      shiftRed: fit('Rot-Verschiebung', answer.shiftRed, RANGES.whiteBalanceShift),
-      shiftBlue: fit('Blau-Verschiebung', answer.shiftBlue, RANGES.whiteBalanceShift),
+      shiftRed: fit('shiftRed', answer.shiftRed, RANGES.whiteBalanceShift),
+      shiftBlue: fit('shiftBlue', answer.shiftBlue, RANGES.whiteBalanceShift),
     },
     dynamicRange: answer.dynamicRange,
     dynamicRangePriority: answer.dynamicRangePriority,
-    highlight: fit('Lichter', answer.highlight, RANGES.tone),
-    shadow: fit('Schatten', answer.shadow, RANGES.tone),
-    color: fit('Farbe', answer.color, RANGES.color),
-    sharpness: fit('Schärfe', answer.sharpness, RANGES.sharpness),
-    noiseReduction: fit('Rauschunterdrückung', answer.noiseReduction, RANGES.noiseReduction),
-    clarity: fit('Klarheit', answer.clarity, RANGES.clarity),
+    highlight: fit('highlight', answer.highlight, RANGES.tone),
+    shadow: fit('shadow', answer.shadow, RANGES.tone),
+    color: fit('color', answer.color, RANGES.color),
+    sharpness: fit('sharpness', answer.sharpness, RANGES.sharpness),
+    noiseReduction: fit('noiseReduction', answer.noiseReduction, RANGES.noiseReduction),
+    clarity: fit('clarity', answer.clarity, RANGES.clarity),
     monochromaticColor: {
-      warmCool: fit('Monochrom warm/kalt', answer.monochromaticWarmCool, RANGES.monochromaticColor),
-      magentaGreen: fit(
-        'Monochrom Magenta/Grün',
-        answer.monochromaticMagentaGreen,
-        RANGES.monochromaticColor,
-      ),
+      warmCool: fit('warmCool', answer.monochromaticWarmCool, RANGES.monochromaticColor),
+      magentaGreen: fit('magentaGreen', answer.monochromaticMagentaGreen, RANGES.monochromaticColor),
     },
   };
   const normalized = recipeSettingsSchema.parse(normalizeSettings(settings));
@@ -200,7 +204,7 @@ export function toLook(answer: Answer): ClaudeLook {
     advice.exposureCompensation = answer.exposureCompensation.trim().slice(0, 60);
   if (answer.iso.trim()) advice.iso = answer.iso.trim().slice(0, 60);
   return {
-    name: answer.name.trim().slice(0, 40) || 'Aus Fotos',
+    name: answer.name.trim().slice(0, 40) || t.recipe.fromPhotos,
     settings: normalized,
     advice,
     reasons: answer.reasons
