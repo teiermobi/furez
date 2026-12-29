@@ -1,0 +1,5 @@
+{
+  "ios": {
+    "NSBluetoothAlwaysUsageDescription": "FUREZ sends recipes to your camera over Bluetooth and backs up its settings first."
+  }
+}

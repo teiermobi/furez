@@ -1,0 +1,5 @@
+{
+  "ios": {
+    "NSBluetoothAlwaysUsageDescription": "FUREZ überträgt Rezepte über Bluetooth auf deine Kamera und sichert vorher ihre Einstellungen."
+  }
+}

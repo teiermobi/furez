@@ -4,4 +4,9 @@ out
 coverage
 packages/bridge-swift
 package-lock.json
-camera
+/camera
+/apps/mobile/ios
+/apps/mobile/android
+.expo
+expo-env.d.ts
+/apps/mobile/src/generated

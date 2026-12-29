@@ -1,0 +1,54 @@
+import type { BluetoothOverview, BluetoothStep } from '@frs/application';
+
+/** What the camera page shows. Worked out from what is known, so no two answers can stand side by side. */
+export type CameraPage =
+  | 'unavailable'
+  | 'start'
+  | 'pairing'
+  | 'interrupted'
+  | 'trial'
+  | 'switchOff'
+  | 'switchOn'
+  | 'compare'
+  | 'ready';
+
+export type Work =
+  'search' | 'connect' | 'trial' | 'compare' | 'read' | 'recover' | 'backup' | 'transfer' | 'restore';
+
+export interface FlowInput {
+  available: boolean;
+  overview: BluetoothOverview | undefined;
+  /** What the journal says before anything is connected. */
+  interrupted: boolean;
+  work: Work | undefined;
+  /** This phone has seen the trial return, and the camera was connected since. */
+  trialReturned: boolean;
+}
+
+export function cameraPage({ available, overview, interrupted, work, trialReturned }: FlowInput): CameraPage {
+  if (!available) return 'unavailable';
+  if (work === 'connect' && !trialReturned) return 'pairing';
+  const connected = overview?.state.camera != null;
+  if (interrupted && work !== 'trial' && work !== 'transfer' && work !== 'restore') return 'interrupted';
+  if (!connected) return trialReturned ? 'switchOn' : 'start';
+  switch (overview.stage) {
+    case 'confirmed':
+      return 'ready';
+    case 'returned':
+      return overview.reconnected ? 'compare' : 'switchOff';
+    default:
+      return 'trial';
+  }
+}
+
+export type StepState = 'done' | 'now' | 'next';
+
+export function stepStates(
+  step: BluetoothStep | undefined,
+  finished: boolean,
+): Record<BluetoothStep, StepState> {
+  const order: BluetoothStep[] = ['backup', 'write', 'verify'];
+  const at = finished ? order.length : step ? order.indexOf(step) : 0;
+  const state = (index: number): StepState => (index < at ? 'done' : index === at ? 'now' : 'next');
+  return { backup: state(0), write: state(1), verify: state(2) };
+}

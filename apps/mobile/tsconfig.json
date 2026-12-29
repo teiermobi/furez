@@ -1,0 +1,18 @@
+{
+  "extends": ["expo/tsconfig.base", "../../tsconfig.base.json"],
+  "compilerOptions": {
+    "target": "ESNext",
+    "lib": ["DOM", "ESNext"],
+    "jsx": "react-jsx",
+    "esModuleInterop": true,
+    "customConditions": ["react-native"],
+    "types": [],
+    "paths": {
+      "@frs/domain": ["../../packages/domain/src/index.ts"],
+      "@frs/domain/maps/*": ["../../packages/domain/maps/*"],
+      "@frs/application": ["../../packages/application/src/index.ts"],
+      "zod": ["./node_modules/zod"]
+    }
+  },
+  "include": ["src", "modules", "*.d.ts", "../../packages/domain/src/platform.d.ts"]
+}

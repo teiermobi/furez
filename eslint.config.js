@@ -10,6 +10,8 @@ export default tseslint.config(
       '**/out/**',
       'coverage/**',
       'packages/bridge-swift/**',
+      // A package of its own, with its own React and its own check.
+      'apps/mobile/**',
       '**/*.config.*',
       'eslint.config.js',
     ],
