@@ -30,9 +30,11 @@ build() {
     echo "export NODE_BINARY=$(command -v node)"
     [ "${FUREZ_SWITCH:-}" != 1 ] || echo 'export EXPO_PUBLIC_SIMULATED_CAMERA=1'
   } >ios/.xcode.env.local
+  # -S: the linker would write down where every source file lies.
   if ! nice -n 12 xcodebuild build -workspace ios/FUREZ.xcworkspace -scheme FUREZ -configuration Release \
     -destination 'generic/platform=iOS' -derivedDataPath "$out" -jobs "${FUREZ_JOBS:-3}" \
-    -allowProvisioningUpdates DEVELOPMENT_TEAM="$FUREZ_TEAM" CODE_SIGN_STYLE=Automatic >"$out/build.txt" 2>&1; then
+    -allowProvisioningUpdates DEVELOPMENT_TEAM="$FUREZ_TEAM" CODE_SIGN_STYLE=Automatic \
+    OTHER_LDFLAGS='$(inherited) -Wl,-S' >"$out/build.txt" 2>&1; then
     grep -E 'error:|errSec|requires a|No profiles|No Account' "$out/build.txt" | sort -u | head -20
     echo "The build failed: $out/build.txt" >&2
     exit 1
