@@ -4,8 +4,12 @@ import ImageIO
 import UniformTypeIdentifiers
 
 /// The small pictures an X-E5 hands out over its Wi-Fi are 4:3, with black bars around a picture of another shape.
+/// The phone cuts them here, once; the Mac app has the same rule in `withoutBars` (packages/application/src/shots.ts), and
+/// the tests of both go through the same shapes.
 public enum SmallPicture {
     private static let quality = 0.9
+    /// Bars narrower than this part of the picture are none: 6864 by 5152 is 4:3 as well.
+    private static let rounding = 0.02
 
     /// The middle of `data`, in the shape of its file. Long and short side are compared, because a small picture may
     /// stand upright already while the file is described lying. Whatever cannot be read comes back as it was.
@@ -30,7 +34,7 @@ public enum SmallPicture {
         let (long, short) = (Double(max(width, height)), Double(min(width, height)))
         let newLong = min(long, (short * ratio).rounded(.down))
         let newShort = min(short, (long / ratio).rounded(.down))
-        guard long - newLong >= 1 || short - newShort >= 1 else { return nil }
+        guard (long - newLong) / long >= rounding || (short - newShort) / short >= rounding else { return nil }
         let size = width >= height ? CGSize(width: newLong, height: newShort) : CGSize(width: newShort, height: newLong)
         return CGRect(
             x: ((Double(width) - size.width) / 2).rounded(.up),

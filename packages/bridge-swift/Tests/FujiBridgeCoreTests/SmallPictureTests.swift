@@ -23,6 +23,18 @@ final class SmallPictureTests: XCTestCase {
         XCTAssertGreaterThan(try darkest(cut), 150)
     }
 
+    func testCutsMoreOffAWidePicture() throws {
+        let cut = try image(SmallPicture.withoutBars(try framed(640, 480, picture: 640, 360), width: 7728, height: 4344))
+        XCTAssertEqual([cut.width, cut.height], [640, 359])
+        XCTAssertGreaterThan(try darkest(cut), 150)
+    }
+
+    /// Only the shape counts, never how dark it is at the edges.
+    func testLeavesADarkPictureWhole() throws {
+        let night = try framed(640, 480, picture: 40, 30)
+        XCTAssertEqual(SmallPicture.withoutBars(night, width: 6864, height: 5152), night)
+    }
+
     func testLeavesAloneWhatHasNoBarsOrCannotBeRead() throws {
         let whole = try framed(160, 120, picture: 160, 120)
         XCTAssertEqual(SmallPicture.withoutBars(whole, width: 4000, height: 3000), whole)
