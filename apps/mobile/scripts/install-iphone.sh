@@ -58,7 +58,7 @@ check() {
 install() {
   : "${FUREZ_DEVICE:?which iPhone? See the head of this script}"
   until xcrun devicectl device install app --device "$FUREZ_DEVICE" "$app" >"$out/install.txt" 2>&1; do
-    grep -qiE 'not connected|unavailable|could not be found|timed out|unable to connect|tunnel|unreachable|locked' \
+    grep -qiE 'not connected|unavailable|could not be found|timed out|unable to connect|tunnel|reachable|locked' \
       "$out/install.txt" || { cat "$out/install.txt" >&2; exit 1; }
     sleep 60
   done
