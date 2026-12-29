@@ -64,6 +64,10 @@ e2e/run.sh <FUREZ.app> <folder> "<simulator>"   # every page in both languages, 
 The second one needs a Release build for the simulator with `EXPO_PUBLIC_SIMULATED_CAMERA=1` in `ios/.xcode.env.local`. It
 walks through the app by the names VoiceOver reads out, so a control without a name fails.
 
+To see whether everything moves smoothly, build with `EXPO_PUBLIC_MEASURE=1` as well. `ONLY=testFrames e2e/run.sh …` then
+notes when the UI thread got to every frame, and `node e2e/frames.mjs <folder>` says how evenly. On a real iPhone,
+_Settings, Copy connection log_ holds the same for the last turns of the dial, next to the steps of the last connections.
+
 ## How it is made
 
 | Folder                | Content                                                                                  |
@@ -71,10 +75,11 @@ walks through the app by the names VoiceOver reads out, so a control without a n
 | `src/app`             | The pages (Expo Router)                                                                  |
 | `src/ui`              | The dial, the scales, rows, glass buttons, the drawing of the camera                     |
 | `src/look`            | The preview: one shader for all recipes, on the graphics chip                            |
-| `src/core`            | Everything without a screen: the dial's movement, files on the phone, the order of pages |
+| `src/core`            | Everything without a screen: how looks mix, files on the phone, the order of pages       |
 | `src/camera`          | The way to the camera, the real one and the simulated one                                |
 | `src/i18n`            | Every text, German and English                                                           |
 | `modules/camera-link` | Bluetooth, through the Swift package the Mac app uses                                    |
+| `modules/dial-touch`  | The ticks of the dial and the soft edges its names come out of                           |
 
 Recipes, formats and the safety of a transfer come from [`packages`](../../packages), unchanged. Why the app is built this
 way is in [decision 3](../../docs/adr/0003-the-phone-app.md).

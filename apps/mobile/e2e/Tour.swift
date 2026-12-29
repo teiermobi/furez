@@ -50,7 +50,21 @@ final class Tour: XCTestCase {
 
   private func openRecipe() {
     dial.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).tap()
-    _ = find(say("Name des Rezepts", "Name of the recipe"))
+    _ = find(say("Zurück", "Back"))
+    settle()
+  }
+
+  private var nameField: XCUIElement { app.textFields[say("Name des Rezepts", "Name of the recipe")].firstMatch }
+
+  /// The three things a person looks for first: each of them is a word on the page where they look, one tap away.
+  private func tapWord(_ label: String, line: UInt = #line) {
+    let word = app.buttons[label].firstMatch
+    XCTAssertTrue(word.waitForExistence(timeout: 8) && word.isHittable, "fehlt: \(label)", line: line)
+    word.tap()
+  }
+  private func edit() {
+    tapWord(say("Bearbeiten", "Edit"))
+    XCTAssertTrue(nameField.waitForExistence(timeout: 8))
     settle()
   }
 
@@ -77,8 +91,10 @@ final class Tour: XCTestCase {
 
     openRecipe()
     shot("rezept")
-    find(say("Straße", "Street")).tap()
+    find(say("Landschaft", "Landscape")).tap()
     settle()
+    edit()
+    shot("rezept-bearbeiten")
     let highlights = row(say("Lichter", "Highlights"))
     scrollTo(highlights)
     highlights.tap()
@@ -115,6 +131,8 @@ final class Tour: XCTestCase {
     find(say("Änderungen zurücknehmen", "Undo changes")).tap()
     settle()
     XCTAssertFalse(app.buttons[say("Änderungen zurücknehmen", "Undo changes")].exists)
+    tapWord(say("Fertig", "Done"))
+    settle()
 
     find(say("Mehr", "More")).tap()
     settle()
@@ -131,17 +149,49 @@ final class Tour: XCTestCase {
     XCTAssertTrue("\(dial.value ?? "")".contains(say("Kopie", "copy")), "\(dial.value ?? "")")
   }
 
+  /// A new recipe from the first page on, and an edit from the dial. Leaving a new one untouched leaves nothing behind.
+  func testNew() {
+    tapWord(say("Neues Rezept", "New recipe"))
+    XCTAssertTrue(nameField.waitForExistence(timeout: 8))
+    settle()
+    shot("neu")
+    find(say("Zurück", "Back")).tap()
+    _ = find(say("Mit drei Beispielen beginnen", "Begin with three examples"))
+    settle()
+    tapWord(say("Neues Rezept", "New recipe"))
+    XCTAssertTrue(nameField.waitForExistence(timeout: 8))
+    settle()
+    nameField.tap()
+    dismissExplanation()
+    nameField.typeText("Harbour Light\n")
+    settle()
+    row(say("Lichter", "Highlights")).tap()
+    settle()
+    tapWord(say("Fertig", "Done"))
+    settle()
+    find(say("Zurück", "Back")).tap()
+    settle(1.2)
+    XCTAssertTrue("\(dial.value ?? "")".contains("Harbour Light"), "\(dial.value ?? "")")
+    shot("neu-auf-dem-rad")
+    edit()
+    shot("vom-rad-bearbeiten")
+  }
+
+  /// A fresh simulator explains its keyboard first.
+  private func dismissExplanation() {
+    let explained = app.buttons["Continue"]
+    if explained.waitForExistence(timeout: 2) { explained.tap() }
+  }
+
   func testAdd() {
     // From the empty page, without the examples.
-    find(say("Rezept hinzufügen", "Add recipe")).tap()
+    tapWord(say("Rezept importieren", "Import recipe"))
     settle()
-    shot("hinzufuegen")
+    shot("importieren")
     row(say("Text einfügen", "Paste text")).tap()
     let field = app.textViews.firstMatch
     XCTAssertTrue(field.waitForExistence(timeout: 5))
-    // A fresh simulator explains its keyboard first.
-    let explained = app.buttons["Continue"]
-    if explained.waitForExistence(timeout: 2) { explained.tap() }
+    dismissExplanation()
     field.typeText("Harbour Light\nFilm Simulation: Nostalgic Neg.\nHighlight: -1\nShadow: +1.5\nColor: +2\nGrain: weird")
     settle(1.2)
     shot("text")
@@ -210,6 +260,10 @@ final class Tour: XCTestCase {
     shot("einstellungen")
     find(say("Grün", "Green")).tap()
     settle()
+    let log = row(say("Verbindungsprotokoll kopieren", "Copy connection log"))
+    scrollTo(log)
+    log.tap()
+    _ = find(say("Kopiert", "Copied"))
     row(say("Dank und Lizenzen", "Thanks and licences")).tap()
     settle()
     shot("dank")
@@ -247,6 +301,10 @@ final class Tour: XCTestCase {
     find(say("Kamera suchen", "Find camera")).tap()
     _ = find(say("Vergleiche die sechs Ziffern", "Compare the six digits"))
     shot("kamera-koppeln")
+    // The simulated camera has its menu open at first, as the real one has after pairing.
+    _ = find(say("Tippe den Auslöser an", "Please tap the shutter button"), 15)
+    settle()
+    shot("kamera-ausloeser")
     let trial = find(say("Probe starten", "Start trial"), 15)
     settle()
     shot("kamera-probe")

@@ -17,7 +17,7 @@ if (!exported || !pods) throw new Error('usage: licences.mjs <export folder> <Po
 const found = new Map();
 const LICENCE_FILE = /^(licen[cs]e|copying)(\.(md|txt|markdown))?$/i;
 /** Packages of the repository itself. */
-const OWN = /^(FujiBridge|CameraLink)/;
+const OWN = /^(FujiBridge|CameraLink|DialTouch)/;
 
 function licenceOf(text) {
   if (/Boost Software License/i.test(text)) return 'BSL-1.0';

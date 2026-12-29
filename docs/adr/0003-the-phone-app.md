@@ -17,7 +17,7 @@ written in TypeScript in `packages/domain` and `packages/application`, the Bluet
 - `fuji-bridge` was split: `FujiBridgeCore` and `FujiBridgeBluetooth` are libraries now, and both the helper on the Mac
   and a small Expo module on the phone are built from them. There is one implementation of the Bluetooth protocol.
 - The preview is computed on the graphics chip by one shader, and a test compares it with the preview of the Mac app.
-  Fingers, names and photo meet on the UI thread; React has no part in a frame.
+  The dial turns with the system's own scrolling, and the photo follows on the UI thread; React has no part in a frame.
 - The phone writes only FS1 to FS3. C1 to C7 stay closed, because their places are proven by backups over USB, which a
   phone does not have.
 - Backups contain the camera's serial number. They stay in the app's own storage, are left out of the phone's backup, and
