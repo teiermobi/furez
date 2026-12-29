@@ -16,6 +16,7 @@ import {
   modelsMatch,
   readChecksum,
   settingsFileModel,
+  isSameBody,
   settingsFileSerial,
 } from './settings-file';
 import { DEFAULT_SETTINGS, diffSettings } from '../recipe/recipe';
@@ -47,6 +48,19 @@ describe('settings file', () => {
     expect(settingsFileSerial(file)).toBe('12345678ABCD');
     expect(modelsMatch('FUJIFILM X-E5', 'XE5')).toBe(true);
     expect(modelsMatch('X-E5', 'X-T5')).toBe(false);
+  });
+  it('knows a body whose number arrives one character short', () => {
+    const usb = syntheticSettingsFile();
+    const numbered = (number: string) => {
+      const file = usb.slice();
+      file.fill(0, 0x34, 0x54);
+      file.set(new TextEncoder().encode(number), 0x34);
+      return file;
+    };
+    expect(isSameBody(usb, usb)).toBe(true);
+    expect(isSameBody(numbered('12345678ABC'), usb)).toBe(true);
+    for (const other of ['', '1', '12345678AB', '12345678ABX', '12345678ABCE'])
+      expect(isSameBody(numbered(other), usb), other).toBe(false);
   });
 
   it('moves the checksum with the byte sum', () => {

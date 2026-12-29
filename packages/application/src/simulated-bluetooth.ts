@@ -21,6 +21,8 @@ export interface BluetoothFaults {
   damageBackup?: boolean;
 }
 
+/** The body's number in the settings file. */
+const NUMBER = { start: 0x34, end: 0x54 };
 /** A byte the body changes by itself, as real ones do. */
 const LIVE_OFFSET = 0x6e8;
 const FINDING_ID = 'sim-0001';
@@ -86,7 +88,10 @@ export class SimulatedBluetooth implements BluetoothPort {
     this.camera.touchFile([
       { offset: LIVE_OFFSET, value: ((this.camera.peekFile()[LIVE_OFFSET] ?? 0) + 1) & 0xff },
     ]);
-    const file = this.camera.peekFile();
+    // Real bodies leave out the last character of their number here.
+    const file = this.camera.peekFile().slice();
+    const end = file.subarray(NUMBER.start, NUMBER.end).indexOf(0);
+    if (end > 0) file[NUMBER.start + end - 1] = 0;
     const wire = await this.compressor.deflate(file);
     if (this.faults.damageBackup) {
       delete this.faults.damageBackup;
@@ -104,7 +109,10 @@ export class SimulatedBluetooth implements BluetoothPort {
       this.linked = false;
       return err(cameraError('DISCONNECTED', 'Die Verbindung ist abgerissen.'));
     }
-    this.camera.replaceFile(await this.compressor.inflate(wire, this.camera.peekFile().length));
+    const own = this.camera.peekFile().slice(NUMBER.start, NUMBER.end);
+    const file = await this.compressor.inflate(wire, this.camera.peekFile().length);
+    file.set(own, NUMBER.start);
+    this.camera.replaceFile(file);
     if ((this.faults.corruptRestores ?? 0) > 0) {
       this.faults.corruptRestores = (this.faults.corruptRestores ?? 1) - 1;
       this.camera.touchFile([{ offset: 0x4000, value: ((this.camera.peekFile()[0x4000] ?? 0) + 1) & 0xff }]);

@@ -10,6 +10,7 @@ import {
   err,
   isBankOffset,
   isFsNameOffset,
+  isSameBody,
   normalizeSettings,
   ok,
   patchBankSlot,
@@ -19,7 +20,6 @@ import {
   readFsSlots,
   sameUnproven,
   SETTING_NAMES,
-  settingsFileSerial,
   type BankMap,
   type Clock,
   type FsMap,
@@ -641,13 +641,12 @@ export class BluetoothService {
 
   /** USB backups of the body this file is from, with the same firmware, newest first. */
   private async usbBackups(file: Uint8Array): Promise<CameraBackup[]> {
-    const serial = settingsFileSerial(file);
     const found: CameraBackup[] = [];
     for (const { id, transport, camera } of await this.deps.backups.list()) {
       if (transport === 'bluetooth' || normalizeFirmware(camera.firmware) !== this.firmware) continue;
       const backup = await this.deps.backups.load(id);
       if (!backup || !checkFsFile(this.deps.fsMap, backup.settingsFile).ok) continue;
-      if (settingsFileSerial(backup.settingsFile) === serial) found.push(backup);
+      if (isSameBody(file, backup.settingsFile)) found.push(backup);
     }
     return found;
   }
