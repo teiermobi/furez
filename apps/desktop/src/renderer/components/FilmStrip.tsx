@@ -1,11 +1,6 @@
 import { memo, useEffect, useRef } from 'react';
-import {
-  FILM_NAMES,
-  FILM_SIMULATIONS,
-  isMonochrome,
-  type FilmSimulation,
-  type RecipeSettings,
-} from '@frs/domain';
+import { FILM_SIMULATIONS, isMonochrome, type FilmSimulation, type RecipeSettings } from '@frs/domain';
+import { useStrings } from '../lib/language';
 import { FilmFrame } from './FilmFrame';
 import { Mark } from './ui';
 
@@ -23,6 +18,7 @@ export function FilmStrip({
   settings: RecipeSettings;
   onChange: (film: FilmSimulation) => void;
 }) {
+  const t = useStrings();
   const strip = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const box = strip.current;
@@ -46,7 +42,7 @@ export function FilmStrip({
     <div
       ref={strip}
       role="radiogroup"
-      aria-label="Filmsimulation"
+      aria-label={t.recipe.film}
       className="strip flex gap-4 py-1"
       onKeyDown={(event) => {
         const all = FILM_SIMULATIONS;
@@ -78,6 +74,7 @@ const FilmChoice = memo(function FilmChoice({
   active: boolean;
   onChange: (film: FilmSimulation) => void;
 }) {
+  const name = useStrings().values.films[film];
   return (
     <button
       type="button"
@@ -92,14 +89,14 @@ const FilmChoice = memo(function FilmChoice({
       <FilmFrame
         settings={{ ...settings, filmSimulation: film }}
         grain={false}
-        title={FILM_NAMES[film]}
+        title={name}
         className={`block aspect-[3/2] w-full transition-opacity ${active ? '' : 'opacity-60 group-hover:opacity-100'}`}
       />
       <span
         className={`relative pl-[11px] text-sm whitespace-nowrap transition-colors ${active ? 'text-chalk' : 'text-faint group-hover:text-plain'}`}
       >
         <Mark on={active} className="left-0 h-3.5" />
-        {FILM_NAMES[film]}
+        {name}
       </span>
     </button>
   );

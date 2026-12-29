@@ -76,11 +76,15 @@ const config: ForgeConfig = {
       '../../packages/bridge-swift/.build/release/fuji-bridge',
       'resources/exiftool',
       'resources/oberflaeche',
+      // The texts of extendInfo in the languages of the app; macOS picks by the language of the Mac.
+      'resources/de.lproj',
+      'resources/en.lproj',
     ],
     extendInfo: {
-      NSCameraUsageDescription: 'FUREZ liest und schreibt Filmrezepte über USB in deiner Fujifilm-Kamera.',
+      NSCameraUsageDescription: 'FUREZ reads and writes film recipes in your Fujifilm camera over USB.',
       // The helper asks for Bluetooth as part of the app; without this text macOS ends it on the first use.
-      NSBluetoothAlwaysUsageDescription: 'FUREZ überträgt Filmrezepte ohne Kabel auf deine Fujifilm-Kamera.',
+      NSBluetoothAlwaysUsageDescription:
+        'FUREZ transfers film recipes to your Fujifilm camera without a cable.',
     },
     ...(signing ? { osxSign: { identity: signing } } : {}),
     ...(notarize ? { osxNotarize: notarize } : {}),

@@ -45,6 +45,8 @@ export interface LibraryDeps {
   store: RecipeStore;
   clock: Clock;
   ids: IdSource;
+  /** Names a recipe that has no name of its own. */
+  untitled?: () => string;
 }
 
 const NAME_FALLBACK = 'Neues Rezept';
@@ -65,15 +67,15 @@ export class LibraryService {
   }
 
   /** Fills an empty library with the starter recipes, once. The newest is listed first, so the first is saved last. */
-  async seedIfEmpty(): Promise<boolean> {
+  async seedIfEmpty(starters: readonly NewRecipe[] = STARTER_RECIPES): Promise<boolean> {
     if ((await this.deps.store.list()).length > 0) return false;
-    for (const starter of [...STARTER_RECIPES].reverse()) await this.deps.store.save(this.create(starter));
+    for (const starter of [...starters].reverse()) await this.deps.store.save(this.create(starter));
     return true;
   }
 
   create(input: NewRecipe): Recipe {
     return createRecipe(
-      { ...input, name: input.name.trim() || NAME_FALLBACK },
+      { ...input, name: input.name.trim() || this.untitled() },
       this.deps.clock,
       this.deps.ids,
     );
@@ -89,7 +91,7 @@ export class LibraryService {
   async update(recipe: Recipe): Promise<Recipe> {
     const next: Recipe = {
       ...recipe,
-      name: recipe.name.trim() || NAME_FALLBACK,
+      name: recipe.name.trim() || this.untitled(),
       settings: normalizeSettings(recipe.settings),
       updatedAt: this.deps.clock.now().toISOString(),
     };
@@ -102,11 +104,14 @@ export class LibraryService {
     return parsed.data;
   }
 
-  async duplicate(id: string): Promise<Recipe | undefined> {
+  async duplicate(
+    id: string,
+    nameOf = (name: string): string => `${name} (Kopie)`,
+  ): Promise<Recipe | undefined> {
     const original = await this.deps.store.get(id);
     if (!original) return undefined;
     return this.add({
-      name: `${original.name} (Kopie)`,
+      name: nameOf(original.name),
       settings: original.settings,
       notes: original.notes,
       tags: original.tags,
@@ -214,6 +219,10 @@ export class LibraryService {
     });
   }
 
+  private untitled(): string {
+    return this.deps.untitled?.() ?? NAME_FALLBACK;
+  }
+
   private previewFujirecipe(content: string): ImportPreview {
     const parsed = fromFujirecipe(content);
     if ('error' in parsed) return { format: 'fujirecipe', recipes: [], issues: [], error: parsed.error };
@@ -281,7 +290,7 @@ function baseName(fileName: string): string {
   const name = fileName
     .replace(/^.*[\\/]/, '')
     .replace(/\.(ofr\.json|fujirecipe|json|txt|jpe?g|raf|heic)$/i, '');
-  return name.trim() || NAME_FALLBACK;
+  return name.trim();
 }
 
 /** A file name without characters Finder or other systems object to. */

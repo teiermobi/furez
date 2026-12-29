@@ -15,6 +15,8 @@ export interface BluetoothFaults {
   offAfterRestore?: boolean;
   /** This many restores arrive with one byte changed. */
   corruptRestores?: number;
+  /** A menu is open for this many requests. */
+  menuOpen?: number;
   /** The next backup arrives damaged. */
   damageBackup?: boolean;
 }
@@ -134,6 +136,15 @@ export class SimulatedBluetooth implements BluetoothPort {
           'Solange das USB-Kabel steckt, gibt die Kamera über Bluetooth nichts heraus. Bitte abziehen.',
         ),
       );
+    if ((this.faults.menuOpen ?? 0) > 0) {
+      this.faults.menuOpen = (this.faults.menuOpen ?? 1) - 1;
+      return err(
+        cameraError(
+          'CAMERA_BUSY',
+          'Die Kamera gibt über Bluetooth gerade nichts heraus. Den Auslöser antippen, bis das Livebild zu sehen ist, und das USB-Kabel abziehen.',
+        ),
+      );
+    }
     return undefined;
   }
 

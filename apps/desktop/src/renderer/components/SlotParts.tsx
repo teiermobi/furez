@@ -1,8 +1,10 @@
 import { useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { describeSettings, FILM_NAMES, SETTING_NAMES, type SettingsPath } from '@frs/domain';
+import { describeSettings, type SettingsPath } from '@frs/domain';
 import type { SlotTarget } from '../../shared/api';
-import { attempt } from '../lib/api';
+import { say } from '../../shared/i18n';
+import { attempt, messageOf } from '../lib/api';
+import { useStrings } from '../lib/language';
 import { KEYS, useRecipes } from '../lib/queries';
 import { CUSTOM_SLOTS, FS_SLOTS, slotTitle, type SlotContent } from '../lib/slots';
 import { nameOf } from '../lib/places';
@@ -37,13 +39,14 @@ export function SlotsLayout({
   below?: ReactNode;
   children: ReactNode;
 }) {
+  const t = useStrings();
   const slot = useUi((state) => state.slot);
   const row = (target: SlotTarget) => (
     <SlotRow
       key={target}
       slot={target}
       entry={contents.get(target)}
-      missing={reading(target) ? 'Lese …' : offline ? 'Nicht gelesen' : 'Nicht lesbar'}
+      missing={reading(target) ? t.common.reading : offline ? t.slots.notRead : t.slots.unreadable}
     />
   );
   return (
@@ -52,10 +55,10 @@ export function SlotsLayout({
       <div className="flex min-h-0 flex-1">
         <aside
           className="scroll-area between flex w-[clamp(300px,28vw,360px)] shrink-0 flex-col gap-6 pr-4 pb-8 pl-10"
-          aria-label="Auf der Kamera"
+          aria-label={t.slots.onCamera}
         >
-          <SlotGroup title="Filmsimulations-Rad">{FS_SLOTS.map(row)}</SlotGroup>
-          <SlotGroup title="Eigene Einstellungen">{CUSTOM_SLOTS.map(row)}</SlotGroup>
+          <SlotGroup title={t.slots.dial}>{FS_SLOTS.map(row)}</SlotGroup>
+          <SlotGroup title={t.slots.custom}>{CUSTOM_SLOTS.map(row)}</SlotGroup>
           {below}
         </aside>
         <div className="scroll-area @container min-w-0 flex-1 pr-[30px] pb-16 pl-6">
@@ -85,10 +88,11 @@ function SlotRow({
   entry: SlotContent | undefined;
   missing: string;
 }) {
+  const t = useStrings();
   const slot = useUi((state) => state.slot);
   const pointAt = useUi((state) => state.pointAt);
   const active = target === slot;
-  const title = entry ? slotTitle(entry) : missing;
+  const title = entry ? slotTitle(entry, t) : missing;
   return (
     <li>
       <button
@@ -138,15 +142,17 @@ export function SlotHeader({
 
 /** Reads the slots again, for when something was changed on the camera itself. */
 export function ReadAgain({ busy, onRead }: { busy: boolean; onRead: () => void }) {
+  const t = useStrings();
   return (
     <Button tone="quiet" disabled={busy} onClick={onRead}>
-      {busy ? 'Lese …' : 'Neu lesen'}
+      {busy ? t.common.reading : t.common.readAgain}
     </Button>
   );
 }
 
 export function Reading() {
-  return <Waiting>Lese die Kamera …</Waiting>;
+  const t = useStrings();
+  return <Waiting>{t.slots.reading}</Waiting>;
 }
 
 export function SlotDetail({
@@ -161,29 +167,30 @@ export function SlotDetail({
   /** How a recipe gets there. */
   way?: WriteWay;
 }) {
+  const t = useStrings();
   const client = useQueryClient();
   const toast = useUi((state) => state.toast);
   const select = useUi((state) => state.select);
   const go = useUi((state) => state.go);
   const [choosing, setChoosing] = useState(false);
-  const rows = describeSettings(content.settings);
+  const rows = describeSettings(content.settings, t);
   const unsureGroups = new Set(content.uncertain.map(groupOf));
   const own = content.name?.trim() ?? '';
-  const name = slotTitle(content);
+  const name = slotTitle(content, t);
 
   const keep = async (): Promise<void> => {
     const reply = await attempt('library.fromSlot', {
-      name: own === '' ? `${slot} von der Kamera` : own,
+      name: own === '' ? t.recipe.fromSlot(slot) : own,
       settings: content.settings,
       slot,
     });
     if (!reply.ok) {
-      toast(reply.error.message, 'bad');
+      toast(messageOf(reply.error), 'bad');
       return;
     }
     await client.invalidateQueries({ queryKey: KEYS.recipes });
     select(reply.value.id);
-    toast(`„${reply.value.name}“ liegt jetzt in „${nameOf('library')}“`, 'good');
+    toast(t.library.kept(reply.value.name, nameOf('library', t)), 'good');
     go('library');
   };
   const open = (id: string): void => {
@@ -201,7 +208,7 @@ export function SlotDetail({
               setChoosing(true);
             }}
           >
-            Rezept nach {slot} übertragen
+            {t.slots.transferTo(slot)}
           </Button>
         )}
         {content.match ? (
@@ -211,11 +218,11 @@ export function SlotDetail({
               if (content.match) open(content.match.id);
             }}
           >
-            Rezept öffnen
+            {t.slots.openRecipe}
           </Button>
         ) : (
           <Button tone={offline ? 'plain' : 'quiet'} onClick={() => void keep()}>
-            Rezept speichern
+            {t.slots.saveRecipe}
           </Button>
         )}
       </div>
@@ -224,7 +231,7 @@ export function SlotDetail({
         <div className="flex max-w-[600px] flex-col gap-2 @min-[820px]:order-last">
           <FilmFrame
             settings={content.settings}
-            title={`${slot}: ${FILM_NAMES[content.settings.filmSimulation]}`}
+            title={`${slot}: ${t.values.films[content.settings.filmSimulation]}`}
             className="block aspect-[3/2] w-full"
           />
           <SampleSwitch />
@@ -249,15 +256,13 @@ export function SlotDetail({
           {content.uncertain.length > 0 && (
             <Note>
               <span className="text-warn">
-                Unsicher: {content.uncertain.map((path) => SETTING_NAMES[path]).join(', ')}.
+                {t.slots.unsure(content.uncertain.map((path) => t.values.settings[path]).join(', '))}
               </span>{' '}
-              {slot.startsWith('FS')
-                ? 'Wo diese Werte im FS-Slot liegen, ist für die X-E5 noch nicht bestätigt; die Anzeige kann daneben liegen, und beim Übertragen bleiben sie, wie sie sind.'
-                : 'Wo die Kamera diese Werte ablegt, ist über Bluetooth noch nicht belegt; die Anzeige kann daneben liegen. Jedes Übertragen über das Kabel belegt mehr davon.'}
+              {slot.startsWith('FS') ? t.slots.unsureFs : t.slots.unsureBluetooth}
             </Note>
           )}
           {content.issues.map((issue, index) => (
-            <Note key={index}>{issue.message}</Note>
+            <Note key={index}>{say(issue.message, t)}</Note>
           ))}
         </div>
       )}
@@ -285,14 +290,15 @@ function RecipeChooser({
   open: boolean;
   onClose: () => void;
 }) {
+  const t = useStrings();
   const recipes = useRecipes();
   const startWrite = useUi((state) => state.startWrite);
   return (
     <Sheet
       open={open}
       onClose={onClose}
-      title={`Welches Rezept nach ${slot}?`}
-      subtitle="Im nächsten Schritt siehst du, was sich ändert. Übertragen wird erst nach deiner Bestätigung."
+      title={t.slots.chooseTitle(slot)}
+      subtitle={t.slots.chooseText}
       width={680}
     >
       <ul className="flex flex-col">
@@ -310,7 +316,7 @@ function RecipeChooser({
                 {recipe.name}
               </span>
               <span className="ml-auto shrink-0 text-base text-dim transition-colors group-hover:text-accent group-focus-visible:text-accent">
-                {FILM_NAMES[recipe.settings.filmSimulation]}
+                {t.values.films[recipe.settings.filmSimulation]}
               </span>
             </button>
           </li>

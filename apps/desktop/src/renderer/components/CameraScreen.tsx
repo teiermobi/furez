@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useStrings } from '../lib/language';
 import { FurezMark } from './icons';
 
 /*
@@ -27,7 +28,7 @@ export function CameraScreen({
 }) {
   return (
     <figure
-      aria-label={`Auf der Kamera steht: ${title}`}
+      aria-label={useStrings().guide.showsLabel(title)}
       className="flex aspect-[3/2] flex-col rounded-lg border border-line px-7 py-6"
     >
       <FurezMark className="h-7 w-auto self-start text-chalk" />

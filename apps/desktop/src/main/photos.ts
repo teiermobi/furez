@@ -7,6 +7,7 @@ import { nativeImage, type NativeImage } from 'electron';
 import { ExifTool } from 'exiftool-vendored';
 import { combineLooks, measureLook, recipeFromExif, recipeFromLook, type ExifTags } from '@frs/domain';
 import type { LookResult, PhotoInfo } from '../shared/api';
+import { messages } from '../shared/i18n';
 
 /**
  * Photos in, facts out: the recipe a Fujifilm photo carries in its MakerNotes (exiftool), and tone and colour
@@ -117,7 +118,9 @@ export class PhotoReader {
           settings: exact.exifRecipe.settings,
           advice: exact.exifRecipe.advice,
           reasons: [
-            `${exact.name} wurde ${exact.exifRecipe.camera ? `mit der ${exact.exifRecipe.camera} ` : ''}aufgenommen und trägt sein Rezept in sich. Es ist exakt übernommen.`,
+            exact.exifRecipe.camera
+              ? messages.look.exact(exact.name, exact.exifRecipe.camera)
+              : messages.look.exactUnknown(exact.name),
           ],
           source: 'exif',
         },
@@ -132,7 +135,7 @@ export class PhotoReader {
   /** JPEG, long edge at most 1568 px: what the vision model reads best. */
   async forClaude(file: string): Promise<{ mediaType: 'image/jpeg'; data: string }> {
     const image = await this.image(file);
-    if (image.isEmpty()) throw new Error(`${path.basename(file)} lässt sich nicht öffnen.`);
+    if (image.isEmpty()) throw new Error(messages.app.notOpened(path.basename(file)));
     const resized = resizeLongEdge(image, CLAUDE_EDGE);
     return { mediaType: 'image/jpeg', data: resized.toJPEG(CLAUDE_QUALITY).toString('base64') };
   }

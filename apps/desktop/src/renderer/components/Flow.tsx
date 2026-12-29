@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useStrings } from '../lib/language';
 import { Icon } from './icons';
 
 /*
@@ -24,8 +25,9 @@ const WORDS: Record<StepState, string> = {
 
 /** The steps as a line of words: a check before what is done, the mark at the one that runs, softly breathing. */
 export function Steps({ labels, states }: { labels: readonly string[]; states: readonly StepState[] }) {
+  const t = useStrings();
   return (
-    <ol className="flex flex-wrap items-center gap-x-8 gap-y-2" aria-label="Ablauf">
+    <ol className="flex flex-wrap items-center gap-x-8 gap-y-2" aria-label={t.write.stepsLabel}>
       {labels.map((label, index) => {
         const state = states[index] ?? 'waiting';
         return (

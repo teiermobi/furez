@@ -1,11 +1,6 @@
 import {
-  DR_PRIORITY_NAMES,
-  DYNAMIC_RANGE_NAMES,
-  EFFECT_NAMES,
-  FILM_NAMES,
   formatKelvin,
   formatSigned,
-  WHITE_BALANCE_NAMES,
   type DynamicRange,
   type DynamicRangePriority,
   type Effect,
@@ -14,53 +9,71 @@ import {
   type SettingValue,
   type WhiteBalanceMode,
 } from '@frs/domain';
+import type { ShotFacts } from '../../shared/api';
+import { say, type Strings } from '../../shared/i18n';
 
 /** One value of a setting as a person reads it, for the write diff. */
-export function formatSetting(path: SettingsPath, value: SettingValue): string {
+export function formatSetting(path: SettingsPath, value: SettingValue, t: Strings): string {
   if (value === undefined) return '–';
   switch (path) {
     case 'filmSimulation':
-      return FILM_NAMES[value as FilmSimulation];
+      return t.values.films[value as FilmSimulation];
     case 'grain.strength':
     case 'colorChrome':
     case 'colorChromeBlue':
-      return EFFECT_NAMES[value as Effect];
+      return t.values.effects[value as Effect];
     case 'grain.size':
-      return value === 'large' ? 'Groß' : 'Klein';
+      return value === 'large' ? t.values.grainSizes.large : t.values.grainSizes.small;
     case 'whiteBalance.mode':
-      return WHITE_BALANCE_NAMES[value as WhiteBalanceMode];
+      return t.values.whiteBalance[value as WhiteBalanceMode];
     case 'whiteBalance.kelvin':
-      return formatKelvin(Number(value));
+      return formatKelvin(Number(value), t);
     case 'dynamicRange':
-      return DYNAMIC_RANGE_NAMES[value as DynamicRange];
+      return t.values.dynamicRange[value as DynamicRange];
     case 'dynamicRangePriority':
-      return DR_PRIORITY_NAMES[value as DynamicRangePriority];
+      return t.values.priority[value as DynamicRangePriority];
     default:
-      return typeof value === 'number' ? formatSigned(value) : value;
+      return typeof value === 'number' ? formatSigned(value, t) : value;
   }
 }
 
-const DATE = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'long', year: 'numeric' });
-const TIME = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' });
+/** "11. Dezember 2026", "11 December 2026" */
+export function formatDate(at: string | Date, t: Strings): string {
+  return new Date(at).toLocaleDateString(t.locale, { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+/** "14:05" */
+export function formatTime(at: string | number | Date, t: Strings): string {
+  return new Date(at).toLocaleTimeString(t.locale, { hour: '2-digit', minute: '2-digit' });
+}
 
 /** "11. Dezember 2026, 14:05" */
-export function formatDateTime(iso: string): string {
-  const date = new Date(iso);
-  return `${DATE.format(date)}, ${TIME.format(date)}`;
+export function formatDateTime(at: string, t: Strings): string {
+  return `${formatDate(at, t)}, ${formatTime(at, t)}`;
 }
 
-export function formatBytes(bytes: number): string {
+/** What an interrupted transfer was about: a slot, or the backup that was being restored, named by its date. */
+export function formatTarget(target: string, t: Strings): string {
+  return /^\d{4}-\d{2}-\d{2}T/.test(target) ? formatDateTime(target, t) : say(target, t);
+}
+
+export function formatBytes(bytes: number, t: Strings): string {
   if (bytes < 1024) return `${bytes} B`;
-  return `${(bytes / 1024).toLocaleString('de-DE', { maximumFractionDigits: 0 })} KB`;
+  return `${(bytes / 1024).toLocaleString(t.locale, { maximumFractionDigits: 0 })} KB`;
 }
 
-export const SOURCE_NAMES = {
-  manual: 'Eigenes Rezept',
-  fujirecipe: 'Importiert',
-  ofr: 'Open Fuji Recipe',
-  text: 'Aus Text',
-  exif: 'Aus Foto-Metadaten',
-  camera: 'Von der Kamera',
-  look: 'Aus Fotos berechnet',
-  claude: 'Mit Claude aus Fotos',
-} as const;
+/** Names in a row: "Schärfe, Klarheit und Körnung", "Sharpness, Clarity and Grain effect" */
+export function formatList(names: readonly string[], t: Strings): string {
+  return new Intl.ListFormat(t.locale).format(names);
+}
+
+/** What a photo says about itself; main keeps its numbers with a decimal comma. */
+export function shotFacts(facts: ShotFacts, t: Strings): ShotFacts {
+  if (t.locale.startsWith('de')) return facts;
+  return Object.fromEntries(
+    Object.entries(facts as Record<string, string>).map(([key, text]) => [
+      key,
+      text.replace(/(\d),(\d)/g, '$1.$2'),
+    ]),
+  );
+}

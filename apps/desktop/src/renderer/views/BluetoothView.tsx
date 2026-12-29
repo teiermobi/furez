@@ -2,15 +2,18 @@ import { useCallback, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { BluetoothFinding, PendingOperation } from '@frs/application';
 import { INTERFACE_FOR, type AppError, type BluetoothStatus, type BluetoothStep } from '../../shared/api';
+import { say } from '../../shared/i18n';
 import { Note, statesAt, Steps } from '../components/Flow';
+import { Marked } from '../components/Marked';
 import { ReadAgain, Reading, SlotDetail, SlotHeader, SlotsLayout } from '../components/SlotParts';
 import { Button, Crossfade, Toolbar } from '../components/ui';
 import { attempt, call, errorText, useEvent } from '../lib/api';
-import { formatDateTime } from '../lib/format';
+import { formatDateTime, formatTarget } from '../lib/format';
+import { strings, useStrings } from '../lib/language';
 import { KEYS, useCamera, useRecipes } from '../lib/queries';
 import { slotContents } from '../lib/slots';
 import { nameOf } from '../lib/places';
-import { BLUETOOTH_NAME, useUi } from '../lib/store';
+import { useUi } from '../lib/store';
 
 /*
  * Recipes without a cable. The first time is a short way of four steps: pair, send the settings back unchanged,
@@ -19,8 +22,8 @@ import { BLUETOOTH_NAME, useUi } from '../lib/store';
  */
 
 const POLL_MS = 1500;
-const WAY = ['Verbinden', 'Probe', 'Aus und ein', 'Bereit'] as const;
 
+type RunStep = Exclude<BluetoothStep, 'waiting'>;
 type Work = 'scan' | 'connect' | 'trial' | 'compare' | 'recover';
 
 /** Which page the state of things calls for. */
@@ -59,12 +62,16 @@ function pageOf(status: BluetoothStatus, hasUsbBackup: boolean, work: Work | und
 }
 
 export function BluetoothView() {
+  const t = useStrings();
+  const words = t.bluetooth;
   const client = useQueryClient();
   const go = useUi((state) => state.go);
   const toast = useUi((state) => state.toast);
   const writing = useUi((state) => state.writing);
   const [work, setWork] = useState<Work>();
-  const [step, setStep] = useState<BluetoothStep>('backup');
+  const [step, setStep] = useState<RunStep>('backup');
+  /** The camera is busy, and the app goes on asking it. */
+  const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState<AppError>();
   const [found, setFound] = useState<BluetoothFinding[]>();
   const cabled = Boolean(useCamera().data);
@@ -77,7 +84,8 @@ export function BluetoothView() {
   });
 
   const onStep = useCallback((event: { step: BluetoothStep }) => {
-    setStep(event.step);
+    setWaiting(event.step === 'waiting');
+    if (event.step !== 'waiting') setStep(event.step);
   }, []);
   useEvent('bluetooth.step', onStep);
 
@@ -85,6 +93,7 @@ export function BluetoothView() {
   const run = async (first: Work, action: () => Promise<AppError | undefined>): Promise<void> => {
     setWork(first);
     setStep('backup');
+    setWaiting(false);
     setError(undefined);
     const failure = await action();
     await client.invalidateQueries({ queryKey: KEYS.bluetooth, exact: true });
@@ -97,7 +106,7 @@ export function BluetoothView() {
     setWork('compare');
     const reply = await attempt('bluetooth.confirm');
     if (!reply.ok) return reply.error;
-    toast('Bluetooth ist bereit', 'good');
+    toast(strings().bluetooth.ready, 'good');
     return undefined;
   };
   const connectTo = async (id: string): Promise<AppError | undefined> => {
@@ -131,7 +140,7 @@ export function BluetoothView() {
   const recover = (operation: PendingOperation): Promise<void> =>
     run('recover', async () => {
       const reply = await attempt('bluetooth.recover', { operationId: operation.id });
-      if (reply.ok) toast('Backup zurückgespielt und geprüft', 'good');
+      if (reply.ok) toast(strings().recovery.done, 'good');
       return reply.ok ? undefined : reply.error;
     });
   const dismiss = (operation: PendingOperation): Promise<void> =>
@@ -148,23 +157,25 @@ export function BluetoothView() {
   const hasUsbBackup = backups.data?.some((entry) => entry.transport !== 'bluetooth') ?? true;
   const page = status.data && pageOf(status.data, hasUsbBackup, work);
   const at = page && WAY_INDEX[page];
-  const cable = cabled && (
-    <Note tone="warn">
-      Das USB-Kabel steckt noch. Solange gibt die Kamera über Bluetooth nichts heraus. Bitte abziehen.
-    </Note>
+  const { connect: first, trial, offOn, ready } = words.steps;
+  const way = [first, trial, offOn, ready];
+  const cable = cabled ? (
+    <Note tone="warn">{words.cable}</Note>
+  ) : (
+    waiting && <Note tone="warn">{words.waitingText}</Note>
   );
   // The note about the cable already says it.
   const told = cabled && error?.kind === 'CAMERA_BUSY';
-  const failure = error && !told && work === undefined && <Note tone="warn">{error.message}</Note>;
+  const failure = error && !told && work === undefined && <Note tone="warn">{say(error.message, t)}</Note>;
 
   return (
     <div className="flex h-full flex-col">
-      <Toolbar title={BLUETOOTH_NAME} line="Rezepte ohne Kabel übertragen">
+      <Toolbar title={t.camera.bluetooth} line={words.line}>
         {page === 'ready' && <ReadButton />}
         {/* Not while the camera has to switch itself off: letting go here would look the same. */}
         {status.data?.camera && page !== 'switchOff' && (
           <Button tone="quiet" disabled={work !== undefined} onClick={() => void disconnect()}>
-            Trennen
+            {words.disconnect}
           </Button>
         )}
         <Button
@@ -174,7 +185,7 @@ export function BluetoothView() {
             go('camera');
           }}
         >
-          Zurück
+          {t.common.back}
         </Button>
       </Toolbar>
       {page === 'ready' && status.data?.camera ? (
@@ -183,21 +194,17 @@ export function BluetoothView() {
         <div className="scroll-area min-h-0 flex-1">
           <Crossfade id={page ?? 'reading'}>
             <div className="flex max-w-[880px] flex-col gap-11 page pt-4 pb-14">
-              {at !== undefined && <Steps labels={WAY} states={statesAt(WAY.length, at)} />}
+              {at !== undefined && <Steps labels={way} states={statesAt(way.length, at)} />}
 
               {status.isError && <Note tone="warn">{errorText(status.error)}</Note>}
 
               {page === 'power' && status.data && <Power power={status.data.power} />}
 
-              {page === 'running' && (
-                <Part title="Die Übertragung läuft noch">
-                  Kamera eingeschaltet lassen und nicht bedienen.
-                </Part>
-              )}
+              {page === 'running' && <Part title={words.runningTitle}>{t.write.keepOn}</Part>}
 
               {page === 'backupFirst' && (
                 <Part
-                  title="Zuerst ein Backup über das Kabel"
+                  title={words.backupTitle}
                   action={
                     <Button
                       tone="primary"
@@ -205,21 +212,20 @@ export function BluetoothView() {
                         go('camera');
                       }}
                     >
-                      Zu „{nameOf('camera')}“
+                      {t.slots.goTo(nameOf('camera', t))}
                     </Button>
                   }
                 >
-                  Bluetooth braucht einen sicheren Stand, zu dem du immer zurückkannst. Schließe die Kamera
-                  einmal per USB an und wähle dort „Jetzt sichern“.
+                  {words.backupText}
                 </Part>
               )}
 
               {(page === 'connect' || page === 'switchOn') &&
                 (work === 'connect' || work === 'compare' ? (
-                  <Connecting comparing={work === 'compare'} paired={page === 'switchOn'} />
+                  <Connecting waiting={waiting} comparing={work === 'compare'} paired={page === 'switchOn'} />
                 ) : (
                   <Part
-                    title={page === 'switchOn' ? 'Jetzt wieder einschalten' : 'Kamera verbinden'}
+                    title={page === 'switchOn' ? words.onTitle : words.connectTitle}
                     action={
                       <Button
                         tone="primary"
@@ -227,12 +233,12 @@ export function BluetoothView() {
                         onClick={() => void search()}
                       >
                         {work === 'scan'
-                          ? 'Suche …'
+                          ? t.common.searching
                           : page === 'switchOn'
-                            ? 'Verbinden und vergleichen'
+                            ? words.onAgain
                             : found
-                              ? 'Noch einmal suchen'
-                              : 'Kamera suchen'}
+                              ? words.searchAgain
+                              : words.search}
                       </Button>
                     }
                     more={
@@ -245,15 +251,13 @@ export function BluetoothView() {
                       </>
                     }
                   >
-                    {page === 'switchOn'
-                      ? 'Die Verbindung ist getrennt. Schalte die Kamera ein und warte, bis das Bild da ist. Die App verbindet sich neu und vergleicht noch einmal.'
-                      : `Deine ${INTERFACE_FOR.model} nimmt Rezepte auch über Bluetooth. Vor jedem Übertragen entsteht ein Backup, danach wird jedes Byte verglichen.`}
+                    {page === 'switchOn' ? words.onText : words.connectText(INTERFACE_FOR.model)}
                   </Part>
                 ))}
 
               {page === 'pending' && status.data?.pending && (
                 <Part
-                  title="Unvollständiger Vorgang"
+                  title={t.recovery.title}
                   action={
                     <>
                       <Button
@@ -261,14 +265,14 @@ export function BluetoothView() {
                         disabled={work !== undefined || cabled}
                         onClick={() => status.data.pending && void recover(status.data.pending)}
                       >
-                        {work === 'recover' ? 'Spiele zurück …' : 'Backup zurückspielen'}
+                        {work === 'recover' ? t.recovery.puttingBack : t.recovery.putBack}
                       </Button>
                       <Button
                         tone="quiet"
                         disabled={work !== undefined}
                         onClick={() => status.data.pending && void dismiss(status.data.pending)}
                       >
-                        Kamera so lassen
+                        {t.recovery.leave}
                       </Button>
                     </>
                   }
@@ -279,22 +283,23 @@ export function BluetoothView() {
                     </>
                   }
                 >
-                  {status.data.pending.target} wurde am {formatDateTime(status.data.pending.startedAt)}{' '}
-                  unterbrochen. Unmittelbar davor hat die App alle Einstellungen gesichert. Dieses Backup
-                  jetzt zurückspielen?
+                  {words.pendingText(
+                    formatTarget(status.data.pending.target, t),
+                    formatDateTime(status.data.pending.startedAt, t),
+                  )}
                 </Part>
               )}
 
               {page === 'trial' && (
                 <Part
-                  title="Zuerst eine Probe"
+                  title={words.trialTitle}
                   action={
                     <Button
                       tone="primary"
                       disabled={work !== undefined || cabled}
                       onClick={() => void tryOut()}
                     >
-                      {work === 'trial' ? 'Probe läuft …' : 'Probe starten'}
+                      {work === 'trial' ? words.trialRunning : words.trialStart}
                     </Button>
                   }
                   more={
@@ -305,22 +310,15 @@ export function BluetoothView() {
                     </>
                   }
                 >
-                  Die App sichert alle Einstellungen der Kamera und schickt sie genau so zurück. Danach liest
-                  sie noch einmal und vergleicht. An deinen Rezepten ändert sich nichts.
+                  {words.trialText}
                 </Part>
               )}
 
-              {page === 'switchOff' && (
-                <Part title="Kamera ausschalten">
-                  Die Probe kam unverändert zurück. Jetzt zeigt sich, ob die Kamera das auch nach dem
-                  Einschalten so behält. Schalte sie aus; hier geht es dann von selbst weiter. Wenn nicht,
-                  nimm den Akku kurz heraus.
-                </Part>
-              )}
+              {page === 'switchOff' && <Part title={words.offTitle}>{words.offText}</Part>}
 
               {page === 'compare' && (
                 <Part
-                  title="Noch einmal vergleichen"
+                  title={words.compareTitle}
                   action={
                     <>
                       <Button
@@ -328,14 +326,14 @@ export function BluetoothView() {
                         disabled={work !== undefined || cabled}
                         onClick={() => void run('compare', compare)}
                       >
-                        {work === 'compare' ? 'Vergleiche …' : 'Vergleichen'}
+                        {work === 'compare' ? words.comparing : words.compare}
                       </Button>
                       <Button
                         tone="quiet"
                         disabled={work !== undefined || cabled}
                         onClick={() => void tryOut()}
                       >
-                        {work === 'trial' ? 'Probe läuft …' : 'Probe wiederholen'}
+                        {work === 'trial' ? words.trialRunning : words.trialAgain}
                       </Button>
                     </>
                   }
@@ -347,15 +345,13 @@ export function BluetoothView() {
                     </>
                   }
                 >
-                  Die Kamera war aus und ist wieder da. Stehen dieselben Einstellungen darin wie nach der
-                  Probe, ist Bluetooth bereit.
+                  {words.compareText}
                 </Part>
               )}
 
               {page !== undefined && page !== 'power' && (
                 <p className="max-w-[72ch] text-sm text-faint">
-                  Nur für die {INTERFACE_FOR.model} mit Firmware {INTERFACE_FOR.firmware}. Bluetooth ist noch
-                  ein Test: Über das Kabel geht alles wie gewohnt weiter.
+                  {words.onlyFor(INTERFACE_FOR.model, INTERFACE_FOR.firmware)}
                 </p>
               )}
             </div>
@@ -391,71 +387,55 @@ function Part({
   );
 }
 
-function Connecting({ comparing, paired }: { comparing: boolean; paired: boolean }) {
-  if (comparing)
-    return (
-      <Part title="Vergleiche …">
-        Die App liest die Einstellungen der Kamera und vergleicht sie mit der Probe.
-      </Part>
-    );
-  if (paired) return <Part title="Verbinde …">Kamera eingeschaltet lassen.</Part>;
-  return (
-    <Part title="Vergleiche die sechs Ziffern">
-      Beim ersten Mal zeigen Mac und Kamera denselben Code. Stimmt er überein, bestätige ihn auf beiden.
-      Später verbindet sich die Kamera ohne Code, und dieser Schritt ist nach ein paar Sekunden vorbei.
-    </Part>
-  );
+function Connecting({
+  waiting,
+  comparing,
+  paired,
+}: {
+  waiting: boolean;
+  comparing: boolean;
+  paired: boolean;
+}) {
+  const { bluetooth: words } = useStrings();
+  if (waiting) return <Part title={words.waitingTitle}>{words.waitingText}</Part>;
+  if (comparing) return <Part title={words.comparing}>{words.comparingText}</Part>;
+  if (paired) return <Part title={words.connecting}>{words.connectingText}</Part>;
+  return <Part title={words.pairingTitle}>{words.pairingText}</Part>;
 }
 
 function PairingSteps() {
-  const steps: ReactNode[] = [
-    'USB-Kabel abziehen und die Kamera einschalten.',
-    <>
-      <Key>DISP/BACK</Key> gedrückt halten, bis das Bluetooth-Menü erscheint. <Key>Bluetooth EIN/AUS</Key>{' '}
-      muss auf EIN stehen.
-    </>,
-    <>
-      <Key>KOPPLUNG</Key> wählen und <Key>MENU/OK</Key> drücken. War die Kamera schon einmal mit diesem Mac
-      verbunden, genügt es, sie einzuschalten.
-    </>,
-  ];
+  const { pairing } = useStrings().bluetooth;
   return (
     <ol className="flex flex-col gap-4">
-      {steps.map((step, index) => (
+      {pairing.map((step, index) => (
         <li key={index} className="flex items-baseline gap-5 text-md">
           <span className="w-3 shrink-0 text-faint">{index + 1}</span>
-          <span className="max-w-[60ch] text-dim">{step}</span>
+          <span className="max-w-[60ch] text-dim">
+            <Marked text={step} />
+          </span>
         </li>
       ))}
     </ol>
   );
 }
 
-function Key({ children }: { children: ReactNode }) {
-  return <span className="font-medium text-chalk">{children}</span>;
-}
-
 function Found({ cameras, onConnect }: { cameras: BluetoothFinding[]; onConnect: (id: string) => void }) {
-  if (cameras.length === 0)
-    return (
-      <Note>
-        Keine Kamera gefunden. Steht an der Kamera KOPPLUNG auf dem Bildschirm? Ist sie gerade mit dem Telefon
-        verbunden, schalte dort Bluetooth kurz aus.
-      </Note>
-    );
+  const t = useStrings();
+  const { bluetooth: words } = t;
+  if (cameras.length === 0) return <Note>{words.noneFound}</Note>;
   return (
-    <ul className="flex w-full max-w-[560px] flex-col gap-2" aria-label="Gefundene Kameras">
+    <ul className="flex w-full max-w-[560px] flex-col gap-2" aria-label={words.found}>
       {cameras.map((camera) => (
         <li key={camera.id} className="flex items-center justify-between">
           <span className="text-md font-medium text-chalk">
-            {camera.model.startsWith('Fujifilm') ? camera.model : `Fujifilm ${camera.model}`}
+            {camera.model.startsWith('Fujifilm') ? say(camera.model, t) : `Fujifilm ${camera.model}`}
           </span>
           <Button
             onClick={() => {
               onConnect(camera.id);
             }}
           >
-            Verbinden
+            {words.connect}
           </Button>
         </li>
       ))}
@@ -464,45 +444,29 @@ function Found({ cameras, onConnect }: { cameras: BluetoothFinding[]; onConnect:
 }
 
 function Interrupted({ operation }: { operation: PendingOperation }) {
-  return (
-    <Note>
-      {operation.target} wurde unterbrochen. Nach dem Verbinden kannst du das Backup von davor zurückspielen.
-    </Note>
-  );
+  const t = useStrings();
+  return <Note>{t.bluetooth.pendingNote(formatTarget(operation.target, t))}</Note>;
 }
 
-const RUN = ['Sichern', 'Übertragen', 'Prüfen'] as const;
-const RUN_INDEX: Record<BluetoothStep, number> = { backup: 0, write: 1, verify: 2 };
+const RUN_INDEX: Record<RunStep, number> = { backup: 0, write: 1, verify: 2 };
 
-function Running({ step }: { step: BluetoothStep }) {
+function Running({ step }: { step: RunStep }) {
+  const { steps, keepOn } = useStrings().write;
+  const run = [steps.backup, steps.write, steps.verify];
   return (
     <div className="flex flex-col gap-3">
-      <Steps labels={RUN} states={statesAt(RUN.length, RUN_INDEX[step])} />
-      <p className="text-base text-dim">Kamera eingeschaltet lassen und nicht bedienen.</p>
+      <Steps labels={run} states={statesAt(run.length, RUN_INDEX[step])} />
+      <p className="text-base text-dim">{keepOn}</p>
     </div>
   );
 }
 
 function Power({ power }: { power: BluetoothStatus['power'] }) {
-  if (power === 'denied')
-    return (
-      <Part title="FUREZ darf Bluetooth nicht benutzen">
-        Erlaube es in den Systemeinstellungen unter Datenschutz & Sicherheit › Bluetooth und starte FUREZ neu.
-      </Part>
-    );
-  if (power === 'unknown')
-    return (
-      <Part title="Bluetooth startet">
-        Fragt macOS, ob FUREZ Bluetooth verwenden darf, wähle „Erlauben“. Es geht dann von selbst weiter.
-      </Part>
-    );
-  return (
-    <Part title={power === 'off' ? 'Bluetooth ist ausgeschaltet' : 'Dieser Mac hat kein Bluetooth'}>
-      {power === 'off'
-        ? 'Schalte es im Kontrollzentrum des Mac ein. Es geht dann von selbst weiter.'
-        : 'Rezepte gehen über das Kabel in die Kamera.'}
-    </Part>
-  );
+  const { bluetooth: words } = useStrings();
+  if (power === 'denied') return <Part title={words.deniedTitle}>{words.deniedText}</Part>;
+  if (power === 'unknown') return <Part title={words.startsTitle}>{words.startsText}</Part>;
+  if (power === 'off') return <Part title={words.offMacTitle}>{words.offMacText}</Part>;
+  return <Part title={words.noneTitle}>{words.noneText}</Part>;
 }
 
 function ReadButton() {
@@ -516,6 +480,7 @@ function ReadButton() {
 
 /** Bluetooth is ready: the camera's slots, as over the cable. */
 function Slots({ paused, cable }: { paused: boolean; cable: ReactNode }) {
+  const t = useStrings();
   const slot = useUi((state) => state.slot);
   const recipes = useRecipes();
   const slots = useQuery({
@@ -542,7 +507,7 @@ function Slots({ paused, cable }: { paused: boolean; cable: ReactNode }) {
             <>
               <p className="text-base text-warn">{errorText(slots.error)}</p>
               <Button className="w-fit" onClick={() => void slots.refetch()}>
-                Erneut lesen
+                {t.common.retry}
               </Button>
             </>
           ) : (

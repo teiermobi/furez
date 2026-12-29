@@ -1,16 +1,14 @@
 import { useRef, useState, type PointerEvent } from 'react';
 import type { RecipeSettings } from '@frs/domain';
+import { useStrings } from '../lib/language';
 import { detailSpan, type PhotoView } from '../lib/photo';
 import { Choice } from './Choice';
 import { FilmFrame } from './FilmFrame';
 import { SampleSwitch } from './SampleSwitch';
 import { Crossfade } from './ui';
 
-const MODES = [
-  { value: 'whole', label: 'Ganz' },
-  { value: 'detail', label: 'Detail' },
-] as const;
-type Mode = (typeof MODES)[number]['value'];
+const MODES = ['whole', 'detail'] as const;
+type Mode = (typeof MODES)[number];
 
 /** A click moves less than this; more is a drag. */
 const CLICK_SLOP_PX = 4;
@@ -21,6 +19,7 @@ const clamp = (value: number, low: number, high: number): number => Math.min(hig
  * Click to look closer at that spot, drag to move around, click again to see it whole.
  */
 export function Loupe({ settings, title }: { settings: RecipeSettings; title: string }) {
+  const { photo } = useStrings();
   const frame = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<Mode>('whole');
   const [view, setView] = useState<PhotoView>({ zoom: 0, focus: { x: 0.5, y: 0.5 } });
@@ -96,9 +95,9 @@ export function Loupe({ settings, title }: { settings: RecipeSettings; title: st
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-8">
         <Choice
-          label="Ausschnitt"
+          label={photo.view}
           value={mode}
-          options={MODES}
+          options={MODES.map((value) => ({ value, label: photo[value] }))}
           onChange={(next) => {
             if (next !== mode) zoomTo(next);
           }}

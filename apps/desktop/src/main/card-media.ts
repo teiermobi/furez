@@ -13,6 +13,7 @@ import {
   type CameraFile,
   type MediaPort,
 } from '@frs/application';
+import { messages } from '../shared/i18n';
 
 /*
  * A memory card as macOS mounts it, from the Mac's card reader or any other. The photos are in DCIM/<folder>/, as
@@ -121,7 +122,7 @@ export class FolderMedia implements MediaPort {
       );
       return ok(new Uint8Array(await readFile(out)));
     } catch (error) {
-      return err(this.failure(error, 'Kein Vorschaubild für diese Datei.'));
+      return err(this.failure(error, messages.shots.noThumbnail));
     } finally {
       await rm(temp, { recursive: true, force: true });
     }
@@ -138,7 +139,7 @@ export class FolderMedia implements MediaPort {
       const { bytesRead } = await handleOnDisk.read(buffer, 0, wanted, offset);
       return ok(new Uint8Array(buffer.buffer, buffer.byteOffset, bytesRead));
     } catch (error) {
-      return err(this.failure(error, 'Die Datei lässt sich nicht lesen.'));
+      return err(this.failure(error, messages.shots.unreadable));
     } finally {
       await handleOnDisk?.close();
     }
@@ -152,7 +153,7 @@ export class FolderMedia implements MediaPort {
       await copyFile(file, path.join(folder, name), constants.COPYFILE_EXCL);
       return ok(name);
     } catch (error) {
-      return err(this.failure(error, 'Die Datei ließ sich nicht kopieren.'));
+      return err(this.failure(error, messages.shots.notCopied));
     }
   }
 
@@ -170,7 +171,7 @@ export class FolderMedia implements MediaPort {
     if (!header.ok) return header;
     const embedded = rafPreview(header.value);
     if (!embedded || embedded.length > MAX_EMBEDDED)
-      return err(cameraError('MEDIA_NOT_FOUND', 'Die RAW-Datei enthält kein Vorschaubild.'));
+      return err(cameraError('MEDIA_NOT_FOUND', messages.shots.rawWithout));
     const bytes = new Uint8Array(embedded.length);
     for (let done = 0; done < embedded.length;) {
       const part = await this.read(handle, embedded.offset + done, embedded.length - done);
@@ -183,11 +184,11 @@ export class FolderMedia implements MediaPort {
   }
 
   private gone(): CameraError {
-    return cameraError('MEDIA_UNAVAILABLE', 'Die Karte ist nicht mehr da. Wurde sie ausgeworfen?');
+    return cameraError('MEDIA_UNAVAILABLE', messages.shots.cardEjected);
   }
 
   private missing(): CameraError {
-    return cameraError('MEDIA_NOT_FOUND', 'Diese Aufnahme ist nicht mehr auf der Karte.');
+    return cameraError('MEDIA_NOT_FOUND', messages.shots.shotGone);
   }
 
   /** A card pulled out mid-read stops all reading; a single file gone or unreadable does not. */

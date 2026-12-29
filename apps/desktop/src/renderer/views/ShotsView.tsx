@@ -10,21 +10,21 @@ import {
   type RefObject,
 } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { diffSettings, FILM_NAMES, SETTING_NAMES, type Recipe, type RecipeSettings } from '@frs/domain';
+import { diffSettings, type Recipe, type RecipeSettings } from '@frs/domain';
 import { matchRecipe, type RecipeMatch, type ShotFormat } from '@frs/application';
 import type { AppChoice, ShotView } from '../../shared/api';
+import { say, type Strings } from '../../shared/i18n';
 import { Choice } from '../components/Choice';
 import { Waiting } from '../components/Flow';
 import { Icon } from '../components/icons';
 import { Button, Empty, Mark, Menu, Toolbar } from '../components/ui';
 import { UsbModeGuide } from '../components/UsbModeGuide';
-import { attempt, call, errorText, useEvent } from '../lib/api';
-import { formatDateTime, formatSetting } from '../lib/format';
+import { attempt, call, errorText, messageOf, useEvent } from '../lib/api';
+import { formatDateTime, formatSetting, shotFacts } from '../lib/format';
+import { useStrings } from '../lib/language';
 import { KEYS, shotDetails, useCamera, useRecipes, useShots, useShotSource } from '../lib/queries';
 import { nameOf, placeOf } from '../lib/places';
 import { useUi } from '../lib/store';
-
-const PLACE = placeOf('shots');
 
 /*
  * The card as a contact sheet, the camera's or one in the Mac's card reader: every shot one frame, newest first,
@@ -33,13 +33,6 @@ const PLACE = placeOf('shots');
  * copies the files to the Mac first.
  */
 
-const FORMAT_LABELS: Record<ShotFormat, string> = {
-  raw: 'RAW',
-  jpeg: 'JPEG',
-  heif: 'HEIF',
-  tiff: 'TIFF',
-  movie: 'Video',
-};
 const FORMAT_ORDER: readonly ShotFormat[] = ['raw', 'jpeg', 'heif', 'tiff', 'movie'];
 const FORMATS_KEY = 'frs.shotFormats';
 const APP_KEY = 'frs.openWith';
@@ -59,28 +52,24 @@ function savedFormats(): ShotFormat[] {
   return ['raw'];
 }
 
-const DAY = new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
-const DAY_YEAR = new Intl.DateTimeFormat('de-DE', {
-  weekday: 'long',
-  day: 'numeric',
-  month: 'long',
-  year: 'numeric',
-});
-
-function dayOf(takenAt: string | undefined, now: Date): string {
-  if (!takenAt) return 'Ohne Datum';
+function dayOf(takenAt: string | undefined, now: Date, t: Strings): string {
+  if (!takenAt) return t.shots.noDate;
   const date = new Date(takenAt);
   const midnight = (value: Date): number =>
     new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
   const days = Math.round((midnight(now) - midnight(date)) / 86_400_000);
-  if (days === 0) return 'Heute';
-  if (days === 1) return 'Gestern';
-  return (date.getFullYear() === now.getFullYear() ? DAY : DAY_YEAR).format(date);
+  if (days === 0) return t.shots.today;
+  if (days === 1) return t.shots.yesterday;
+  return date.toLocaleDateString(t.locale, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+  });
 }
 
-const count = (value: number, one: string, many: string): string => `${value} ${value === 1 ? one : many}`;
-
 export function ShotsView() {
+  const t = useStrings();
   const { source, sources, ready } = useShotSource();
   const choose = useUi((state) => state.chooseShotSource);
   const shots = useShots(source.id, ready);
@@ -155,11 +144,11 @@ export function ShotsView() {
     const now = new Date();
     const groups = new Map<string, ShotView[]>();
     for (const shot of visible) {
-      const day = dayOf(shot.takenAt, now);
+      const day = dayOf(shot.takenAt, now, t);
       groups.set(day, [...(groups.get(day) ?? []), shot]);
     }
     return [...groups];
-  }, [visible]);
+  }, [visible, t]);
 
   const sheet = useRef<HTMLDivElement>(null);
   const openerRef = useRef<() => void>(undefined);
@@ -188,13 +177,14 @@ export function ShotsView() {
   };
 
   const data = shots.data;
+  const place = placeOf('shots', t);
   return (
     <div className="flex h-full flex-col">
       <Toolbar
-        line={PLACE.line}
+        line={place.line}
         title={
           <>
-            {PLACE.name}
+            {place.name}
             {data?.state === 'ready' && all.length > 0 && (
               <span className="ml-3 text-lg font-normal text-faint">{all.length}</span>
             )}
@@ -208,26 +198,29 @@ export function ShotsView() {
             void shots.refetch();
           }}
         >
-          {shots.isFetching && data ? 'Lese …' : 'Neu lesen'}
+          {shots.isFetching && data ? t.common.reading : t.common.readAgain}
         </Button>
       </Toolbar>
       {(sources.length > 1 || present.length > 1) && (
         <div className="flex shrink-0 flex-wrap items-center gap-x-14 gap-y-1 px-10 pb-5">
           {sources.length > 1 && (
             <Choice
-              label="Lesen von"
+              label={t.shots.readFrom}
               value={source.id}
-              options={sources.map((entry) => ({ value: entry.id, label: entry.name }))}
+              options={sources.map((entry) => ({
+                value: entry.id,
+                label: entry.name ?? (entry.kind === 'camera' ? t.shots.camera : t.shots.card),
+              }))}
               onChange={choose}
             />
           )}
           {present.length > 1 && (
             <Choice
-              label="Nur Aufnahmen in diesem Format"
+              label={t.shots.onlyFormat}
               value={filter}
               options={[
-                { value: 'all', label: 'Alle' },
-                ...present.map((format) => ({ value: format, label: FORMAT_LABELS[format] })),
+                { value: 'all', label: t.shots.all },
+                ...present.map((format) => ({ value: format, label: t.shots.formats[format] })),
               ]}
               onChange={setFilter}
             />
@@ -237,48 +230,39 @@ export function ShotsView() {
 
       {shots.isPending ? (
         <div className="px-10 pt-4">
-          <Waiting>Lese die Karte …</Waiting>
+          <Waiting>{t.shots.reading}</Waiting>
         </div>
       ) : shots.isError ? (
-        <Empty title="Die Karte lässt sich nicht lesen">
+        <Empty title={t.shots.unreadable}>
           <p>{errorText(shots.error)}</p>
           <Button className="mt-4" onClick={() => void shots.refetch()}>
-            Erneut lesen
+            {t.common.retry}
           </Button>
         </Empty>
       ) : data?.state === 'noCamera' ? (
-        <Empty title="Keine Kamera verbunden">
-          Schließe die Kamera per USB-C an, oder steck ihre Speicherkarte in einen Kartenleser am Mac. Die
-          Aufnahmen erscheinen hier, die neuesten zuerst, als RAW und JPEG so, wie sie auf der Karte liegen.
-        </Empty>
+        <Empty title={t.shots.noCameraTitle}>{t.shots.noCameraText}</Empty>
       ) : data?.state === 'unavailable' ? (
-        <Empty title={source.kind === 'card' ? 'Die Karte ist nicht mehr da' : 'Keine Aufnahmen zu sehen'}>
-          {data.message}
+        <Empty title={source.kind === 'card' ? t.shots.cardGone : t.shots.nothingToSee}>
+          {data.message && say(data.message, t)}
         </Empty>
       ) : all.length === 0 ? (
         source.kind === 'card' ? (
-          <Empty title="Auf der Karte sind keine Aufnahmen">
-            Im Ordner DCIM von {source.volume ?? source.name} liegen keine Fotos oder Filme.
+          <Empty title={t.shots.noneTitle}>
+            {t.shots.noneText(source.volume ?? source.name ?? t.shots.card)}
           </Empty>
         ) : camera.data?.usbModeOk ? (
           // Measured on the X-E5: in the mode for settings the camera lists no files at all, card or not.
           <div className="scroll-area flex-1">
             <div className="page flex max-w-[790px] flex-col gap-3 pt-8 pb-16">
-              <h2 className="text-lg font-medium text-chalk">
-                In diesem Modus zeigt die Kamera keine Aufnahmen
-              </h2>
-              <p className="max-w-[60ch] text-md text-dim">
-                Im Verbindungsmodus USB RAW-KONV./SICHER. gibt sie nur ihre Einstellungen frei. Für die Fotos
-                stellst du auf USB-KARTENLESER um, oder du steckst die Speicherkarte in einen Kartenleser am
-                Mac.
-              </p>
+              <h2 className="text-lg font-medium text-chalk">{t.shots.modeTitle}</h2>
+              <p className="max-w-[60ch] text-md text-dim">{t.shots.modeText}</p>
               <div className="pt-3">
                 <UsbModeGuide target="cardReader" plugged />
               </div>
             </div>
           </div>
         ) : (
-          <Empty title="Die Karte ist leer">Sobald du fotografierst, erscheinen die Aufnahmen hier.</Empty>
+          <Empty title={t.shots.emptyTitle}>{t.shots.emptyText}</Empty>
         )
       ) : (
         <div key={source.id} className="flex min-h-0 flex-1">
@@ -286,7 +270,7 @@ export function ShotsView() {
             ref={sheet}
             tabIndex={0}
             role="listbox"
-            aria-label="Aufnahmen auf der Karte"
+            aria-label={t.shots.list}
             aria-multiselectable="true"
             onKeyDown={onKey}
             className="scroll-area between min-w-0 flex-1 outline-none"
@@ -296,7 +280,7 @@ export function ShotsView() {
                 <section key={day} className="flex flex-col gap-3 [content-visibility:auto]">
                   <h2 className="flex items-baseline gap-3 text-base">
                     <span className="font-medium text-plain">{day}</span>
-                    <span className="text-faint">{count(entries.length, 'Aufnahme', 'Aufnahmen')}</span>
+                    <span className="text-faint">{t.shots.count(entries.length)}</span>
                   </h2>
                   <ul className="grid grid-cols-[repeat(auto-fill,minmax(178px,1fr))] gap-x-5 gap-y-7">
                     {entries.map((shot) => (
@@ -356,11 +340,12 @@ function neighbour(sheet: HTMLElement | null, id: string, key: string): string |
 function filmLine(
   shot: ShotView,
   match: RecipeMatch | undefined,
+  t: Strings,
 ): { name: string; known: boolean } | undefined {
   // "≈" marks a recipe the shot comes close to but does not match exactly.
   if (match) return { name: `${match.differences > 0 ? '≈ ' : ''}${match.recipe.name}`, known: true };
   const look = shot.meta?.look;
-  return look ? { name: FILM_NAMES[look.settings.filmSimulation], known: false } : undefined;
+  return look ? { name: t.values.films[look.settings.filmSimulation], known: false } : undefined;
 }
 
 /** One shot on the contact sheet: the picture, its name and formats, and the recipe. */
@@ -377,7 +362,8 @@ const Frame = memo(function Frame({
   primary: boolean;
   onPick: (id: string, mode: 'only' | 'toggle' | 'range') => void;
 }) {
-  const film = filmLine(shot, match);
+  const t = useStrings();
+  const film = filmLine(shot, match, t);
   return (
     <li className="min-w-0">
       <button
@@ -409,7 +395,7 @@ const Frame = memo(function Frame({
               {shot.base}
             </span>
             <span className="ml-auto shrink-0 text-xs text-faint">
-              {shot.files.map((file) => FORMAT_LABELS[file.format]).join(' ')}
+              {shot.files.map((file) => t.shots.formats[file.format]).join(' ')}
             </span>
           </span>
           <span className={`h-[18px] truncate text-xs ${film?.known ? 'text-dim' : 'text-faint'}`}>
@@ -433,13 +419,14 @@ function Picture({
   formats: readonly ShotFormat[];
   className?: string;
 }) {
+  const t = useStrings();
   return (
     <span className={`photo relative block aspect-[3/2] w-full bg-raised ${className}`}>
       {src ? (
         <FadeImage key={src} src={src} label={label} />
       ) : (
         <span className="absolute inset-0 flex items-center justify-center text-sm text-faint">
-          {formats.includes('movie') ? 'Video' : ''}
+          {formats.includes('movie') ? t.shots.formats.movie : ''}
         </span>
       )}
     </span>
@@ -477,6 +464,7 @@ function Inspector({
   matches: ReadonlyMap<string, RecipeMatch>;
   openerRef: RefObject<(() => void) | undefined>;
 }) {
+  const t = useStrings();
   const details = useQuery({
     queryKey: shotDetails(source, primary?.id),
     queryFn: () => call('shots.details', { source, id: primary?.id ?? '' }),
@@ -486,13 +474,13 @@ function Inspector({
   if (!primary) return null;
   const single = shots.length <= 1;
   const meta = details.data?.meta ?? primary.meta;
-  const facts = meta?.facts;
+  const facts = meta?.facts && shotFacts(meta.facts, t);
   const factLine = facts
     ? [facts.exposure, facts.aperture, facts.iso, facts.focal, facts.compensation].filter(Boolean)
     : [];
   return (
     <aside
-      aria-label="Ausgewählte Aufnahme"
+      aria-label={t.shots.selected}
       className="scroll-area flex w-[clamp(320px,28vw,400px)] shrink-0 flex-col gap-9 pr-[30px] pb-10 pl-4"
     >
       {single ? (
@@ -514,9 +502,11 @@ function Inspector({
 
       <header className="flex flex-col gap-1">
         <h2 className="text-lg font-medium text-chalk">
-          {single ? primary.base : count(shots.length, 'Aufnahme', 'Aufnahmen')}
+          {single ? primary.base : t.shots.count(shots.length)}
         </h2>
-        {single && primary.takenAt && <p className="text-base text-dim">{formatDateTime(primary.takenAt)}</p>}
+        {single && primary.takenAt && (
+          <p className="text-base text-dim">{formatDateTime(primary.takenAt, t)}</p>
+        )}
         {single && factLine.length > 0 && (
           <p className="mt-2 flex flex-wrap gap-x-4 text-base text-chalk">
             {factLine.map((fact, index) => (
@@ -554,6 +544,7 @@ function Stack({ shots }: { shots: readonly ShotView[] }) {
 
 /** The film the shot was taken with: the library recipe, a close one, or the camera's own settings to adopt. */
 function TakenWith({ shot, match }: { shot: ShotView; match: RecipeMatch | undefined }) {
+  const t = useStrings();
   const client = useQueryClient();
   const toast = useUi((state) => state.toast);
   const select = useUi((state) => state.select);
@@ -564,21 +555,24 @@ function TakenWith({ shot, match }: { shot: ShotView; match: RecipeMatch | undef
   const adopt = async (): Promise<void> => {
     if (!look) return;
     setBusy(true);
-    const name = `${FILM_NAMES[look.settings.filmSimulation]} aus ${shot.base}`;
+    const name = t.recipe.fromPhoto(t.values.films[look.settings.filmSimulation], shot.base);
+    const photo = `${shot.base}${look.camera ? ` (Fujifilm ${look.camera})` : ''}`;
     const reply = await attempt('library.fromLook', {
       name,
       settings: look.settings,
       advice: look.advice,
-      notes: `Übernommen aus ${shot.base}${look.camera ? ` (Fujifilm ${look.camera})` : ''}${shot.takenAt ? `, aufgenommen am ${formatDateTime(shot.takenAt)}` : ''}.`,
+      notes: shot.takenAt
+        ? t.shots.adoptedFromAt(photo, formatDateTime(shot.takenAt, t))
+        : t.shots.adoptedFrom(photo),
       source: 'exif',
     });
     setBusy(false);
     if (!reply.ok) {
-      toast(reply.error.message, 'bad');
+      toast(messageOf(reply.error), 'bad');
       return;
     }
     await client.invalidateQueries({ queryKey: KEYS.recipes });
-    toast(`„${name}“ liegt jetzt in „${nameOf('library')}“`, 'good');
+    toast(t.library.kept(name, nameOf('library', t)), 'good');
   };
   const show = (recipe: Recipe): void => {
     select(recipe.id);
@@ -587,25 +581,21 @@ function TakenWith({ shot, match }: { shot: ShotView; match: RecipeMatch | undef
 
   return (
     <section className="flex flex-col gap-3">
-      <h3 className="text-sm text-faint">Aufgenommen mit</h3>
+      <h3 className="text-sm text-faint">{t.shots.takenWith}</h3>
       {!look ? (
-        <p className="text-base text-dim">
-          {shot.meta
-            ? 'Diese Datei trägt kein Rezept. Das kommt bei Videos und bei bearbeiteten Bildern vor.'
-            : 'Wird gelesen …'}
-        </p>
+        <p className="text-base text-dim">{shot.meta ? t.shots.noRecipe : t.shots.beingRead}</p>
       ) : (
         <>
           <div className="flex flex-col gap-1">
             <span className="text-md font-medium text-chalk">
-              {match ? match.recipe.name : FILM_NAMES[look.settings.filmSimulation]}
+              {match ? match.recipe.name : t.values.films[look.settings.filmSimulation]}
             </span>
             <span className="text-base text-dim">
               {!match
-                ? 'Keines deiner Rezepte. Die Einstellungen stehen in der Datei.'
+                ? t.shots.unknownRecipe
                 : match.differences === 0
-                  ? 'Genau so liegt es in deinen Rezepten.'
-                  : `Fast dieses Rezept. In der Aufnahme anders: ${differences(match.recipe.settings, look.settings)}.`}
+                  ? t.shots.sameRecipe
+                  : t.shots.nearRecipe(differences(match.recipe.settings, look.settings, t))}
             </span>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -615,12 +605,12 @@ function TakenWith({ shot, match }: { shot: ShotView; match: RecipeMatch | undef
                   show(match.recipe);
                 }}
               >
-                Rezept zeigen
+                {t.shots.showRecipe}
               </Button>
             )}
             {(!match || match.differences > 0) && (
               <Button disabled={busy} onClick={() => void adopt()}>
-                {busy ? 'Übernehme …' : 'Als Rezept übernehmen'}
+                {busy ? t.shots.adopting : t.shots.adopt}
               </Button>
             )}
           </div>
@@ -630,12 +620,15 @@ function TakenWith({ shot, match }: { shot: ShotView; match: RecipeMatch | undef
   );
 }
 
-/** "Schärfe +1 statt 0, Lichter −1 statt 0": what the shot was taken with, against the recipe. */
-function differences(recipe: RecipeSettings, shot: RecipeSettings): string {
+/** "Sharpness +1 instead of 0, Highlights −1 instead of 0": what the shot was taken with, against the recipe. */
+function differences(recipe: RecipeSettings, shot: RecipeSettings, t: Strings): string {
   return diffSettings(recipe, shot)
-    .map(
-      (change) =>
-        `${SETTING_NAMES[change.path]} ${formatSetting(change.path, change.after)} statt ${formatSetting(change.path, change.before)}`,
+    .map((change) =>
+      t.shots.difference(
+        t.values.settings[change.path],
+        formatSetting(change.path, change.after, t),
+        formatSetting(change.path, change.before, t),
+      ),
     )
     .join(', ');
 }
@@ -650,6 +643,7 @@ function OpenSection({
   shots: readonly ShotView[];
   openerRef: RefObject<(() => void) | undefined>;
 }) {
+  const t = useStrings();
   const toast = useUi((state) => state.toast);
   const [chosen, setChosen] = useState<ShotFormat[]>(savedFormats);
   const [preferred, setPreferred] = useState(() => localStorage.getItem(APP_KEY) ?? undefined);
@@ -706,11 +700,11 @@ function OpenSection({
     setBusy(false);
     setProgress(undefined);
     if (!reply.ok) {
-      toast(reply.error.message, 'bad');
+      toast(messageOf(reply.error), 'bad');
       return;
     }
-    const opened = count(reply.value.files.length, 'Datei', 'Dateien');
-    toast(target ? `${opened} in ${target.name} geöffnet` : `${opened} geöffnet`, 'good');
+    const opened = reply.value.files.length;
+    toast(target ? t.shots.openedFilesIn(opened, target.name) : t.shots.openedFiles(opened), 'good');
   };
   const reveal = async (): Promise<void> => {
     if (busy || formats.length === 0) return;
@@ -719,7 +713,7 @@ function OpenSection({
     const reply = await attempt('shots.reveal', { source, ids: shots.map((shot) => shot.id), formats });
     setBusy(false);
     setProgress(undefined);
-    if (!reply.ok) toast(reply.error.message, 'bad');
+    if (!reply.ok) toast(messageOf(reply.error), 'bad');
   };
   useEffect(() => {
     openerRef.current = () => void open(main);
@@ -727,17 +721,17 @@ function OpenSection({
 
   const label = busy
     ? progress && progress.total > 1
-      ? `Kopiere ${Math.min(progress.done + 1, progress.total)} von ${progress.total} …`
-      : 'Kopiere …'
+      ? t.shots.copyingOf(Math.min(progress.done + 1, progress.total), progress.total)
+      : t.shots.copying
     : main
-      ? `In ${main.name.replace(/^Adobe /, '')} öffnen`
-      : 'Öffnen';
+      ? t.shots.openIn(main.name.replace(/^Adobe /, ''))
+      : t.shots.open;
 
   return (
     <section className="flex flex-col gap-3">
-      <h3 className="text-sm text-faint">Öffnen</h3>
+      <h3 className="text-sm text-faint">{t.shots.open}</h3>
       {present.length > 1 && (
-        <div className="flex flex-wrap gap-x-5" role="group" aria-label="Formate">
+        <div className="flex flex-wrap gap-x-5" role="group" aria-label={t.shots.formatsLabel}>
           {present.map((format) => {
             const on = formats.includes(format);
             return (
@@ -751,7 +745,7 @@ function OpenSection({
                 className={`relative h-9 pl-[11px] text-base transition-colors ${on ? 'text-chalk' : 'text-faint hover:text-plain'}`}
               >
                 <Mark on={on} className="left-0 h-4" />
-                {FORMAT_LABELS[format]}
+                {t.shots.formats[format]}
               </button>
             );
           })}
@@ -768,23 +762,20 @@ function OpenSection({
         </Button>
         {list.length > 1 && (
           <Menu
-            ariaLabel="Öffnen mit …"
+            ariaLabel={t.shots.openWith}
             label={<Icon name="down" size={18} />}
             items={list.map((entry) => ({
               label: entry.name,
-              ...(entry.isDefault ? { hint: 'Standard für diese Dateien' } : {}),
+              ...(entry.isDefault ? { hint: t.shots.standard } : {}),
               onSelect: () => void open(entry),
             }))}
           />
         )}
       </div>
       <Button tone="quiet" className="-ml-3 w-fit" disabled={busy} onClick={() => void reveal()}>
-        Im Finder zeigen
+        {t.shots.reveal}
       </Button>
-      <p className="text-sm text-faint">
-        {files.length === 1 ? 'Die Datei wird' : `Die ${files.length} Dateien werden`} zuerst in den Ordner
-        Bilder › FUREZ kopiert. Auf der Karte ändert sich nichts.
-      </p>
+      <p className="text-sm text-faint">{t.shots.copyNote(files.length)}</p>
     </section>
   );
 }

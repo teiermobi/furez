@@ -26,7 +26,7 @@ public enum BridgeError: Error, Equatable, Sendable {
     case bluetoothNotFound
     case bluetoothLost
     case bluetoothTimeout
-    /// The camera hands out no settings over Bluetooth right now, usually because the USB cable is in.
+    /// The camera hands out no settings over Bluetooth right now, because a menu is open or the USB cable is in.
     case bluetoothBusy
     case pairingFailed(String)
     case transferFailed(String)
@@ -108,7 +108,8 @@ public enum BridgeError: Error, Equatable, Sendable {
         case .bluetoothTimeout:
             "Die Kamera antwortet über Bluetooth nicht. Kamera wecken und noch einmal versuchen."
         case .bluetoothBusy:
-            "Die Kamera gibt über Bluetooth gerade nichts heraus. Steckt noch das USB-Kabel? Bitte abziehen."
+            "Die Kamera gibt über Bluetooth gerade nichts heraus. Den Auslöser antippen, bis das Livebild zu sehen ist, und "
+                + "das USB-Kabel abziehen."
         case .pairingFailed(let detail):
             "Das Koppeln hat nicht geklappt. \(detail)."
         case .transferFailed(let detail):

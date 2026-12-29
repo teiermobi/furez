@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { FILM_NAMES, SETTING_NAMES } from '@frs/domain';
+import type { SettingsPath } from '@frs/domain';
 import type { AppError, WritePlanView, WriteStep } from '../../shared/api';
+import { say, type Strings } from '../../shared/i18n';
 import { Compare } from '../components/Compare';
 import { Note, Outcome, Steps, Waiting, type StepState } from '../components/Flow';
 import { Icon } from '../components/icons';
@@ -9,19 +10,22 @@ import { SampleSwitch } from '../components/SampleSwitch';
 import { Button, Crossfade, Sheet } from '../components/ui';
 import { attempt, useEvent } from '../lib/api';
 import { formatSetting } from '../lib/format';
+import { useStrings } from '../lib/language';
 import { KEYS, useCamera } from '../lib/queries';
 import { nameOf } from '../lib/places';
 import { useUi } from '../lib/store';
 
+type RunStep = Exclude<WriteStep, 'done' | 'waiting'>;
+
 type Phase =
   | { kind: 'preparing' }
   | { kind: 'review'; plan: WritePlanView }
-  | { kind: 'running'; plan: WritePlanView; step: Exclude<WriteStep, 'done'> }
+  | { kind: 'running'; plan: WritePlanView; step: RunStep; waiting: boolean }
   | { kind: 'done'; plan: WritePlanView; nameLost: boolean }
   | { kind: 'failed'; error: AppError; plan?: WritePlanView; at: number };
 
-const STEPS = ['Vergleichen', 'Sichern', 'Übertragen', 'Prüfen'] as const;
-const RUN_INDEX: Record<Exclude<WriteStep, 'done'>, number> = { backup: 1, write: 2, verify: 3 };
+const STEPS = ['compare', 'backup', 'write', 'verify'] as const;
+const RUN_INDEX: Record<RunStep, number> = { backup: 1, write: 2, verify: 3 };
 
 function stepStates(phase: Phase): StepState[] {
   const states = (active: number): StepState[] =>
@@ -40,20 +44,11 @@ function stepStates(phase: Phase): StepState[] {
   }
 }
 
-const RUNNING_TEXT: Record<Exclude<WriteStep, 'done'>, string> = {
-  backup: 'Sichere die komplette Kamera …',
-  write: 'Schreibe in die Kamera …',
-  verify: 'Lese zurück und vergleiche …',
-};
-
-const FAILURE_TITLES: Partial<Record<AppError['kind'], string>> = {
-  VERIFY_FAILED_ROLLED_BACK: 'Nicht übernommen, der alte Stand ist zurück',
-  ROLLBACK_FAILED: 'Der Rückbau ist nicht gelungen',
-  DISCONNECTED: 'Die Verbindung ist abgerissen',
-  STALE_PLAN: 'Die Kamera hat sich inzwischen geändert',
-  UNVERIFIED: 'Übertragen, aber nicht geprüft',
-  OPERATION_PENDING: 'Ein früherer Vorgang ist noch offen',
-};
+/** The failures that have a title of their own. */
+function failureTitle(kind: AppError['kind'], { write }: Strings): string {
+  const titles: Partial<Record<AppError['kind'], string>> = write.failures;
+  return titles[kind] ?? write.failed;
+}
 
 /**
  * The write flow, always the same: compare, then (after one deliberate click) back up, write, read back. The sheet
@@ -61,6 +56,8 @@ const FAILURE_TITLES: Partial<Record<AppError['kind'], string>> = {
  * below it what changes, then what happened. It cannot be closed while the camera is being written.
  */
 export function WriteSheet() {
+  const t = useStrings();
+  const words = t.write;
   const client = useQueryClient();
   const writing = useUi((state) => state.writing);
   const endWrite = useUi((state) => state.endWrite);
@@ -85,16 +82,19 @@ export function WriteSheet() {
   }, [writing]);
 
   const onStep = useCallback((event: { planId: string; step: WriteStep }) => {
-    setPhase((current) =>
-      current.kind === 'running' && current.plan.id === event.planId && event.step !== 'done'
-        ? { ...current, step: event.step }
-        : current,
-    );
+    setPhase((current) => {
+      if (current.kind !== 'running' || current.plan.id !== event.planId || event.step === 'done')
+        return current;
+      // The camera is busy: the step stays the one it is held up in.
+      return event.step === 'waiting'
+        ? { ...current, waiting: true }
+        : { ...current, step: event.step, waiting: false };
+    });
   }, []);
   useEvent('write.step', onStep);
 
   const execute = async (plan: WritePlanView): Promise<void> => {
-    setPhase({ kind: 'running', plan, step: 'backup' });
+    setPhase({ kind: 'running', plan, step: 'backup', waiting: false });
     const reply = await attempt(overUsb ? 'camera.execute' : 'bluetooth.execute', { planId: plan.id });
     await client.invalidateQueries({ queryKey: overUsb ? KEYS.camera : KEYS.bluetooth });
     await client.invalidateQueries({ queryKey: KEYS.backups });
@@ -118,23 +118,21 @@ export function WriteSheet() {
 
   const plan = 'plan' in phase ? phase.plan : undefined;
   const target = plan?.label ?? writing?.target ?? '';
-  const title = plan
-    ? `${plan.recipeName} nach ${plan.label} übertragen`
-    : `Rezept nach ${target} übertragen`;
-  const place = target.startsWith('FS') ? 'Filmsimulations-Rad' : 'Eigene Einstellung';
+  const title = plan ? words.title(plan.recipeName, plan.label) : words.titleOpen(target);
+  const place = target.startsWith('FS') ? t.slots.dial : t.slots.customOne;
   const model = camera.data?.model;
-  const subtitle = !overUsb ? `${place}, über Bluetooth` : model ? `${place} der Fujifilm ${model}` : place;
+  const subtitle = !overUsb ? words.placeBluetooth(place) : model ? words.placeOn(place, model) : place;
   const nothingToDo = plan?.changes.length === 0 && !plan.nameChanges && !plan.turnsOn;
 
   const status =
     phase.kind === 'review' && !nothingToDo
-      ? 'Vorher wird die ganze Kamera gesichert.'
+      ? words.backupFirst
       : phase.kind === 'running'
         ? overUsb
-          ? 'Kabel stecken lassen und die Kamera nicht bedienen.'
-          : 'Kamera eingeschaltet lassen und nicht bedienen.'
+          ? words.keepCable
+          : words.keepOn
         : phase.kind === 'done'
-          ? `Das Backup von vorher liegt unter „${nameOf('backups')}“.`
+          ? words.backupAt(nameOf('backups', t))
           : undefined;
 
   return (
@@ -151,27 +149,31 @@ export function WriteSheet() {
           {phase.kind === 'review' && !nothingToDo && (
             <>
               <Button tone="quiet" onClick={close}>
-                Abbrechen
+                {t.common.cancel}
               </Button>
               <Button tone="primary" onClick={() => void execute(phase.plan)}>
-                Nach {phase.plan.label} übertragen
+                {words.start(phase.plan.label)}
               </Button>
             </>
           )}
-          {phase.kind === 'running' && <Button disabled>Überträgt …</Button>}
+          {phase.kind === 'running' && <Button disabled>{t.common.transferring}</Button>}
           {(phase.kind === 'done' ||
             phase.kind === 'failed' ||
             phase.kind === 'preparing' ||
             nothingToDo) && (
             <Button tone={phase.kind === 'done' ? 'primary' : 'plain'} onClick={close}>
-              {phase.kind === 'done' ? 'Fertig' : phase.kind === 'preparing' ? 'Abbrechen' : 'Schließen'}
+              {phase.kind === 'done'
+                ? t.common.done
+                : phase.kind === 'preparing'
+                  ? t.common.cancel
+                  : t.common.close}
             </Button>
           )}
         </>
       }
     >
       <div className="flex flex-col gap-7">
-        <Steps labels={STEPS} states={stepStates(phase)} />
+        <Steps labels={STEPS.map((step) => words.steps[step])} states={stepStates(phase)} />
 
         <div className="flex flex-col gap-3">
           {plan ? (
@@ -179,7 +181,7 @@ export function WriteSheet() {
               before={plan.currentSettings}
               after={plan.target}
               finished={phase.kind === 'done'}
-              label={`Vergleich ${plan.label}: jetzt und danach`}
+              label={words.compareLabel(plan.label)}
               className="h-[clamp(130px,calc(100vh-540px),380px)] w-full"
             />
           ) : (
@@ -191,8 +193,8 @@ export function WriteSheet() {
             <span className="truncate text-dim">
               {plan && (
                 <>
-                  <span className="text-faint">Jetzt </span>
-                  {FILM_NAMES[plan.currentSettings.filmSimulation]}
+                  <span className="text-faint">{words.now} </span>
+                  {t.values.films[plan.currentSettings.filmSimulation]}
                 </>
               )}
             </span>
@@ -200,8 +202,8 @@ export function WriteSheet() {
             <span className="truncate text-right text-chalk">
               {plan && (
                 <>
-                  <span className="text-faint">Danach </span>
-                  {FILM_NAMES[plan.target.filmSimulation]}
+                  <span className="text-faint">{words.after} </span>
+                  {t.values.films[plan.target.filmSimulation]}
                 </>
               )}
             </span>
@@ -209,7 +211,7 @@ export function WriteSheet() {
         </div>
 
         <Crossfade id={phase.kind === 'running' ? 'review' : phase.kind}>
-          {phase.kind === 'preparing' && <Waiting>Lese {target} und vergleiche mit dem Rezept …</Waiting>}
+          {phase.kind === 'preparing' && <Waiting>{words.reading(target)}</Waiting>}
 
           {(phase.kind === 'review' || phase.kind === 'running') && (
             <Review
@@ -217,23 +219,22 @@ export function WriteSheet() {
               unverifiedFirmware={camera.data?.unverifiedFirmware === true}
               nothingToDo={nothingToDo}
               running={phase.kind === 'running' ? phase.step : undefined}
+              waiting={phase.kind === 'running' && phase.waiting}
             />
           )}
 
           {phase.kind === 'done' && (
-            <Outcome tone="good" title={`${phase.plan.recipeName} ist jetzt in ${phase.plan.label}`}>
-              Zurückgelesen und verglichen: alles wie geplant. Die Kamera hat das Rezept ab sofort unter{' '}
-              {phase.plan.label}.{phase.nameLost && ' Nur seinen Namen behält sie nicht.'}
+            <Outcome tone="good" title={words.done(phase.plan.recipeName, phase.plan.label)}>
+              {words.doneText(phase.plan.label)}
+              {phase.nameLost && ` ${words.nameLost}`}
             </Outcome>
           )}
 
           {phase.kind === 'failed' && (
-            <Outcome tone="bad" title={FAILURE_TITLES[phase.error.kind] ?? 'Nicht übertragen'}>
-              {phase.error.message}
+            <Outcome tone="bad" title={failureTitle(phase.error.kind, t)}>
+              {say(phase.error.message, t)}
               {(phase.error.kind === 'ROLLBACK_FAILED' || phase.error.kind === 'DISCONNECTED') && (
-                <span className="mt-1.5 block">
-                  Das Backup ist gesichert. Beim nächsten Verbinden bietet die App an, es zurückzuspielen.
-                </span>
+                <span className="mt-1.5 block">{words.backupSafe}</span>
               )}
             </Outcome>
           )}
@@ -248,41 +249,44 @@ function Review({
   unverifiedFirmware,
   nothingToDo,
   running,
+  waiting,
 }: {
   plan: WritePlanView;
   unverifiedFirmware: boolean;
   nothingToDo: boolean;
-  running?: Exclude<WriteStep, 'done'>;
+  running?: RunStep;
+  waiting: boolean;
 }) {
+  const t = useStrings();
+  const words = t.write;
+  const named = (paths: readonly SettingsPath[]): string =>
+    paths.map((path) => t.values.settings[path]).join(', ');
   const count = plan.changes.length + (plan.nameChanges ? 1 : 0) + (plan.turnsOn ? 1 : 0);
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-baseline justify-between gap-4">
         <h3 className="text-md font-medium text-chalk">
-          {nothingToDo
-            ? `${plan.label} enthält dieses Rezept schon`
-            : count === 1
-              ? 'Eine Einstellung ändert sich'
-              : `${count} Einstellungen ändern sich`}
+          {nothingToDo ? words.same(plan.label) : words.changes(count)}
         </h3>
-        {running && <Waiting>{RUNNING_TEXT[running]}</Waiting>}
+        {running && <Waiting>{waiting ? t.bluetooth.waitingTitle : words.running[running]}</Waiting>}
       </div>
+      {waiting && <Note tone="warn">{t.bluetooth.waitingText}</Note>}
 
       {nothingToDo ? (
-        <p className="text-base text-dim">Es gibt nichts zu schreiben.</p>
+        <p className="text-base text-dim">{words.nothing}</p>
       ) : (
         <dl className={`grid grid-cols-2 gap-x-12 transition-opacity ${running ? 'opacity-50' : ''}`}>
           {plan.nameChanges && (
-            <Change wide label="Name" before={plan.currentName ?? '–'} after={plan.cameraName} />
+            <Change wide label={words.name} before={plan.currentName ?? '–'} after={plan.cameraName} />
           )}
-          {plan.turnsOn && <Change label="FS-Rezept" before="Aus" after="An" />}
+          {plan.turnsOn && <Change label={words.fsRecipe} before={t.common.off} after={t.common.on} />}
           {plan.changes.map((change) => (
             <Change
               key={change.path}
               wide={change.path === 'filmSimulation'}
-              label={SETTING_NAMES[change.path]}
-              before={formatSetting(change.path, change.before)}
-              after={formatSetting(change.path, change.after)}
+              label={t.values.settings[change.path]}
+              before={formatSetting(change.path, change.before, t)}
+              after={formatSetting(change.path, change.after, t)}
             />
           ))}
         </dl>
@@ -290,26 +294,9 @@ function Review({
 
       {(plan.kept.length > 0 || plan.unsupported.length > 0 || unverifiedFirmware) && (
         <div className="flex flex-col gap-3 pt-1">
-          {plan.kept.length > 0 && (
-            <Note>
-              Bleiben wie auf der Kamera: {plan.kept.map((path) => SETTING_NAMES[path]).join(', ')}. Wo sie im
-              FS-Slot liegen, ist noch nicht bestätigt; darum fasst die App sie nicht an. Am besten an der
-              Kamera einstellen.
-            </Note>
-          )}
-          {plan.unsupported.length > 0 && (
-            <Note>
-              Kann ein FS-Slot nicht speichern:{' '}
-              {plan.unsupported.map((path) => SETTING_NAMES[path]).join(', ')}. Für das ganze Rezept einen
-              C-Slot nehmen.
-            </Note>
-          )}
-          {unverifiedFirmware && (
-            <Note tone="warn">
-              Ungeprüfte Firmware. Backup, Rücklesen und automatischer Rückbau laufen wie immer, aber das
-              Schreiben ist auf dieser Version nicht erprobt.
-            </Note>
-          )}
+          {plan.kept.length > 0 && <Note>{words.kept(named(plan.kept))}</Note>}
+          {plan.unsupported.length > 0 && <Note>{words.unsupported(named(plan.unsupported))}</Note>}
+          {unverifiedFirmware && <Note tone="warn">{words.unverifiedFirmware}</Note>}
         </div>
       )}
     </div>
@@ -328,12 +315,13 @@ function Change({
   after: string;
   wide?: boolean;
 }) {
+  const { becomes } = useStrings().common;
   return (
     <div className={`flex min-w-0 items-center gap-3 py-1.5 text-base ${wide ? 'col-span-2' : ''}`}>
       <dt className="min-w-0 flex-1 truncate text-plain">{label}</dt>
       <dd className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
         <span className="text-faint">{before}</span>
-        <span className="sr-only">wird</span>
+        <span className="sr-only">{becomes}</span>
         <Icon name="next" size={13} className="text-faint" />
         <span className="text-chalk">{after}</span>
       </dd>

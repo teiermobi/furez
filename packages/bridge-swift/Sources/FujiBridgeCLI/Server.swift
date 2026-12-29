@@ -11,7 +11,10 @@ struct Server {
 
     func run() async -> Int32 {
         let output = LineWriter()
-        let service = BridgeService(provider: browser, version: version, bluetooth: BluetoothSession(radio: BluetoothCentral()))
+        let service = BridgeService(provider: browser, version: version, bluetooth: BluetoothSession(
+            radio: BluetoothCentral(),
+            note: { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }
+        ))
 
         browser.onChange = { name, attached in
             let message = BridgeService.notification(method: attached ? "camera.attached" : "camera.detached",

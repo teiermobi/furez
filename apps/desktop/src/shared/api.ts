@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { CHANNEL_NAMES, EVENT_NAMES } from './channels';
+import { LANGUAGE_CHOICES, type Language, type LanguageChoice } from './i18n/strings';
 import {
   recipeSchema,
   type Advice,
@@ -51,7 +52,7 @@ export interface CameraView {
   lens: string | null;
   usbMode: string;
   usbModeOk: boolean;
-  /** USB-KARTENLESER: the camera shows its card under Aufnahmen, but not its settings or slots. */
+  /** USB-KARTENLESER: the camera shows its card in the photo view, but not its settings or slots. */
   cardReader: boolean;
   customSlots: Support;
   fsSlots: Support;
@@ -129,7 +130,7 @@ export interface ClaudeLook {
   corrections: string[];
 }
 
-/** What a photo says about how it was taken, ready to show (German number style). */
+/** What a photo says about how it was taken, ready to show; numbers with a decimal comma, which `shotFacts` in the window adapts. */
 export interface ShotFacts {
   /** "1/250 s" */
   exposure?: string;
@@ -186,8 +187,8 @@ export interface ShotSourceView {
   /** "camera", or "card:<volume name>" */
   id: string;
   kind: 'camera' | 'card';
-  /** "Kamera", "SD-Karte", or the card's own name */
-  name: string;
+  /** The card's own name; null for the camera and for a card that was never named. */
+  name: string | null;
   /** The volume's name in the Finder (cards only). */
   volume?: string;
 }
@@ -235,6 +236,7 @@ export type InterfaceStep = 'write' | 'verify' | 'eject';
 
 export interface AppSettings {
   allowUnverifiedFirmware: boolean;
+  language: LanguageChoice;
 }
 
 export interface AppInfo {
@@ -242,6 +244,8 @@ export interface AppInfo {
   simulator: boolean;
   bridge: 'running' | 'starting' | 'missing' | 'simulator';
   claudeKey: boolean;
+  /** The language the app speaks right now. */
+  language: Language;
 }
 
 export const slotTargetSchema = z.enum(['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'FS1', 'FS2', 'FS3']);
@@ -261,7 +265,10 @@ const paths = z.array(z.string().min(1).max(4096)).min(1).max(40);
 export const INPUTS = {
   'app.info': z.undefined(),
   'settings.get': z.undefined(),
-  'settings.set': z.object({ allowUnverifiedFirmware: z.boolean() }),
+  'settings.set': z.object({
+    allowUnverifiedFirmware: z.boolean(),
+    language: z.enum(LANGUAGE_CHOICES),
+  }),
   'claude.setKey': z.object({ key: z.string().trim().min(20).max(400) }),
   'claude.clearKey': z.undefined(),
   'claude.suggest': z.object({ paths: paths.max(4), wish: z.string().max(500).optional() }),
@@ -398,6 +405,7 @@ export interface Events {
   'camera.changed': { attached: boolean; name?: string };
   'bridge.state': { state: AppInfo['bridge'] };
   'write.step': { planId: string; step: WriteStep };
+  'language.changed': { language: Language };
   /** One shot has been read; sent while a card is worked through, newest first. */
   'shots.meta': ShotMetaView & { source: string };
   /** A memory card was mounted or ejected: every source there is now. */
@@ -410,7 +418,7 @@ export interface Events {
   'interface.step': { step: InterfaceStep };
 }
 
-export type BluetoothStep = 'backup' | 'write' | 'verify';
+export type BluetoothStep = 'backup' | 'write' | 'verify' | 'waiting';
 export type WriteStep = BluetoothStep | 'done';
 export type EventName = keyof Events;
 

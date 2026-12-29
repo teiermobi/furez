@@ -29,6 +29,6 @@ describe('colours', () => {
   });
 
   it('starts in the gold of the camera', () => {
-    expect(ACCENTS[0]).toEqual({ id: 'gold', name: 'Gold', color: '#c9a86a' });
+    expect(ACCENTS[0]).toEqual({ id: 'gold', color: '#c9a86a' });
   });
 });

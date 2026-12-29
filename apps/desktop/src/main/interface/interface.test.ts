@@ -130,7 +130,7 @@ describe('packages', () => {
     const packages = new InterfacePackages(mine, loaded, (line) => said.push(line));
     expect(await packages.versions()).toEqual(['1.1.10', '1.1.7']);
     await packages.versions();
-    expect(said).toEqual(['Oberfläche 1.1.9: Das Paket ist beschädigt.']);
+    expect(said).toEqual(['Interface 1.1.9: The package is damaged.']);
     await expect(packages.load('1.1.9')).rejects.toThrow('beschädigt');
     await expect(packages.load('../1.1.7')).rejects.toThrow('gibt es nicht');
   });
@@ -229,8 +229,8 @@ describe('public releases', () => {
   it('reads zip archives within limits', () => {
     const one = zipOf(new Map([['a', new Uint8Array(100)]]));
     expect(readZip(one, () => true, 100).get('a')).toHaveLength(100);
-    expect(() => readZip(one, () => true, 99)).toThrow('zu groß');
-    expect(() => readZip(one.subarray(0, 60), () => true, 100)).toThrow('Kein ZIP');
+    expect(() => readZip(one, () => true, 99)).toThrow('too large');
+    expect(() => readZip(one.subarray(0, 60), () => true, 100)).toThrow('Not a ZIP');
     expect(readZip(one, () => false, 100).size).toBe(0);
   });
 

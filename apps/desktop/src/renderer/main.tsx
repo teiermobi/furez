@@ -5,9 +5,11 @@ import { MotionConfig } from 'motion/react';
 import './styles.css';
 import { App } from './App';
 import { savedAccent, wearAccent } from './lib/accent';
+import { speak } from './lib/language';
 
-// Before the first picture, so the app never shows another colour than the chosen one.
+// Before the first picture, so the app never shows another colour or language than the chosen one.
 wearAccent(savedAccent());
+speak(window.frs.language === 'de' ? 'de' : 'en');
 
 const client = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false }, mutations: { retry: false } },

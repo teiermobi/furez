@@ -23,10 +23,18 @@ actor FakeBluetoothCamera: GattLink {
     /// Reports state 0 instead of taking this frame.
     var refusesFrame: Int?
     var endsEarly = false
+    /// Starts nothing for a client that does not listen to `locationRequest`, as an X-T50 does.
+    var wantsLocationListener = true
+    /// States whose subscription the camera refuses.
+    var refusesListening: Set<FujiCharacteristic> = []
+    /// Transfers asked for right after another one are answered with "busy".
+    var isBusyAfterTransfer = false
     var damagesSum = false
     var skipsPiece: Int?
     var hasTrailer = false
     var closesAtFrame: Int?
+
+    var remembered: String?
 
     private(set) var isOpen = false
     private(set) var opens = 0
@@ -34,7 +42,10 @@ actor FakeBluetoothCamera: GattLink {
     private(set) var clientName: Data?
     private(set) var frames: [Data] = []
     private(set) var result: Data?
+    private(set) var reads: [FujiCharacteristic] = []
+    private(set) var listens: [FujiCharacteristic] = []
     private var reports: [FujiCharacteristic: [Data]] = [:]
+    private var lastResult: ContinuousClock.Instant?
     private var pieces: [Data] = []
     private var incoming = Data()
     private var expected = 0
@@ -57,7 +68,9 @@ actor FakeBluetoothCamera: GattLink {
 
     func subscribe(to characteristic: FujiCharacteristic) async throws {
         try requireLink()
+        if refusesListening.contains(characteristic) { throw LinkError.failed("Bluetooth-Antwort 6") }
         reports[characteristic] = []
+        listens.append(characteristic)
     }
 
     func next(_ characteristic: FujiCharacteristic, within timeout: Duration) async throws -> Data {
@@ -69,6 +82,7 @@ actor FakeBluetoothCamera: GattLink {
 
     func read(_ characteristic: FujiCharacteristic) async throws -> Data {
         try requireLink()
+        reads.append(characteristic)
         if pairingLost { throw LinkError.pairingLost }
         if unencryptedReads > 0 {
             unencryptedReads -= 1
@@ -107,7 +121,9 @@ actor FakeBluetoothCamera: GattLink {
             expected = data.suffix(4).enumerated().reduce(0) { $0 | Int($1.element) << ($1.offset * 8) }
             announce(1)
         case .chunk: take(data)
-        case .transferResult: result = data
+        case .transferResult:
+            result = data
+            lastResult = .now
         default: break
         }
     }
@@ -121,8 +137,9 @@ actor FakeBluetoothCamera: GattLink {
         incoming = Data()
         frames = []
         result = nil
-        guard !isSilent else { return }
-        reports[state]?.append(Data([isBusy ? 0 : 1, 0]))
+        guard !isSilent, !wantsLocationListener || reports[.locationRequest] != nil else { return }
+        let isTooSoon = isBusyAfterTransfer && lastResult.map { ContinuousClock.now - $0 < .milliseconds(100) } == true
+        reports[state]?.append(Data([isBusy || isTooSoon ? 0 : 1, 0]))
     }
 
     private func announce(_ state: UInt8) { reports[.transferState]?.append(Data([state, 0, 0xFF, 0xFF])) }
@@ -197,4 +214,6 @@ struct FakeRadio: BluetoothRadio {
     }
 
     func link(to id: String) async -> (any GattLink)? { id == self.id ? camera : nil }
+
+    func remember(_ id: String) async { await camera?.configure { $0.remembered = id } }
 }

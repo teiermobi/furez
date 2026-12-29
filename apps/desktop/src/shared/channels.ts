@@ -66,7 +66,11 @@ export const EVENT_NAMES = [
   'shots.sources',
   'bluetooth.step',
   'interface.step',
+  'language.changed',
 ] as const;
 
 export const INVOKE = 'frs:invoke';
 export const EVENT = 'frs:event';
+
+/** How main tells the preload the language of the window it opens. */
+export const LANGUAGE_ARGUMENT = '--furez-language=';

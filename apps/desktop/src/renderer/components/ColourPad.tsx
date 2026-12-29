@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import type { Rgb } from '@frs/domain';
+import { useStrings } from '../lib/language';
 import { lchOf, rgbOfLch, withinGamut, type Lch } from '../lib/oklch';
 import { css } from '../lib/signature';
 import { Icon } from './icons';
@@ -95,6 +96,7 @@ export function ColourPad({
   reached?: Rgb;
   onChange: (rgb: Rgb) => void;
 }) {
+  const t = useStrings();
   // Kept as asked for, not as shown: the hue survives a pass through grey, and the chroma a pass through a hue
   // where the screen has less of it.
   const [lch, setLch] = useState<Lch>(() => lchOf(value));
@@ -173,8 +175,8 @@ export function ColourPad({
         ref={field}
         role="slider"
         tabIndex={0}
-        aria-label="Buntheit und Helligkeit"
-        aria-valuetext={`Buntheit ${Math.round((wish.c / CHROMA) * 100)} %, Helligkeit ${Math.round(wish.l * 100)} %`}
+        aria-label={t.signature.field}
+        aria-valuetext={t.signature.fieldValue(Math.round((wish.c / CHROMA) * 100), Math.round(wish.l * 100))}
         aria-valuenow={Math.round(wish.l * 100)}
         onPointerDown={(event) => {
           event.currentTarget.setPointerCapture(event.pointerId);
@@ -225,7 +227,7 @@ export function ColourPad({
         ref={strip}
         role="slider"
         tabIndex={0}
-        aria-label="Farbton"
+        aria-label={t.signature.hue}
         aria-valuemin={0}
         aria-valuemax={360}
         aria-valuenow={Math.round(lch.h)}
@@ -268,11 +270,11 @@ export function ColourPad({
         <span className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm text-faint">
           <span className="flex items-center gap-2">
             <span aria-hidden className="size-2.5 rounded-full border-[1.5px] border-white bg-white/40" />
-            Dein Wunsch
+            {t.signature.wish}
           </span>
           <span className="flex items-center gap-2">
             <span aria-hidden className="size-2.5 rounded-full border border-white/85" />
-            So weit geht das Rezept mit
+            {t.signature.reached}
           </span>
         </span>
       )}
@@ -283,6 +285,7 @@ export function ColourPad({
 
 /** The colour as numbers to read and type: hex, then red, green and blue from 0 to 255. */
 function Values({ rgb, onChange, onPick }: { rgb: Rgb; onChange: (rgb: Rgb) => void; onPick?: () => void }) {
+  const t = useStrings();
   const hex = hexOf(rgb);
   const [text, setText] = useState(hex);
   const [editing, setEditing] = useState(false);
@@ -292,7 +295,7 @@ function Values({ rgb, onChange, onPick }: { rgb: Rgb; onChange: (rgb: Rgb) => v
     if (parsed && !same(parsed, rgb)) onChange(parsed);
     else setText(hex);
   };
-  const channel = (index: 0 | 1 | 2, label: string) => (
+  const channel = (index: 0 | 1 | 2, label: string, name: string) => (
     <label className="flex items-center gap-2">
       <span className="text-base text-faint">{label}</span>
       <input
@@ -300,7 +303,7 @@ function Values({ rgb, onChange, onPick }: { rgb: Rgb; onChange: (rgb: Rgb) => v
         min={0}
         max={255}
         value={byte(rgb[index])}
-        aria-label={`${label === 'R' ? 'Rot' : label === 'G' ? 'Grün' : 'Blau'} von 0 bis 255`}
+        aria-label={t.signature.channel(name)}
         onChange={(event) => {
           const number = Number(event.target.value);
           if (!Number.isFinite(number)) return;
@@ -316,7 +319,7 @@ function Values({ rgb, onChange, onPick }: { rgb: Rgb; onChange: (rgb: Rgb) => v
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
       <input
         value={editing ? text : hex}
-        aria-label="Farbe als Hex-Wert"
+        aria-label={t.signature.hex}
         spellCheck={false}
         maxLength={7}
         onFocus={() => {
@@ -338,11 +341,11 @@ function Values({ rgb, onChange, onPick }: { rgb: Rgb; onChange: (rgb: Rgb) => v
         }}
         className="field w-[5.4rem]"
       />
-      {channel(0, 'R')}
-      {channel(1, 'G')}
-      {channel(2, 'B')}
+      {channel(0, 'R', t.recipe.red)}
+      {channel(1, 'G', t.recipe.green)}
+      {channel(2, 'B', t.recipe.blue)}
       {onPick && (
-        <IconButton label="Farbe vom Bildschirm aufnehmen" className="-mr-2 ml-auto" onClick={onPick}>
+        <IconButton label={t.signature.pick} className="-mr-2 ml-auto" onClick={onPick}>
           <Icon name="pipette" />
         </IconButton>
       )}

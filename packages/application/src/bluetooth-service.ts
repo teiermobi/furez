@@ -97,7 +97,8 @@ export interface BluetoothPlan {
   base: Uint8Array;
 }
 
-export type BluetoothStep = 'backup' | 'write' | 'verify';
+/** waiting: the camera has a menu open, or the cable in, and is asked again until it answers. */
+export type BluetoothStep = 'backup' | 'write' | 'verify' | 'waiting';
 
 /** Why a backup was made, as it is stored with it. */
 export interface BackupReasons {
@@ -133,6 +134,8 @@ export interface BluetoothServiceDeps {
    */
   withoutUsb?: { hasher: Hasher };
   reasons?: BackupReasons;
+  /** Milliseconds before a camera that was busy is asked again. */
+  busyPause?: number;
 }
 
 /** A settings file that came over Bluetooth, with what is known about its camera. */
@@ -156,6 +159,9 @@ const MAX_LIVE = 32;
 /** Links drop after a restore; the camera is given this many chances to come back. */
 const RECONNECTS = 3;
 const SERIAL_VISIBLE_CHARACTERS = 4;
+/** A camera that is busy is asked this often again: with the pauses of a transfer, about two minutes. */
+const BUSY_ASKS = 30;
+const BUSY_PAUSE_MS = 1_000;
 
 /**
  * Recipes over Bluetooth. The camera only takes its whole settings file there, so the safety is stricter than over
@@ -175,6 +181,7 @@ export class BluetoothService {
   private stage: BluetoothStage | undefined;
   private busy = false;
   private readonly reasons: BackupReasons;
+  private step: BluetoothStep = 'backup';
 
   constructor(private readonly deps: BluetoothServiceDeps) {
     this.reasons = deps.reasons ?? GERMAN_REASONS;
@@ -247,7 +254,7 @@ export class BluetoothService {
   private async runTrial(): Promise<Result<BluetoothStage, CameraError>> {
     const open = await this.noPending();
     if (!open.ok) return open;
-    this.deps.step('backup');
+    this.go('backup');
     const watched = await this.watch();
     if (!watched.ok) return watched;
     const { reading, live } = watched.value;
@@ -255,9 +262,9 @@ export class BluetoothService {
     if (!backup.ok) return backup;
     const operation = this.operation('Bluetooth-Probe', backup.value);
     await this.deps.journal.begin(operation);
-    this.deps.step('write');
-    const sent = await this.deps.bluetooth.restore(reading.wire);
-    this.deps.step('verify');
+    this.go('write');
+    const sent = await this.patiently(() => this.deps.bluetooth.restore(reading.wire));
+    this.go('verify');
     const after = await this.readAgain();
     if (!after.ok) return err(unverified('die Probe', after.error));
     const differences = this.unexpected(reading.file, after.value.file, live);
@@ -343,7 +350,7 @@ export class BluetoothService {
   private async write(plan: BluetoothPlan): Promise<Result<WriteOutcome, CameraError>> {
     const ready = await this.readyToWrite();
     if (!ready.ok) return ready;
-    this.deps.step('backup');
+    this.go('backup');
     const reading = await this.read();
     if (!reading.ok) return reading;
     const trust = await this.trustOf(reading.value);
@@ -375,7 +382,7 @@ export class BluetoothService {
   /** Stores the settings the camera has now. Writes nothing to it. */
   backupNow(): Promise<Result<CameraBackup, CameraError>> {
     return this.alone(async () => {
-      this.deps.step('backup');
+      this.go('backup');
       const reading = await this.read();
       return reading.ok ? this.store(reading.value, this.reasons.manual) : reading;
     });
@@ -391,7 +398,7 @@ export class BluetoothService {
     if (!ready.ok) return ready;
     const wanted = await this.deps.backups.load(backupId);
     if (!wanted?.wire) return err(cameraError('BACKUP_NOT_FOUND', 'Dieses Backup kam nicht über Bluetooth.'));
-    this.deps.step('backup');
+    this.go('backup');
     const reading = await this.read();
     if (!reading.ok) return reading;
     const { identity } = reading.value;
@@ -423,9 +430,9 @@ export class BluetoothService {
     const { label } = wanted;
     const operation = this.operation(label, backup);
     await this.deps.journal.begin(operation);
-    this.deps.step('write');
-    const sent = await this.deps.bluetooth.restore(wanted.wire);
-    this.deps.step('verify');
+    this.go('write');
+    const sent = await this.patiently(() => this.deps.bluetooth.restore(wanted.wire));
+    this.go('verify');
     const after = await this.readAgain();
     // Without a look at the camera nothing is certain: the journal stays open and the view offers the way back.
     if (!after.ok) return err(unverified(label, after.error));
@@ -478,7 +485,7 @@ export class BluetoothService {
     const { reading, live } = watched.value;
     if (reading.identity.serialHash !== backup.camera.serialHash)
       return err(cameraError('OTHER_CAMERA', 'Der Vorgang gehört zu einer anderen Kamera.'));
-    this.deps.step('write');
+    this.go('write');
     const back = await this.putBack(backup, live);
     if (!back.ok) return back;
     await this.deps.journal.finish(operation.id);
@@ -488,6 +495,28 @@ export class BluetoothService {
   /** "So lassen": the person looked at the camera and keeps its state. */
   async dismiss(operationId: string): Promise<void> {
     await this.deps.journal.finish(operationId);
+  }
+
+  private go(step: BluetoothStep): void {
+    this.step = step;
+    this.deps.step(step);
+  }
+
+  /** Hanging up on a busy camera would mean pairing again; it only wants its menu closed. Busy means nothing moved. */
+  private async patiently<T>(
+    transfer: () => Promise<Result<T, CameraError>>,
+  ): Promise<Result<T, CameraError>> {
+    let result = await transfer();
+    if (result.ok || result.error.kind !== 'CAMERA_BUSY') return result;
+    this.deps.step('waiting');
+    for (let asked = 0; asked < BUSY_ASKS && !result.ok && result.error.kind === 'CAMERA_BUSY'; asked++) {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, this.deps.busyPause ?? BUSY_PAUSE_MS);
+      });
+      result = await transfer();
+    }
+    this.deps.step(this.step);
+    return result;
   }
 
   /** One write at a time, whatever the window asks for. */
@@ -634,7 +663,7 @@ export class BluetoothService {
 
   /** Reads the settings file, checks that it is whole and finds the body it belongs to. */
   private async read(): Promise<Result<Reading, CameraError>> {
-    const backup = await this.deps.bluetooth.backup();
+    const backup = await this.patiently(() => this.deps.bluetooth.backup());
     if (!backup.ok) return backup;
     const { wire, size } = backup.value;
     const broken = (detail: string): Result<never, CameraError> =>
@@ -794,8 +823,9 @@ export class BluetoothService {
   }
 
   private async putBack(backup: CameraBackup, live: readonly number[]): Promise<Result<true, CameraError>> {
-    if (!backup.wire) return err(cameraError('BACKUP_NOT_FOUND', 'Dieses Backup kam nicht über Bluetooth.'));
-    const sent = await this.deps.bluetooth.restore(backup.wire);
+    const { wire } = backup;
+    if (!wire) return err(cameraError('BACKUP_NOT_FOUND', 'Dieses Backup kam nicht über Bluetooth.'));
+    const sent = await this.patiently(() => this.deps.bluetooth.restore(wire));
     const after = await this.readAgain();
     if (!after.ok) return err(unverified('das Backup', after.error));
     const differences = this.unexpected(backup.settingsFile, after.value.file, live);
