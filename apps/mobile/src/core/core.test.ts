@@ -7,9 +7,10 @@ import { de } from '../i18n/de';
 import { en } from '../i18n/en';
 import { languageOf } from '../i18n/strings';
 import { cover } from '../look/cover';
+import { BRIGHTEST, brightnessOf, lightFor } from '../look/legible';
 import { fromBase64, toBase64 } from './base64';
 import { changeRows, kelvin, moment, rowsOf, signed, valueText } from './describe';
-import { blendAt, clampIndex, nameAt, offsetAt, pulled, restingIndex, turningTime } from './dial';
+import { approach, clampIndex, DETENT, magnetic, mixedAt } from './dial';
 import { cameraErrorText } from './errors';
 import { cameraPage, stepStates, type FlowInput } from './flow';
 import { MemoryFolder } from './folder';
@@ -35,42 +36,75 @@ const settings = (change: Partial<RecipeSettings> = {}): RecipeSettings =>
   normalizeSettings({ ...structuredClone(DEFAULT_SETTINGS), ...change });
 
 describe('the dial', () => {
-  it('stays within its names and gives a little beyond the ends', () => {
+  it('stays within its names', () => {
     expect([clampIndex(-1, 3), clampIndex(1.4, 3), clampIndex(9, 3), clampIndex(0, 0)]).toEqual([
       0, 1.4, 2, 0,
     ]);
-    expect(pulled(1.4, 3)).toBe(1.4);
-    expect(pulled(-1, 3)).toBeCloseTo(-0.3);
-    expect(pulled(40, 3)).toBeCloseTo(2.45);
   });
 
-  it('rests on the nearest name, or further on after a flick, and never loses the place', () => {
-    expect(restingIndex(1.4, 0, 5)).toBe(1);
-    expect(restingIndex(1.6, 0, 5)).toBe(2);
-    expect(restingIndex(1.1, 6, 5)).toBe(2);
-    expect(restingIndex(1.1, -9, 5)).toBe(0);
-    expect(restingIndex(0, 400, 100)).toBe(8);
-    expect(restingIndex(0, 5, 0)).toBe(0);
+  it('mixes one look into the next without a jump', () => {
+    const rows = [
+      [0, 10],
+      [1, 20],
+      [3, 0],
+    ];
+    // Exactly on a look it is that very one: nothing has to be drawn again.
+    expect(mixedAt(rows, 1)).toBe(rows[1]);
+    expect(mixedAt(rows, 0.5)).toEqual([0.5, 15]);
+    expect(mixedAt(rows, 0.999)[0]).toBeGreaterThan(0.99);
+    // Pulled beyond the ends the picture stays.
+    expect(mixedAt(rows, -0.4)).toBe(rows[0]);
+    expect(mixedAt(rows, 2.4)).toBe(rows[2]);
+    expect(mixedAt([], 0)).toEqual([]);
   });
 
-  it('fades one look into the next without a jump', () => {
-    expect(blendAt(1, 3)).toEqual({ from: 1, to: 2, amount: 0 });
-    expect(blendAt(1.5, 3).amount).toBeCloseTo(0.5);
-    expect(blendAt(2.4, 3)).toEqual({ from: 2, to: 2, amount: 0 });
-    expect(blendAt(0, 1)).toEqual({ from: 0, to: 0, amount: 0 });
-    // The end of one step is the start of the next.
-    expect(blendAt(0.999, 3).amount).toBeGreaterThan(0.99);
+  it('comes to a look softly, whatever the rate of the display, and then stops', () => {
+    const aim = [1, 0];
+    const at = (rate: number): number[] => {
+      let shown = [0, 1];
+      for (let frame = 0; frame < rate / 5; frame += 1) shown = approach(shown, aim, 1000 / rate, 120);
+      return shown;
+    };
+    expect(at(60)[0]).toBeCloseTo(at(120)[0]!, 6);
+    expect(at(120)[0]).toBeCloseTo(1 - Math.exp(-200 / 120), 6);
+    expect(approach([0.9999, 0.0001], aim, 8, 120)).toBe(aim);
+    expect(approach(aim, aim, 0, 120)).toBe(aim);
+    expect(approach([0, 1], aim, 0, 120)).toEqual([0, 1]);
   });
 
-  it('makes names smaller and fainter away from the mark', () => {
-    expect(nameAt(0, 0.7)).toEqual({ scale: 1, opacity: 1 });
-    expect(nameAt(-1, 0.7).scale).toBeCloseTo(0.7);
-    expect(nameAt(1, 0.7).opacity).toBeGreaterThan(nameAt(2, 0.7).opacity);
-    expect(nameAt(4, 0.7).opacity).toBe(0);
-    expect(offsetAt(1, 60, 10)).toBe(70);
-    expect(offsetAt(-2, 60, 10)).toBe(-130);
-    expect(turningTime(1)).toBeLessThan(turningTime(3));
-    expect(turningTime(50)).toBe(720);
+  it('lets a value come to rest without swinging back', () => {
+    expect(DETENT.damping).toBeCloseTo(2 * Math.sqrt(DETENT.stiffness * DETENT.mass));
+  });
+
+  it('lingers on a tick and never runs backwards between two of them', () => {
+    expect([magnetic(2), magnetic(2.5), magnetic(3)]).toEqual([2, 2.5, 3]);
+    expect(magnetic(2.2)).toBeLessThan(2.05);
+    let before = 0;
+    for (let at = 0; at <= 3; at += 0.05) {
+      expect(magnetic(at)).toBeGreaterThanOrEqual(before - 1e-9);
+      before = magnetic(at);
+    }
+  });
+});
+
+describe('names on a photo', () => {
+  const plain = (level: number) => Uint8Array.from({ length: 400 }, (_, at) => (at % 4 === 3 ? 255 : level));
+
+  it('measures how bright it is behind them, without being fooled by a few lights', () => {
+    expect(brightnessOf(plain(0))).toBe(0);
+    expect(brightnessOf(plain(255))).toBeCloseTo(1);
+    const lamps = plain(20);
+    lamps.fill(255, 0, 32);
+    expect(brightnessOf(lamps)).toBeCloseTo(brightnessOf(plain(20)));
+  });
+
+  it('takes away just as much light as the writing needs', () => {
+    expect(lightFor(0)).toBe(BRIGHTEST);
+    expect(lightFor(brightnessOf(plain(60)))).toBe(BRIGHTEST);
+    expect(lightFor(0.4)).toBeLessThan(lightFor(0.3));
+    // Chalk against the darkened photo: what WCAG asks of large text.
+    const left = 0.3 * lightFor(0.3) ** 2.2;
+    expect((0.66 + 0.05) / (left + 0.05)).toBeGreaterThanOrEqual(2.99);
   });
 });
 
@@ -198,8 +232,8 @@ describe('what the app keeps', () => {
     const folder = new MemoryFolder();
     const store = new PreferenceStore(folder);
     expect(await store.get()).toEqual(DEFAULT_PREFERENCES);
-    folder.files.set('preferences.json', '{"accent":"purple","photo":"street","seeded":true}');
-    expect(await store.get()).toEqual({ ...DEFAULT_PREFERENCES, photo: 'street', seeded: true });
+    folder.files.set('preferences.json', '{"accent":"purple","photo":"street","lastRecipe":"a"}');
+    expect(await store.get()).toEqual({ ...DEFAULT_PREFERENCES, photo: 'street', lastRecipe: 'a' });
   });
 });
 
@@ -278,7 +312,12 @@ describe('a recipe in words', () => {
     } as const;
     const values = (t: typeof de | typeof en) =>
       Object.fromEntries(rowsOf(settings(change), t).map((row) => [row.id, row.value]));
-    expect(values(de)).toMatchObject({ grain: 'Stark, groß', whiteBalance: '5.200 K  R +2  B −4' });
+    expect(values(de)).toMatchObject({
+      grain: 'Stark, groß',
+      whiteBalance: 'Kelvin',
+      kelvin: '5.200 K',
+      shift: 'R +2  B −4',
+    });
     expect(values(en)).toMatchObject({ grain: 'Strong, large', film: 'Provia' });
   });
 

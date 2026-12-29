@@ -1,19 +1,22 @@
 import { getDocumentAsync } from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, TextInput } from 'react-native';
-import Animated, { FadeIn, useSharedValue } from 'react-native-reanimated';
+import { sameSettings, type RecipeSettings } from '@frs/domain';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { StyleSheet, TextInput, useWindowDimensions } from 'react-native';
+import Animated, { FadeIn } from 'react-native-reanimated';
 import { fileNameOf, readIncoming, type Incoming } from '../core/importing';
 import { LookPhoto } from '../look/LookPhoto';
+import { fadeToLook, useLooks } from '../look/looks';
 import { add, library, useStrings } from '../state/library';
+import { recipePhotoSize } from '../ui/layout';
 import { Button } from '../ui/Press';
 import { Passage, Row } from '../ui/Row';
 import { Screen } from '../ui/Screen';
 import { COLOR, FADE_MS, FONT, LARGEST_TEXT, MARGIN } from '../ui/theme';
 import { Txt } from '../ui/Txt';
 
-/** A new recipe: from nothing, from a text someone posted, or from a file. */
+/** A recipe from elsewhere: from a text someone posted, or from a file. */
 export default function Add() {
   const t = useStrings();
   const { file: opened } = useLocalSearchParams<{ file?: string }>();
@@ -50,11 +53,6 @@ export default function Add() {
     const [asset] = picked.assets ?? [];
     if (asset) await readFile(asset.uri, asset.name);
   };
-  const begin = async (): Promise<void> => {
-    const recipe = library.create({ name: t.recipe.untitled });
-    await add([recipe]);
-    router.replace(`/recipe/${recipe.id}`);
-  };
   const accept = async (): Promise<void> => {
     await add(incoming?.preview.recipes ?? []);
     // Back to the dial, which now stands on the new recipe.
@@ -72,7 +70,6 @@ export default function Add() {
     >
       {!writing && !incoming && (
         <>
-          <Row label={t.add.blank} leads onPress={() => void begin()} />
           <Row
             label={t.add.text}
             leads
@@ -114,13 +111,11 @@ export default function Add() {
 function Found({ incoming }: { incoming: Incoming }) {
   const t = useStrings();
   const { preview, unread, error } = incoming;
-  const position = useSharedValue(0);
-  const first = preview.recipes[0]?.settings;
-  const looks = useMemo(() => (first ? [first] : []), [first]);
+  const [first] = preview.recipes;
   if (error !== undefined) return <Passage warn>{error}</Passage>;
   return (
     <Animated.View entering={FadeIn.duration(FADE_MS)}>
-      <LookPhoto looks={looks} position={position} style={styles.photo} />
+      {first && <FirstLook settings={first.settings} />}
       <Txt kind="small" style={styles.found}>
         {t.add.found(preview.recipes.length)}
       </Txt>
@@ -130,6 +125,18 @@ function Found({ incoming }: { incoming: Incoming }) {
       {unread.length > 0 && <Passage>{[t.add.unread(unread.length), ...unread].join('\n')}</Passage>}
     </Animated.View>
   );
+}
+
+/** The first of the recipes on the photo. While someone types, it follows softly. */
+function FirstLook({ settings }: { settings: RecipeSettings }) {
+  const looks = useLooks([settings], 0);
+  const shown = useRef(settings);
+  useEffect(() => {
+    if (sameSettings(shown.current, settings)) return;
+    shown.current = settings;
+    fadeToLook(looks, settings);
+  }, [settings, looks]);
+  return <LookPhoto looks={looks} size={recipePhotoSize(useWindowDimensions())} style={styles.photo} />;
 }
 
 const styles = StyleSheet.create({
@@ -143,6 +150,6 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     textAlignVertical: 'top',
   },
-  photo: { height: 220, marginTop: 14 },
+  photo: { marginTop: 14 },
   found: { paddingHorizontal: MARGIN, paddingTop: 18, paddingBottom: 4 },
 });

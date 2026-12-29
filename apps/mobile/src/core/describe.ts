@@ -16,6 +16,8 @@ export type RowId =
   | 'colorChrome'
   | 'colorChromeBlue'
   | 'whiteBalance'
+  | 'kelvin'
+  | 'shift'
   | 'highlight'
   | 'shadow'
   | 'color'
@@ -23,6 +25,9 @@ export type RowId =
   | 'sharpness'
   | 'noiseReduction'
   | 'clarity';
+
+/** Where the temperature starts when someone turns to it: about the light of noon. */
+export const FIRST_KELVIN = 5500;
 
 export interface Row {
   id: RowId;
@@ -48,13 +53,9 @@ export function grain(value: RecipeSettings['grain'], t: Strings): string {
     : `${strength}, ${t.values.grainSizes[value.size].toLowerCase()}`;
 }
 
-export function whiteBalance(value: RecipeSettings['whiteBalance'], t: Strings): string {
-  const mode =
-    value.mode === 'kelvin' && value.kelvin !== undefined
-      ? kelvin(value.kelvin, t)
-      : t.values.whiteBalance[value.mode];
-  if (value.shiftRed === 0 && value.shiftBlue === 0) return mode;
-  return `${mode}  ${t.values.shift(signed(value.shiftRed, t), signed(value.shiftBlue, t))}`;
+/** What moves the white balance from its light, on both of its scales. */
+export function shift({ shiftRed, shiftBlue }: RecipeSettings['whiteBalance'], t: Strings): string {
+  return shiftRed === 0 && shiftBlue === 0 ? '0' : t.values.shift(signed(shiftRed, t), signed(shiftBlue, t));
 }
 
 /** Fields that do not apply to a film are left out, as on the camera. */
@@ -62,6 +63,7 @@ export function rowsOf(settings: RecipeSettings, t: Strings): Row[] {
   const names = t.values.settings;
   const colour = !isMonochrome(settings.filmSimulation);
   const priority = settings.dynamicRangePriority !== 'off';
+  const byKelvin = settings.whiteBalance.mode === 'kelvin';
   const row = (id: RowId, path: SettingsPath, value: string): Row => ({ id, label: names[path], value });
   const level = (id: RowId & SettingsPath): Row => row(id, id, signed(settings[id] as number, t));
   const { warmCool, magentaGreen } = settings.monochromaticColor;
@@ -77,7 +79,15 @@ export function rowsOf(settings: RecipeSettings, t: Strings): Row[] {
           row('colorChromeBlue', 'colorChromeBlue', t.values.effects[settings.colorChromeBlue]),
         ]
       : []),
-    row('whiteBalance', 'whiteBalance.mode', whiteBalance(settings.whiteBalance, t)),
+    row(
+      'whiteBalance',
+      'whiteBalance.mode',
+      byKelvin ? t.values.byKelvin : t.values.whiteBalance[settings.whiteBalance.mode],
+    ),
+    ...(byKelvin
+      ? [row('kelvin', 'whiteBalance.kelvin', kelvin(settings.whiteBalance.kelvin ?? FIRST_KELVIN, t))]
+      : []),
+    { id: 'shift', label: t.values.shiftName, value: shift(settings.whiteBalance, t) },
     ...(priority ? [] : [level('highlight'), level('shadow')]),
     ...(colour ? [level('color')] : []),
     ...(acceptsMonochromaticColor(settings.filmSimulation)

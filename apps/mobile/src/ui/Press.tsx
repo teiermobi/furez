@@ -8,7 +8,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { Icon, type IconName } from './Icon';
-import { COLOR, TARGET, useAccent } from './theme';
+import { COLOR, ON_PHOTO, TARGET, useAccent } from './theme';
 import { Txt } from './Txt';
 
 /** Everything that can be tapped: it gives way a little, without moving. */
@@ -56,11 +56,14 @@ export function Button({
   onPress,
   quiet = false,
   disabled = false,
+  onPhoto = false,
 }: {
   label: string;
   onPress: () => void;
   quiet?: boolean;
   disabled?: boolean;
+  /** Stands on a photo: the words get the same help as all writing there. */
+  onPhoto?: boolean;
 }) {
   const accent = useAccent();
   return (
@@ -71,7 +74,11 @@ export function Button({
       onPress={onPress}
       style={quiet ? styles.quiet : [styles.button, { borderColor: accent }]}
     >
-      <Txt kind="row" color={quiet ? COLOR.plain : COLOR.chalk} style={styles.label}>
+      <Txt
+        kind="row"
+        color={quiet && !onPhoto ? COLOR.plain : COLOR.chalk}
+        style={[styles.label, onPhoto && ON_PHOTO]}
+      >
         {label}
       </Txt>
     </Press>

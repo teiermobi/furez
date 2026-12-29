@@ -21,6 +21,8 @@ interface AppState {
   ready: boolean;
   t: Strings;
   recipes: Recipe[];
+  /** A new recipe nobody has changed yet. It becomes one of the others with the first change. */
+  draft: Recipe | undefined;
   preferences: Preferences;
   notice: Notice | undefined;
 }
@@ -41,6 +43,7 @@ export const useApp = create<AppState>(() => ({
   ready: false,
   t: strings(),
   recipes: [],
+  draft: undefined,
   preferences: DEFAULT_PREFERENCES,
   notice: undefined,
 }));
@@ -56,13 +59,7 @@ export function followLanguage(): void {
 }
 
 export async function start(): Promise<void> {
-  const preferences = await preferenceStore.get();
-  if (!preferences.seeded) {
-    if ((await library.list()).length === 0) await saveAll(starterRecipes(library, app().t));
-    preferences.seeded = true;
-    await preferenceStore.set(preferences);
-  }
-  set({ preferences, recipes: inDialOrder(await library.list()), ready: true });
+  set({ preferences: await preferenceStore.get(), recipes: inDialOrder(await library.list()), ready: true });
 }
 
 export async function prefer(change: Partial<Preferences>): Promise<void> {
@@ -71,12 +68,25 @@ export async function prefer(change: Partial<Preferences>): Promise<void> {
   await preferenceStore.set(preferences);
 }
 
-export function recipeOf(id: string | undefined): Recipe | undefined {
-  return app().recipes.find((recipe) => recipe.id === id);
+const among = ({ recipes, draft }: AppState, id: string | undefined): Recipe | undefined =>
+  recipes.find((recipe) => recipe.id === id) ?? (draft?.id === id ? draft : undefined);
+
+export const recipeOf = (id: string | undefined): Recipe | undefined => among(app(), id);
+export const useRecipe = (id: string | undefined): Recipe | undefined => useApp((state) => among(state, id));
+
+/** An empty recipe to work on. Whoever leaves it untouched leaves nothing behind. */
+export function begin(): Recipe {
+  const draft = library.create({ name: app().t.recipe.untitled });
+  set({ draft });
+  return draft;
 }
 
 /** Shows an edit at once and keeps it. */
 export async function keep(recipe: Recipe): Promise<void> {
+  if (app().draft?.id === recipe.id) {
+    set({ draft: undefined, recipes: inDialOrder([...app().recipes, recipe]) });
+    void prefer({ lastRecipe: recipe.id });
+  }
   set({ recipes: app().recipes.map((entry) => (entry.id === recipe.id ? recipe : entry)) });
   const saved = await library.update(recipe);
   // Typing may already be further on; only what is still the same takes the tidied version.
@@ -95,6 +105,11 @@ export async function add(recipes: readonly Recipe[]): Promise<void> {
   await saveAll(dated);
   set({ recipes: inDialOrder([...app().recipes, ...dated]) });
   await prefer({ lastRecipe: dated[0]?.id ?? null });
+}
+
+/** The three recipes the app knows, for whoever wants to begin with them. */
+export function addStarters(): Promise<void> {
+  return add(starterRecipes(library, app().t));
 }
 
 /** At once and without a question, because there is a way back. */

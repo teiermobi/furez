@@ -4,16 +4,16 @@ import {
   EFFECT_LEVELS,
   GRAIN_SIZES,
   KELVIN,
+  normalizeSettings,
   RANGES,
-  WHITE_BALANCE_MODES,
   type RecipeSettings,
 } from '@frs/domain';
-import { useCallback } from 'react';
-import type { RowId } from '../core/describe';
-import { kelvin, signed } from '../core/describe';
+import { useEffect, useMemo } from 'react';
+import { FIRST_KELVIN, kelvin, signed, type RowId } from '../core/describe';
 import type { Range } from '../core/scale';
-import type { Strings } from '../i18n/strings';
+import type { Looks } from '../look/looks';
 import { useStrings } from '../state/library';
+import { showLive } from './live';
 import { TickScale } from './TickScale';
 import { Words } from './Words';
 
@@ -21,8 +21,6 @@ type Change = (change: Partial<RecipeSettings>) => void;
 
 /** Coarser than the camera's ten kelvin, so that a finger can set it. */
 const KELVIN_SCALE: Range = { ...KELVIN, step: 50 };
-/** Where the temperature starts when someone turns to it: about the light of noon. */
-const FIRST_KELVIN = 5500;
 
 const LEVELS = {
   highlight: RANGES.tone,
@@ -40,18 +38,23 @@ function named<T extends string>(
   return ids.map((id) => ({ id, name: names[id] }));
 }
 
-/** What opens under a row of a recipe. The film has a page of its own, with the dial. */
-export function RowEditor({
-  row,
-  settings,
-  onChange,
-}: {
-  row: Exclude<RowId, 'film'>;
+export interface EditorProps {
+  /** Film and white balance have pages of their own, with the dial. */
+  row: Exclude<RowId, 'film' | 'whiteBalance'>;
   settings: RecipeSettings;
-  onChange: Change;
-}) {
+  /** The photo above: it follows the scales. */
+  looks: Looks;
+  /** A choice between words: the photo fades over to it. */
+  onChoose: Change;
+  /** The end of a scale: the photo is already there. */
+  onSet: Change;
+}
+
+/** What opens under a row of a recipe. */
+export function RowEditor({ row, settings, looks, onChoose, onSet }: EditorProps) {
   const t = useStrings();
   const names = t.values.settings;
+  const scale = { settings, looks, onSet };
   switch (row) {
     case 'range': {
       const { dynamicRange, dynamicRangePriority } = settings;
@@ -61,7 +64,7 @@ export function RowEditor({
             options={named(DYNAMIC_RANGES, t.values.dynamicRange)}
             value={dynamicRangePriority === 'off' ? dynamicRange : undefined}
             onChange={(id) => {
-              onChange({ dynamicRange: id, dynamicRangePriority: 'off' });
+              onChoose({ dynamicRange: id, dynamicRangePriority: 'off' });
             }}
           />
           <Words
@@ -70,7 +73,7 @@ export function RowEditor({
             value={dynamicRangePriority}
             onChange={(id) => {
               // Leaving the priority leads back to plain DR100, as on the camera.
-              onChange({
+              onChoose({
                 dynamicRangePriority: id,
                 ...(id === 'off' && dynamicRange === 'auto' ? { dynamicRange: 'dr100' } : {}),
               });
@@ -87,7 +90,7 @@ export function RowEditor({
             options={named(EFFECT_LEVELS, t.values.effects)}
             value={grain.strength}
             onChange={(strength) => {
-              onChange({ grain: { ...grain, strength } });
+              onChoose({ grain: { ...grain, strength } });
             }}
           />
           {grain.strength !== 'off' && (
@@ -96,7 +99,7 @@ export function RowEditor({
               options={named(GRAIN_SIZES, t.values.grainSizes)}
               value={grain.size}
               onChange={(size) => {
-                onChange({ grain: { ...grain, size } });
+                onChoose({ grain: { ...grain, size } });
               }}
             />
           )}
@@ -110,111 +113,120 @@ export function RowEditor({
           options={named(EFFECT_LEVELS, t.values.effects)}
           value={settings[row]}
           onChange={(id) => {
-            onChange({ [row]: id });
+            onChoose({ [row]: id });
           }}
         />
       );
-    case 'whiteBalance':
-      return <WhiteBalance settings={settings} onChange={onChange} t={t} />;
-    case 'tint': {
-      const tint = settings.monochromaticColor;
+    case 'kelvin':
+      return <Level {...scale} part={KELVIN_PART} label={names['whiteBalance.kelvin']} say={kelvin} />;
+    case 'shift':
       return (
         <>
-          {(['warmCool', 'magentaGreen'] as const).map((axis) => (
-            <Level
-              key={axis}
-              caption
-              label={names[`monochromaticColor.${axis}`]}
-              range={RANGES.monochromaticColor}
-              value={tint[axis]}
-              onChange={(value) => {
-                onChange({ monochromaticColor: { ...tint, [axis]: value } });
-              }}
-            />
-          ))}
+          <Level {...scale} caption part={RED} label={names['whiteBalance.shiftRed']} />
+          <Level {...scale} caption part={BLUE} label={names['whiteBalance.shiftBlue']} />
         </>
       );
-    }
-    default:
+    case 'tint':
       return (
-        <Level
-          label={names[row]}
-          range={LEVELS[row]}
-          value={settings[row]}
-          onChange={(value) => {
-            onChange({ [row]: value });
-          }}
-        />
+        <>
+          <Level {...scale} caption part={WARM} label={names['monochromaticColor.warmCool']} />
+          <Level {...scale} caption part={GREEN} label={names['monochromaticColor.magentaGreen']} />
+        </>
       );
+    default:
+      return <Level {...scale} part={PARTS[row]} label={names[row]} />;
   }
 }
 
-function WhiteBalance({ settings, onChange, t }: { settings: RecipeSettings; onChange: Change; t: Strings }) {
-  const { whiteBalance } = settings;
-  const names = t.values.settings;
-  const change = (part: Partial<RecipeSettings['whiteBalance']>): void => {
-    onChange({ whiteBalance: { ...whiteBalance, ...part } });
-  };
-  return (
-    <>
-      <Words
-        options={named(WHITE_BALANCE_MODES, t.values.whiteBalance)}
-        value={whiteBalance.mode}
-        onChange={(mode) => {
-          change(mode === 'kelvin' ? { mode, kelvin: whiteBalance.kelvin ?? FIRST_KELVIN } : { mode });
-        }}
-      />
-      {whiteBalance.mode === 'kelvin' && (
-        <TickScale
-          caption
-          label={names['whiteBalance.kelvin']}
-          range={KELVIN_SCALE}
-          value={whiteBalance.kelvin ?? FIRST_KELVIN}
-          said={kelvin(whiteBalance.kelvin ?? FIRST_KELVIN, t)}
-          onChange={(value) => {
-            change({ kelvin: value });
-          }}
-        />
-      )}
-      {(['shiftRed', 'shiftBlue'] as const).map((shift) => (
-        <Level
-          key={shift}
-          caption
-          label={names[`whiteBalance.${shift}`]}
-          range={RANGES.whiteBalanceShift}
-          value={whiteBalance[shift]}
-          onChange={(value) => {
-            change({ [shift]: value });
-          }}
-        />
-      ))}
-    </>
-  );
+/** One number of a recipe: where it stands, and the recipe with another one in its place. */
+interface Part {
+  range: Range;
+  of: (settings: RecipeSettings) => number;
+  with: (settings: RecipeSettings, value: number) => Partial<RecipeSettings>;
 }
 
+const level = (id: keyof typeof LEVELS): Part => ({
+  range: LEVELS[id],
+  of: (settings) => settings[id],
+  with: (_, value) => ({ [id]: value }),
+});
+const PARTS: Readonly<Record<keyof typeof LEVELS, Part>> = {
+  highlight: level('highlight'),
+  shadow: level('shadow'),
+  color: level('color'),
+  sharpness: level('sharpness'),
+  noiseReduction: level('noiseReduction'),
+  clarity: level('clarity'),
+};
+const KELVIN_PART: Part = {
+  range: KELVIN_SCALE,
+  of: ({ whiteBalance }) => whiteBalance.kelvin ?? FIRST_KELVIN,
+  with: ({ whiteBalance }, value) => ({ whiteBalance: { ...whiteBalance, kelvin: value } }),
+};
+const shifted = (axis: 'shiftRed' | 'shiftBlue'): Part => ({
+  range: RANGES.whiteBalanceShift,
+  of: ({ whiteBalance }) => whiteBalance[axis],
+  with: ({ whiteBalance }, value) => ({ whiteBalance: { ...whiteBalance, [axis]: value } }),
+});
+const RED = shifted('shiftRed');
+const BLUE = shifted('shiftBlue');
+const tinted = (axis: 'warmCool' | 'magentaGreen'): Part => ({
+  range: RANGES.monochromaticColor,
+  of: ({ monochromaticColor }) => monochromaticColor[axis],
+  with: ({ monochromaticColor }, value) => ({
+    monochromaticColor: { ...monochromaticColor, [axis]: value },
+  }),
+});
+const WARM = tinted('warmCool');
+const GREEN = tinted('magentaGreen');
+
 function Level({
+  part,
   label,
-  range,
-  value,
-  onChange,
+  settings,
+  looks,
+  onSet,
+  say = signed,
   caption = false,
 }: {
+  part: Part;
   label: string;
-  range: Range;
-  value: number;
-  onChange: (value: number) => void;
+  settings: RecipeSettings;
+  looks: Looks;
+  onSet: Change;
+  say?: typeof signed;
   caption?: boolean;
 }) {
   const t = useStrings();
-  const change = useCallback(onChange, [onChange]);
+  const preview = useMemo(() => {
+    const variant = (value: number): RecipeSettings =>
+      normalizeSettings({ ...settings, ...part.with(settings, value) });
+    return {
+      looks,
+      variant,
+      onTurn: (value: number) => {
+        showLive(variant(value));
+      },
+    };
+  }, [settings, looks, part]);
+  // What the finger pointed to is over as soon as the recipe says something itself.
+  useEffect(
+    () => () => {
+      showLive(undefined);
+    },
+    [settings],
+  );
   return (
     <TickScale
       label={label}
-      range={range}
-      value={value}
-      said={signed(value, t)}
-      onChange={change}
+      range={part.range}
+      value={part.of(settings)}
+      say={(value) => say(value, t)}
       caption={caption}
+      preview={preview}
+      onChange={(value) => {
+        onSet(part.with(settings, value));
+      }}
     />
   );
 }

@@ -2,13 +2,15 @@ import type { BluetoothPlan } from '@frs/application';
 import type { Recipe } from '@frs/domain';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, useSharedValue } from 'react-native-reanimated';
+import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { changeRows } from '../core/describe';
 import { cameraErrorText } from '../core/errors';
 import { LookPhoto } from '../look/LookPhoto';
+import { useLooks } from '../look/looks';
+import type { Size } from '../look/photos';
 import { forgetError, prepare, transfer, useCamera } from '../state/camera';
 import { recipeOf, useStrings } from '../state/library';
 import { Button } from '../ui/Press';
@@ -115,8 +117,8 @@ function Done({ slot, recipe }: { slot: string; recipe: Recipe }) {
   const t = useStrings();
   const accent = useAccent();
   const insets = useSafeAreaInsets();
-  const position = useSharedValue(0);
-  const looks = useMemo(() => [recipe.settings], [recipe]);
+  const looks = useLooks([recipe.settings], 0);
+  const [size, setSize] = useState<Size>();
   return (
     <Animated.View entering={FadeIn.duration(600)} style={styles.done}>
       <View style={[styles.live, { marginTop: insets.top }]}>
@@ -127,7 +129,14 @@ function Done({ slot, recipe }: { slot: string; recipe: Recipe }) {
           {`  ${recipe.name}`}
         </Txt>
       </View>
-      <LookPhoto looks={looks} position={position} style={styles.picture} />
+      <View
+        style={styles.picture}
+        onLayout={({ nativeEvent: { layout } }) => {
+          setSize({ width: Math.round(layout.width), height: Math.round(layout.height) });
+        }}
+      >
+        {size && <LookPhoto looks={looks} size={size} />}
+      </View>
       <View style={[styles.foot, { paddingBottom: Math.max(insets.bottom, 20) }]}>
         <Txt kind="title" accessibilityLiveRegion="polite">
           {t.transfer.doneOn(slot)}

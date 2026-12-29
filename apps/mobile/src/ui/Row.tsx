@@ -11,6 +11,7 @@ export function Row({
   value,
   open = false,
   leads = false,
+  opens = false,
   disabled = false,
   onPress,
   hint,
@@ -19,7 +20,10 @@ export function Row({
   value?: string | undefined;
   /** Being changed right now: gets the mark and the accent. */
   open?: boolean;
+  /** Leads to another page. */
   leads?: boolean;
+  /** Opens right below the line. */
+  opens?: boolean;
   disabled?: boolean;
   onPress?: (() => void) | undefined;
   hint?: string;
@@ -38,9 +42,9 @@ export function Row({
           {value}
         </Txt>
       )}
-      {leads && (
+      {(leads || opens) && (
         <View style={styles.next}>
-          <Icon name="next" size={18} color={COLOR.faint} />
+          <Icon name={leads ? 'next' : open ? 'up' : 'down'} size={18} color={COLOR.faint} />
         </View>
       )}
     </>
