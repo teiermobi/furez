@@ -122,9 +122,11 @@ export const messages: Strings['messages'] = {
     bluetoothLost: 'The Bluetooth connection was lost. Switch the camera on and connect again.',
     bluetoothTimeout: 'The camera doesn’t answer over Bluetooth. Wake it and try again.',
     bluetoothBusy:
-      'The camera hands nothing out over Bluetooth right now. Is the USB cable in? Please unplug it.',
+      'The camera hands nothing out over Bluetooth right now. Half-press the shutter button until the live view is back, and unplug the USB cable.',
     pairingFailed: (detail) => `Pairing didn’t work. ${detail}.`,
     sixDigits: 'The six digits were not confirmed',
+    pairingRefused:
+      'The camera doesn’t accept this Mac yet. Please choose PAIRING on the camera and search again',
     pairingLost:
       'Camera and Mac no longer know each other. Please remove the camera in the Bluetooth settings of the Mac and pair again',
     noBackups: 'This camera does not offer backups over Bluetooth this way',

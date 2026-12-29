@@ -456,9 +456,12 @@ export const de = {
     comparingText: 'Die App liest die Einstellungen der Kamera und vergleicht sie mit der Probe.',
     connecting: 'Verbinde …',
     connectingText: 'Kamera eingeschaltet lassen.',
+    waitingTitle: 'Bitte den Auslöser antippen',
+    waitingText:
+      'Die Kamera gibt ihre Einstellungen erst heraus, wenn kein Menü mehr offen ist. Tippe den Auslöser an, bis das Livebild zu sehen ist. Es geht dann von selbst weiter.',
     pairingTitle: 'Vergleiche die sechs Ziffern',
     pairingText:
-      'Beim ersten Mal zeigen Mac und Kamera denselben Code. Stimmt er überein, bestätige ihn auf beiden. Später verbindet sich die Kamera ohne Code, und dieser Schritt ist nach ein paar Sekunden vorbei.',
+      'Beim ersten Mal zeigen Mac und Kamera denselben Code. Stimmt er überein, bestätige ihn auf beiden und tippe danach den Auslöser an, bis das Livebild zu sehen ist. Später verbindet sich die Kamera ohne Code.',
     pairing: [
       'USB-Kabel abziehen und die Kamera einschalten.',
       '*DISP/BACK* gedrückt halten, bis das Bluetooth-Menü erscheint. *Bluetooth EIN/AUS* muss auf EIN stehen.',
@@ -467,7 +470,7 @@ export const de = {
     onlyFor: (model: string, firmware: string) =>
       `Nur für die ${model} mit Firmware ${firmware}. Bluetooth ist noch ein Test: Über das Kabel geht alles wie gewohnt weiter.`,
     noneFound:
-      'Keine Kamera gefunden. Steht an der Kamera KOPPLUNG auf dem Bildschirm? Ist sie gerade mit dem Telefon verbunden, schalte dort Bluetooth kurz aus.',
+      'Keine Kamera gefunden. Tippe den Auslöser an, damit sie wach ist, und such noch einmal. Beim ersten Mal muss KOPPLUNG auf dem Bildschirm stehen. Ist sie gerade mit dem Telefon verbunden, schalte dort Bluetooth kurz aus.',
     found: 'Gefundene Kameras',
     deniedTitle: 'FUREZ darf Bluetooth nicht benutzen',
     deniedText:

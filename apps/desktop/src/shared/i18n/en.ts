@@ -495,9 +495,12 @@ export const en: Strings = {
     comparingText: 'The app reads the settings of the camera and compares them with the trial.',
     connecting: 'Connecting …',
     connectingText: 'Keep the camera on.',
+    waitingTitle: 'Please tap the shutter button',
+    waitingText:
+      'The camera hands out its settings only when no menu is open. Half-press the shutter button until the live view is back. The app then carries on by itself.',
     pairingTitle: 'Compare the six digits',
     pairingText:
-      'The first time, Mac and camera show the same code. If they match, confirm it on both. Later the camera connects without a code, and this step is over in a few seconds.',
+      'The first time, Mac and camera show the same code. If they match, confirm it on both, then half-press the shutter button until the live view is back. Later the camera connects without a code.',
     pairing: [
       'Unplug the USB cable and switch the camera on.',
       'Hold *DISP/BACK* until the Bluetooth menu appears. *Bluetooth ON/OFF* must be ON.',
@@ -506,7 +509,7 @@ export const en: Strings = {
     onlyFor: (model, firmware) =>
       `Only for the ${model} with firmware ${firmware}. Bluetooth is still a test: everything keeps working over the cable as usual.`,
     noneFound:
-      'No camera found. Does it show PAIRING on its screen? If it is connected to your phone, switch Bluetooth off there for a moment.',
+      'No camera found. Half-press the shutter button to wake it, then search again. The first time, it must show PAIRING on its screen. If it is connected to your phone, switch Bluetooth off there for a moment.',
     found: 'Cameras found',
     deniedTitle: 'FUREZ may not use Bluetooth',
     deniedText: 'Allow it in System Settings under Privacy & Security › Bluetooth and restart FUREZ.',

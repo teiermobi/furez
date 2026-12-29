@@ -82,6 +82,7 @@ function setup(options: { firmware?: string } = {}) {
       fsMap,
       bankMap,
       step: (step) => steps.push(step),
+      busyPause: 0,
     });
   return { camera, usb, backups, bluetooth, journal, trust, steps, create, service: create() };
 }
@@ -118,6 +119,41 @@ async function planned(all: Setup, label: string, wanted: Recipe): Promise<Bluet
 }
 
 const kind = (result: { ok: boolean; error?: { kind: string } }) => (result.ok ? 'ok' : result.error?.kind);
+
+describe('a camera with an open menu', () => {
+  it('is asked again until the menu is closed, and the connection stays', async () => {
+    const all = setup();
+    await all.usb.backupNow('Kabel');
+    all.camera.plug(false);
+    all.bluetooth.faults.menuOpen = 4;
+    expect(await all.service.connect('sim-0001')).toEqual({ ok: true, value: 'none' });
+    expect(all.bluetooth.calls).toHaveLength(5);
+    expect(all.steps).toEqual(['waiting', 'backup']);
+  });
+
+  it('holds a restore up in its step and changes nothing meanwhile', async () => {
+    const all = await connected();
+    all.steps.length = 0;
+    const restore = all.bluetooth.restore.bind(all.bluetooth);
+    all.bluetooth.restore = (wire) => {
+      all.bluetooth.restore = restore;
+      all.bluetooth.faults.menuOpen = 2;
+      return restore(wire);
+    };
+    expect(await all.service.tryOut()).toEqual({ ok: true, value: 'returned' });
+    expect(all.steps).toEqual(['backup', 'write', 'waiting', 'write', 'verify']);
+    expect(await all.journal.pending()).toEqual([]);
+  });
+
+  it('is given up at some point, with nothing written', async () => {
+    const all = setup();
+    await all.usb.backupNow('Kabel');
+    all.camera.plug(false);
+    all.bluetooth.faults.menuOpen = Infinity;
+    expect(kind(await all.service.connect('sim-0001'))).toBe('CAMERA_BUSY');
+    expect(all.bluetooth.calls).not.toContain('restore');
+  });
+});
 
 describe('before anything is written over Bluetooth', () => {
   it('wants a backup over the cable first', async () => {

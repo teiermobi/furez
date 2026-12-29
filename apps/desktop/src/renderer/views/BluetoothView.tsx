@@ -23,6 +23,7 @@ import { useUi } from '../lib/store';
 
 const POLL_MS = 1500;
 
+type RunStep = Exclude<BluetoothStep, 'waiting'>;
 type Work = 'scan' | 'connect' | 'trial' | 'compare' | 'recover';
 
 /** Which page the state of things calls for. */
@@ -68,7 +69,9 @@ export function BluetoothView() {
   const toast = useUi((state) => state.toast);
   const writing = useUi((state) => state.writing);
   const [work, setWork] = useState<Work>();
-  const [step, setStep] = useState<BluetoothStep>('backup');
+  const [step, setStep] = useState<RunStep>('backup');
+  /** The camera is busy, and the app goes on asking it. */
+  const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState<AppError>();
   const [found, setFound] = useState<BluetoothFinding[]>();
   const cabled = Boolean(useCamera().data);
@@ -81,7 +84,8 @@ export function BluetoothView() {
   });
 
   const onStep = useCallback((event: { step: BluetoothStep }) => {
-    setStep(event.step);
+    setWaiting(event.step === 'waiting');
+    if (event.step !== 'waiting') setStep(event.step);
   }, []);
   useEvent('bluetooth.step', onStep);
 
@@ -89,6 +93,7 @@ export function BluetoothView() {
   const run = async (first: Work, action: () => Promise<AppError | undefined>): Promise<void> => {
     setWork(first);
     setStep('backup');
+    setWaiting(false);
     setError(undefined);
     const failure = await action();
     await client.invalidateQueries({ queryKey: KEYS.bluetooth, exact: true });
@@ -154,7 +159,11 @@ export function BluetoothView() {
   const at = page && WAY_INDEX[page];
   const { connect: first, trial, offOn, ready } = words.steps;
   const way = [first, trial, offOn, ready];
-  const cable = cabled && <Note tone="warn">{words.cable}</Note>;
+  const cable = cabled ? (
+    <Note tone="warn">{words.cable}</Note>
+  ) : (
+    waiting && <Note tone="warn">{words.waitingText}</Note>
+  );
   // The note about the cable already says it.
   const told = cabled && error?.kind === 'CAMERA_BUSY';
   const failure = error && !told && work === undefined && <Note tone="warn">{say(error.message, t)}</Note>;
@@ -213,7 +222,7 @@ export function BluetoothView() {
 
               {(page === 'connect' || page === 'switchOn') &&
                 (work === 'connect' || work === 'compare' ? (
-                  <Connecting comparing={work === 'compare'} paired={page === 'switchOn'} />
+                  <Connecting waiting={waiting} comparing={work === 'compare'} paired={page === 'switchOn'} />
                 ) : (
                   <Part
                     title={page === 'switchOn' ? words.onTitle : words.connectTitle}
@@ -378,8 +387,17 @@ function Part({
   );
 }
 
-function Connecting({ comparing, paired }: { comparing: boolean; paired: boolean }) {
+function Connecting({
+  waiting,
+  comparing,
+  paired,
+}: {
+  waiting: boolean;
+  comparing: boolean;
+  paired: boolean;
+}) {
   const { bluetooth: words } = useStrings();
+  if (waiting) return <Part title={words.waitingTitle}>{words.waitingText}</Part>;
   if (comparing) return <Part title={words.comparing}>{words.comparingText}</Part>;
   if (paired) return <Part title={words.connecting}>{words.connectingText}</Part>;
   return <Part title={words.pairingTitle}>{words.pairingText}</Part>;
@@ -430,9 +448,9 @@ function Interrupted({ operation }: { operation: PendingOperation }) {
   return <Note>{t.bluetooth.pendingNote(formatTarget(operation.target, t))}</Note>;
 }
 
-const RUN_INDEX: Record<BluetoothStep, number> = { backup: 0, write: 1, verify: 2 };
+const RUN_INDEX: Record<RunStep, number> = { backup: 0, write: 1, verify: 2 };
 
-function Running({ step }: { step: BluetoothStep }) {
+function Running({ step }: { step: RunStep }) {
   const { steps, keepOn } = useStrings().write;
   const run = [steps.backup, steps.write, steps.verify];
   return (

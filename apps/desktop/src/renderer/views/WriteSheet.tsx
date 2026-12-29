@@ -15,15 +15,17 @@ import { KEYS, useCamera } from '../lib/queries';
 import { nameOf } from '../lib/places';
 import { useUi } from '../lib/store';
 
+type RunStep = Exclude<WriteStep, 'done' | 'waiting'>;
+
 type Phase =
   | { kind: 'preparing' }
   | { kind: 'review'; plan: WritePlanView }
-  | { kind: 'running'; plan: WritePlanView; step: Exclude<WriteStep, 'done'> }
+  | { kind: 'running'; plan: WritePlanView; step: RunStep; waiting: boolean }
   | { kind: 'done'; plan: WritePlanView; nameLost: boolean }
   | { kind: 'failed'; error: AppError; plan?: WritePlanView; at: number };
 
 const STEPS = ['compare', 'backup', 'write', 'verify'] as const;
-const RUN_INDEX: Record<Exclude<WriteStep, 'done'>, number> = { backup: 1, write: 2, verify: 3 };
+const RUN_INDEX: Record<RunStep, number> = { backup: 1, write: 2, verify: 3 };
 
 function stepStates(phase: Phase): StepState[] {
   const states = (active: number): StepState[] =>
@@ -80,16 +82,19 @@ export function WriteSheet() {
   }, [writing]);
 
   const onStep = useCallback((event: { planId: string; step: WriteStep }) => {
-    setPhase((current) =>
-      current.kind === 'running' && current.plan.id === event.planId && event.step !== 'done'
-        ? { ...current, step: event.step }
-        : current,
-    );
+    setPhase((current) => {
+      if (current.kind !== 'running' || current.plan.id !== event.planId || event.step === 'done')
+        return current;
+      // The camera is busy: the step stays the one it is held up in.
+      return event.step === 'waiting'
+        ? { ...current, waiting: true }
+        : { ...current, step: event.step, waiting: false };
+    });
   }, []);
   useEvent('write.step', onStep);
 
   const execute = async (plan: WritePlanView): Promise<void> => {
-    setPhase({ kind: 'running', plan, step: 'backup' });
+    setPhase({ kind: 'running', plan, step: 'backup', waiting: false });
     const reply = await attempt(overUsb ? 'camera.execute' : 'bluetooth.execute', { planId: plan.id });
     await client.invalidateQueries({ queryKey: overUsb ? KEYS.camera : KEYS.bluetooth });
     await client.invalidateQueries({ queryKey: KEYS.backups });
@@ -214,6 +219,7 @@ export function WriteSheet() {
               unverifiedFirmware={camera.data?.unverifiedFirmware === true}
               nothingToDo={nothingToDo}
               running={phase.kind === 'running' ? phase.step : undefined}
+              waiting={phase.kind === 'running' && phase.waiting}
             />
           )}
 
@@ -243,11 +249,13 @@ function Review({
   unverifiedFirmware,
   nothingToDo,
   running,
+  waiting,
 }: {
   plan: WritePlanView;
   unverifiedFirmware: boolean;
   nothingToDo: boolean;
-  running?: Exclude<WriteStep, 'done'>;
+  running?: RunStep;
+  waiting: boolean;
 }) {
   const t = useStrings();
   const words = t.write;
@@ -260,8 +268,9 @@ function Review({
         <h3 className="text-md font-medium text-chalk">
           {nothingToDo ? words.same(plan.label) : words.changes(count)}
         </h3>
-        {running && <Waiting>{words.running[running]}</Waiting>}
+        {running && <Waiting>{waiting ? t.bluetooth.waitingTitle : words.running[running]}</Waiting>}
       </div>
+      {waiting && <Note tone="warn">{t.bluetooth.waitingText}</Note>}
 
       {nothingToDo ? (
         <p className="text-base text-dim">{words.nothing}</p>

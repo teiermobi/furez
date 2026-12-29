@@ -137,9 +137,11 @@ export const messages = {
     bluetoothLost: 'Die Bluetooth-Verbindung ist abgerissen. Kamera einschalten und neu verbinden.',
     bluetoothTimeout: 'Die Kamera antwortet über Bluetooth nicht. Kamera wecken und noch einmal versuchen.',
     bluetoothBusy:
-      'Die Kamera gibt über Bluetooth gerade nichts heraus. Steckt noch das USB-Kabel? Bitte abziehen.',
+      'Die Kamera gibt über Bluetooth gerade nichts heraus. Den Auslöser antippen, bis das Livebild zu sehen ist, und das USB-Kabel abziehen.',
     pairingFailed: (detail: string) => `Das Koppeln hat nicht geklappt. ${detail}.`,
     sixDigits: 'Die sechs Ziffern wurden nicht bestätigt',
+    pairingRefused:
+      'Die Kamera nimmt diesen Mac noch nicht an. Bitte an der Kamera KOPPLUNG wählen und noch einmal suchen',
     pairingLost:
       'Kamera und Mac kennen sich nicht mehr. Bitte die Kamera in den Bluetooth-Einstellungen des Mac entfernen und neu koppeln',
     noBackups: 'Diese Kamera bietet Sicherungen über Bluetooth so nicht an',

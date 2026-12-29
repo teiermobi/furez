@@ -418,7 +418,7 @@ export interface Events {
   'interface.step': { step: InterfaceStep };
 }
 
-export type BluetoothStep = 'backup' | 'write' | 'verify';
+export type BluetoothStep = 'backup' | 'write' | 'verify' | 'waiting';
 export type WriteStep = BluetoothStep | 'done';
 export type EventName = keyof Events;
 
