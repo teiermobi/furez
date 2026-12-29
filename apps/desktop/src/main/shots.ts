@@ -12,6 +12,7 @@ import {
   filesFor,
   groupShots,
   rafPreview,
+  withoutBars,
   type CameraError,
   type MediaPort,
   type Shot,
@@ -67,8 +68,8 @@ interface StoredMeta {
   facts: ShotMetaView['facts'];
   look?: ShotMetaView['look'];
   thumb: boolean;
-  /** The thumbnail is the camera's tiny one, until a larger picture has been fetched. */
-  coarse?: true;
+  /** The thumbnail is the camera's own small one without its bars, until a larger picture has been fetched. */
+  coarse?: 'cut';
 }
 
 /** A failed card request, carried through the steps of one shot. */
@@ -351,7 +352,9 @@ export class ShotService {
       const parsed = JSON.parse(
         await readFile(path.join(this.deps.cacheDir, this.key(shot), 'meta.json'), 'utf8'),
       ) as StoredMeta;
-      return parsed.v === CACHE_VERSION ? parsed : undefined;
+      // Until 29 December 2026 the small ones were kept with their bars, as `true`.
+      const hasBars = (parsed.coarse as unknown) === true;
+      return parsed.v === CACHE_VERSION && !hasBars ? parsed : undefined;
     } catch {
       return undefined;
     }
@@ -417,7 +420,7 @@ export class ShotService {
         v: CACHE_VERSION,
         facts: factsFrom(tags),
         thumb,
-        ...(this.deps.media.preview && display.format !== 'movie' ? { coarse: true as const } : {}),
+        ...(this.deps.media.preview && display.format !== 'movie' ? { coarse: 'cut' as const } : {}),
         ...(recipe
           ? {
               look: {
@@ -489,8 +492,9 @@ export class ShotService {
   ): Promise<boolean> {
     const fromCamera = await this.deps.media.thumbnail(display.handle, THUMB_EDGE);
     if (fromCamera.ok) {
-      const image = nativeImage.createFromBuffer(Buffer.from(fromCamera.value));
-      if (!image.isEmpty()) {
+      const whole = nativeImage.createFromBuffer(Buffer.from(fromCamera.value));
+      if (!whole.isEmpty()) {
+        const image = whole.crop(withoutBars(whole.getSize(), display));
         const { width, height } = image.getSize();
         if (rotation === 90 || rotation === 270) this.thumbsUpright = height > width;
         const turn = rotation === 0 || this.thumbsUpright === true ? 0 : rotation;
@@ -505,8 +509,9 @@ export class ShotService {
     } catch {
       return false;
     }
-    const image = nativeImage.createFromPath(embedded);
-    if (image.isEmpty()) return false;
+    const whole = nativeImage.createFromPath(embedded);
+    if (whole.isEmpty()) return false;
+    const image = whole.crop(withoutBars(whole.getSize(), display));
     await this.writeUpright(image, rotation, temp, out);
     return true;
   }
