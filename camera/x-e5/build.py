@@ -1,6 +1,6 @@
 """Builds the interface into a RAM patch for the X-E5 1.12 SD start.
 
-  build.py NEW_DIRECTORY [--small-card] [--clang CLANG] [--lld LD.LLD] [--log]
+  build.py NEW_DIRECTORY [--small-card] [--firmware ADDRESSES.json] [--clang CLANG] [--lld LD.LLD] [--log]
 
 Writes interface.json and interface.bin, the input of `fujimod-sd-card sd-boot-v1-startup --ram-patches`, or with
 --small-card FUJIMOD.BIN, which goes on the card beside the `marble_init.bin` of `fujimod-sd-card sd-boot-v2`. It reads
@@ -443,6 +443,15 @@ def summary(
     }
 
 
+def for_other_firmware(options: argparse.Namespace, clang: str) -> int:
+    """Runs this script on a copy of the sources that has the addresses of another firmware (camera/port)."""
+    command = [sys.executable, "-I", HERE.parent / "port" / "translate.py"]
+    command += [options.firmware, options.directory, f"--interface={HERE}"]
+    command += [f"--clang={clang}", f"--lld={options.lld}"]
+    command += ["--log"] * options.log + ["--small-card"] * options.small_card
+    return subprocess.run(command, check=False).returncode
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -465,10 +474,17 @@ def main() -> None:
         action="store_true",
         help="write FUJIMOD.BIN for a start of the firmware installed in the camera",
     )
+    parser.add_argument(
+        "--firmware",
+        type=pathlib.Path,
+        help="addresses.json of camera/port/check.py: build for that firmware",
+    )
     options = parser.parse_args()
     clang = options.clang or find_clang()
     if not clang:
         parser.error("no clang on PATH has the AArch64 target; name one with --clang")
+    if options.firmware:
+        sys.exit(for_other_firmware(options, clang))
     result = build(
         options.directory,
         clang,
