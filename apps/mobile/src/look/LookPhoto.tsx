@@ -1,57 +1,49 @@
-import type { RecipeSettings } from '@frs/domain';
 import { Canvas, Fill, ImageShader, Shader, Skia } from '@shopify/react-native-skia';
-import { useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { FadeIn, FadeOut, useDerivedValue, type SharedValue } from 'react-native-reanimated';
-import { blendAt } from '../core/dial';
 import { COLOR } from '../ui/theme';
-import { cover } from './cover';
-import { usePhoto, type Photo } from './photos';
+import type { Looks } from './looks';
+import { printOf, usePhoto, type Print, type Size } from './photos';
 import { LOOK_SHADER } from './shader';
-import { LOOK_SIZE, lookUniforms } from './uniforms';
 
 const EFFECT = Skia.RuntimeEffect.Make(LOOK_SHADER);
-const NOTHING = Array.from({ length: LOOK_SIZE }, () => 0);
 const PHOTO_FADE_MS = 420;
 
-/**
- * The sample photo as the recipes would show it. `position` is the one of the dial: between two names the picture lies
- * between their two looks, so it turns with the finger.
- */
+/** The sample photo as the recipes would show it, `size` points large. */
 export function LookPhoto({
   looks,
-  position,
-  light = 1,
+  size,
+  light,
   style,
   label,
 }: {
-  looks: readonly RecipeSettings[];
-  position: SharedValue<number>;
+  looks: Looks;
+  size: Size;
   /** 1 is the photo as it is; less keeps writing on it readable. */
-  light?: number;
+  light?: SharedValue<number>;
   style?: StyleProp<ViewStyle>;
   label?: string;
 }) {
-  const [frame, setFrame] = useState({ width: 0, height: 0 });
   const photo = usePhoto();
+  const print = photo && printOf(photo, size);
+  // Only a photo that takes the place of another one fades in. The first is there with the page.
+  const [first] = useState(print?.key);
   return (
     <View
-      style={[styles.frame, style]}
-      onLayout={({ nativeEvent: { layout } }) => {
-        setFrame({ width: layout.width, height: layout.height });
-      }}
+      style={[styles.frame, size, style]}
       accessible={label !== undefined}
       accessibilityRole={label === undefined ? undefined : 'image'}
       accessibilityLabel={label}
     >
-      {photo && frame.width > 0 && (
+      {print && (
         <Animated.View
-          key={photo.key}
-          entering={FadeIn.duration(PHOTO_FADE_MS)}
-          exiting={FadeOut.duration(PHOTO_FADE_MS)}
+          key={print.key}
+          entering={print.key === first ? undefined : FadeIn.duration(PHOTO_FADE_MS)}
+          exiting={FadeOut.duration(PHOTO_FADE_MS).delay(PHOTO_FADE_MS / 2)}
           style={StyleSheet.absoluteFill}
         >
-          <Developed photo={photo} frame={frame} looks={looks} position={position} light={light} />
+          <Developed print={print} size={size} looks={looks} light={light} />
         </Animated.View>
       )}
     </View>
@@ -59,38 +51,43 @@ export function LookPhoto({
 }
 
 function Developed({
-  photo,
-  frame,
-  looks,
-  position,
+  print,
+  size: { width, height },
+  looks: { shown },
   light,
 }: {
-  photo: Photo;
-  frame: { width: number; height: number };
-  looks: readonly RecipeSettings[];
-  position: SharedValue<number>;
-  light: number;
+  print: Print;
+  size: Size;
+  looks: Looks;
+  light: SharedValue<number> | undefined;
 }) {
-  const table = useMemo(() => looks.map(lookUniforms), [looks]);
-  const uniforms = useDerivedValue(() => {
-    const { from, to, amount } = blendAt(position.value, table.length);
-    return { lookA: table[from] ?? NOTHING, lookB: table[to] ?? NOTHING, amount, light, origin: [0, 0] };
-  }, [table, light]);
-  const { image, focus } = photo;
-  const rect = useMemo(
-    () => cover({ width: image.width(), height: image.height() }, frame, focus),
-    [image, focus, frame],
-  );
+  const uniforms = useDerivedValue(() => ({ look: shown.value, light: light?.value ?? 1 }));
   if (!EFFECT) return null;
   return (
     <Canvas style={StyleSheet.absoluteFill}>
       <Fill>
         <Shader source={EFFECT} uniforms={uniforms}>
-          <ImageShader image={image} rect={rect} fit="fill" tx="clamp" ty="clamp" />
+          <ImageShader
+            image={print.image}
+            rect={{ x: 0, y: 0, width, height }}
+            fit="fill"
+            tx="clamp"
+            ty="clamp"
+          />
         </Shader>
       </Fill>
     </Canvas>
   );
+}
+
+/** Calls once a canvas put on screen now has surely been drawn. */
+export function useDrawn(ready: boolean, then: () => void): void {
+  const done = useRef(false);
+  useEffect(() => {
+    if (!ready || done.current) return;
+    done.current = true;
+    requestAnimationFrame(() => requestAnimationFrame(then));
+  }, [ready, then]);
 }
 
 const styles = StyleSheet.create({

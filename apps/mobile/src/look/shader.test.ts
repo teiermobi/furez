@@ -11,6 +11,7 @@ import {
 } from '@frs/domain';
 import type { CanvasKit } from 'canvaskit-wasm';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { mixedAt } from '../core/dial';
 import { LOOK_SHADER } from './shader';
 import { LOOK_SIZE, lookUniforms } from './uniforms';
 
@@ -32,7 +33,7 @@ const COLOURS: Rgb[] = Array.from({ length: SIDE * SIDE }, (_, index) => {
   return [part(7), part(31), part(101)];
 });
 
-function draw(a: RecipeSettings, b: RecipeSettings, amount: number, light = 1): Rgb[] {
+function draw(look: number[], light = 1): Rgb[] {
   const pixels = new Uint8Array(SIDE * SIDE * 4);
   COLOURS.forEach((colour, index) => {
     pixels.set([...colour.map((channel) => Math.round(channel * 255)), 255], index * 4);
@@ -54,10 +55,7 @@ function draw(a: RecipeSettings, b: RecipeSettings, amount: number, light = 1): 
   const effect = kit.RuntimeEffect.Make(LOOK_SHADER, (error) => {
     throw new Error(error);
   })!;
-  const shader = effect.makeShaderWithChildren(
-    [...lookUniforms(a), ...lookUniforms(b), amount, light, 0, 0],
-    [photo],
-  );
+  const shader = effect.makeShaderWithChildren([...look, light], [photo]);
   const surface = kit.MakeSurface(SIDE, SIDE)!;
   const paint = new kit.Paint();
   paint.setShader(shader);
@@ -103,29 +101,44 @@ describe('the shader', () => {
         whiteBalance: { mode: 'shade', shiftRed: 2, shiftBlue: -3 },
         monochromaticColor: { warmCool: 4, magentaGreen: -2 },
       });
-      expect(furthest(draw(settings, settings, 0), lookTransform(settings)), filmSimulation).toBeLessThan(
+      expect(furthest(draw(lookUniforms(settings)), lookTransform(settings)), filmSimulation).toBeLessThan(
         CLOSE,
       );
     }
   });
 
-  it('mixes two recipes and dims the picture', () => {
-    const [a, b] = [recipe({ filmSimulation: 'velvia' }), recipe({ filmSimulation: 'acros' })];
-    const [from, to] = [lookTransform(a), lookTransform(b)];
-    const mixed =
-      (part: number, light: number) =>
-      (colour: Rgb): Rgb => {
-        const [x, y] = [from(colour), to(colour)];
-        return [0, 1, 2].map((at) => (x[at as 0] * (1 - part) + y[at as 0] * part) * light) as unknown as Rgb;
-      };
-    expect(furthest(draw(a, b, 0.4), mixed(0.4, 1))).toBeLessThan(CLOSE);
-    expect(furthest(draw(a, b, 1, 0.7), mixed(1, 0.7))).toBeLessThan(CLOSE);
+  it('dims the picture', () => {
+    const settings = recipe({ filmSimulation: 'velvia' });
+    const bright = lookTransform(settings);
+    const dimmed = (colour: Rgb): Rgb => bright(colour).map((channel) => channel * 0.7) as unknown as Rgb;
+    expect(furthest(draw(lookUniforms(settings), 0.7), dimmed)).toBeLessThan(CLOSE);
+  });
+
+  it('goes from colour to black and white without a jump', () => {
+    const rows = [
+      recipe({ filmSimulation: 'velvia', colorChrome: 'strong' }),
+      recipe({ filmSimulation: 'acros' }),
+    ];
+    const looks = rows.map(lookUniforms);
+    const steps = 40;
+    let before = draw(looks[0]!);
+    for (let step = 1; step <= steps; step += 1) {
+      const now = draw(mixedAt(looks, step / steps));
+      const last = before;
+      const moved = Math.max(
+        ...now.flatMap((colour, index) =>
+          colour.map((channel, at) => Math.abs(channel - last[index]![at as 0 | 1 | 2])),
+        ),
+      );
+      expect(moved).toBeLessThan(0.1);
+      before = now;
+    }
   });
 
   it('adds grain only when the recipe has some, and never much', () => {
     const plain = recipe({});
     const rough = recipe({ grain: { strength: 'strong', size: 'small' } });
-    const off = furthest(draw(rough, rough, 0), lookTransform(plain));
+    const off = furthest(draw(lookUniforms(rough)), lookTransform(plain));
     expect(off).toBeGreaterThan(CLOSE);
     expect(off).toBeLessThan(0.12);
   });

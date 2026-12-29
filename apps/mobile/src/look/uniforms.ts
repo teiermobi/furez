@@ -1,5 +1,8 @@
 import { grainOf, lookParameters, type RecipeSettings } from '@frs/domain';
 
+/** How bright a colour is, for the recipes that keep it: so a black and white one has something to come from. */
+const DAYLIGHT = [0.2126, 0.7152, 0.0722] as const;
+
 /** Numbers per recipe, in the order the shader reads them: seven groups of four. */
 export const LOOK_SIZE = 28;
 
@@ -8,7 +11,7 @@ export function lookUniforms(settings: RecipeSettings): number[] {
   const grain = grainOf(settings);
   return [
     look.mono ? 1 : 0,
-    ...look.monoWeights,
+    ...(look.mono ? look.monoWeights : DAYLIGHT),
     ...look.whiteBalance,
     look.saturation,
     look.chromeDepth,
@@ -17,8 +20,8 @@ export function lookUniforms(settings: RecipeSettings): number[] {
     look.highlight,
     look.shadow,
     look.compress,
-    grain.amount,
-    grain.size,
+    grain.size === 1 ? grain.amount : 0,
+    grain.size === 1 ? 0 : grain.amount,
     ...look.shadowTint,
     0,
     ...look.highlightTint,

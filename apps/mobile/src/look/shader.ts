@@ -1,14 +1,12 @@
 /**
- * A photo as two recipes would show it, and any mixture of them: that is what lets the picture follow the dial. The
- * sums are those of `applyLook` in @frs/domain; shader.test.ts holds both against each other.
+ * A photo as a recipe would show it. The sums are those of `applyLook` in @frs/domain; shader.test.ts holds both
+ * against each other. Every number may also lie between those of two recipes, black and white included: that is what
+ * lets the picture go softly from one to the other, for the price of a single one.
  */
 export const LOOK_SHADER = `
 uniform shader photo;
-uniform float4 lookA[7];
-uniform float4 lookB[7];
-uniform float amount;
+uniform float4 look[7];
 uniform float light;
-uniform float2 origin;
 
 float hash(float2 p) {
   p = fract(p * float2(0.443897, 0.441423));
@@ -20,21 +18,17 @@ float3 develop(float3 c, float4 k0, float4 k1, float4 k2, float4 k3, float4 k4, 
   c += k1.xyz;
 
   float chroma = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
-  if (k0.x < 0.5 && chroma > 0.08) {
+  if (k0.x < 1.0 && chroma > 0.08) {
     float weight = min(1.0, (chroma - 0.08) / 0.3);
     float blue = (c.b > c.r && c.b > c.g) ? k2.y : 0.0;
-    float depth = (k2.x + blue) * weight;
+    float depth = (k2.x + blue) * weight * (1.0 - k0.x);
     c *= float3(1.0 - depth, 1.0 - depth, 1.0 - depth * 0.6);
   }
 
-  float l;
-  if (k0.x > 0.5) {
-    l = dot(c, k0.yzw);
-    c = float3(l);
-  } else {
-    l = dot(c, float3(0.2126, 0.7152, 0.0722));
-    c = float3(l) + (c - float3(l)) * k1.w;
-  }
+  float l = dot(c, float3(0.2126, 0.7152, 0.0722));
+  float grey = dot(c, k0.yzw);
+  c = mix(float3(l) + (c - float3(l)) * k1.w, float3(grey), k0.x);
+  l = mix(l, grey, k0.x);
 
   float target = 0.5 + (l - 0.5) * k2.z;
   if (target > 0.5) {
@@ -54,24 +48,20 @@ float3 develop(float3 c, float4 k0, float4 k1, float4 k2, float4 k3, float4 k4, 
   return clamp(c, 0.0, 1.0);
 }
 
-float3 grained(float3 c, float2 p, float strength, float size) {
-  if (strength <= 0.0) {
+float3 grained(float3 c, float2 p, float small, float large) {
+  if (small + large <= 0.0) {
     return c;
   }
-  float2 cell = floor((p - origin) / max(size, 1.0));
-  float n = hash(cell) + hash(cell + 17.31) - 1.0;
+  float2 fine = floor(p);
+  float2 coarse = floor(p / 2.0);
+  float n = small * (hash(fine) + hash(fine + 17.31) - 1.0) + large * (hash(coarse) + hash(coarse + 17.31) - 1.0);
   float l = dot(c, float3(0.2126, 0.7152, 0.0722));
   float midtones = 1.0 - abs(l * 2.0 - 1.0);
-  return clamp(c + n * strength * (0.35 + 0.65 * midtones), 0.0, 1.0);
+  return clamp(c + n * (0.35 + 0.65 * midtones), 0.0, 1.0);
 }
 
 half4 main(float2 p) {
-  float3 c = float3(photo.eval(p).rgb);
-  float3 a = grained(develop(c, lookA[0], lookA[1], lookA[2], lookA[3], lookA[4], lookA[5], lookA[6]), p, lookA[3].z, lookA[3].w);
-  float3 b = a;
-  if (amount > 0.0) {
-    b = grained(develop(c, lookB[0], lookB[1], lookB[2], lookB[3], lookB[4], lookB[5], lookB[6]), p, lookB[3].z, lookB[3].w);
-  }
-  return half4(half3(mix(a, b, amount) * light), 1.0);
+  float3 c = develop(float3(photo.eval(p).rgb), look[0], look[1], look[2], look[3], look[4], look[5], look[6]);
+  return half4(half3(grained(c, p, look[3].z, look[3].w) * light), 1.0);
 }
 `;

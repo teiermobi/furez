@@ -1,230 +1,224 @@
-import * as Haptics from 'expo-haptics';
-import { useCallback, useState } from 'react';
-import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
-import {
-  GestureDetector,
-  useCompetingGestures,
-  usePanGesture,
-  useTapGesture,
-} from 'react-native-gesture-handler';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
-  Easing,
-  interpolateColor,
+  scrollTo,
   useAnimatedReaction,
-  useAnimatedStyle,
+  useAnimatedRef,
+  useAnimatedScrollHandler,
   useSharedValue,
-  withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import { clampIndex, nameAt, offsetAt, pulled, restingIndex, turningTime } from '../core/dial';
+import { prepareTicks, SoftEdges, tick } from '../../modules/dial-touch';
+import { clampIndex } from '../core/dial';
 import { Mark } from './Press';
 import { COLOR, FONT, LARGEST_DIAL_TEXT, MARGIN, ON_PHOTO, useAccent } from './theme';
+import { Txt } from './Txt';
 
 export interface DialName {
   key: string;
   name: string;
   /** Stands before the name in the accent: the slot of the camera. */
   prefix?: string | undefined;
-  /** A small line under the name the dial rests on. */
+  /** Said by VoiceOver after the name. */
   detail?: string | undefined;
 }
 
-/** Points from one name to the next, and the extra room around the one at the mark. */
-const SPACING = 60;
-const ROOM = 18;
-const SMALL = 0.68;
+/** Points from one name to the next. */
+const SPACING = 66;
 const NAME_SIZE = 34;
 const SMALLEST_NAME = 23;
 /** A name this long still fits at full size. */
 const FULL_SIZE_LETTERS = 17;
-/** Names beyond this distance are out of sight. */
-const SIGHT = 4;
 /** The mark stands this far in front of the names. */
 const MARK_ROOM = 16;
+/** Closer than this to a detent (in names) the dial stands on it. */
+const STANDING = 0.02;
+/** How a flick runs out: between the two speeds iOS knows, so one flick turns a handful of names and stops softly. */
+const RUN_OUT = 0.9955;
+/** More ticks than one in so many ms are a rattle. */
+const TICK_PAUSE = 70;
+
+/** How clearly a name is seen at a distance from the mark (points): full on it, a step back beside it, then gone. */
+const DISTANCES = [0, 20, 44, 88, 150, 210];
+const STRENGTHS = [1, 1, 0.66, 0.6, 0.36, 0];
 
 /**
- * The film dial of the camera interface: the names turn behind a mark that stays. Dragging turns it, a flick lets it
- * run on, a tap on another name turns there, a tap on the name at the mark opens it.
+ * The film dial of the camera interface: the names turn behind a mark that stays. The turning is the system's own
+ * scrolling, so the finger, the run-out and the soft stop on a name are one movement at the full rate of the display,
+ * and a touch catches it at any time. Nothing else is calculated for the names: they are all there from the start, and
+ * the soft edges stand still. The photo reads its place from `position`. React hears of the dial when it rests.
  */
 export function Dial({
   names,
   position,
+  at,
+  height,
   onRest,
   onOpen,
   label,
   hint,
-  style,
 }: {
   names: readonly DialName[];
   position: SharedValue<number>;
+  /** Where the dial stands according to the page. Only a change from elsewhere moves it there. */
+  at: number;
+  /** The mark stands in the middle of it. */
+  height: number;
   onRest: (index: number) => void;
   onOpen: (index: number) => void;
   label: string;
   hint?: string;
-  style?: StyleProp<ViewStyle>;
 }) {
   const count = names.length;
-  const [nearest, setNearest] = useState(() => Math.round(position.value));
-  const height = useSharedValue(0);
-  const grabbed = useSharedValue(0);
+  const list = useAnimatedRef<Animated.ScrollView>();
+  const [start] = useState(() => ({ x: 0, y: at * SPACING }));
+  const [rested, setRested] = useState(at);
+  const stood = useRef(at);
+  const held = useSharedValue(false);
+  const ticked = useSharedValue(0);
 
-  const tick = useCallback((index: number) => {
-    setNearest(index);
-    void Haptics.selectionAsync();
-  }, []);
+  const turnTo = useCallback(
+    (index: number, animated: boolean): void => {
+      list.current?.scrollTo({ y: index * SPACING, animated });
+    },
+    [list],
+  );
+  // A recipe is new or gone: whoever comes back finds the dial on the right one.
+  useLayoutEffect(() => {
+    stood.current = at;
+    setRested(at);
+    turnTo(at, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `at` follows the dial itself, see below.
+  }, [names, turnTo]);
+  useLayoutEffect(() => {
+    if (at === stood.current) return;
+    stood.current = at;
+    setRested(at);
+    turnTo(at, false);
+  }, [at, turnTo]);
+
+  const rest = useCallback(
+    (index: number): void => {
+      if (stood.current === index) return;
+      stood.current = index;
+      setRested(index);
+      onRest(index);
+    },
+    [onRest],
+  );
+  /** At the end of every movement: either the dial stands on a name, or it is led to the nearest one. */
+  const settle = (y: number): void => {
+    'worklet';
+    const index = clampIndex(Math.round(y / SPACING), count);
+    if (Math.abs(y / SPACING - index) > STANDING) scrollTo(list, 0, index * SPACING, true);
+    else scheduleOnRN(rest, index);
+  };
+  const scroll = useAnimatedScrollHandler({
+    onScroll: ({ contentOffset }) => {
+      position.value = contentOffset.y / SPACING;
+    },
+    onBeginDrag: () => {
+      held.value = true;
+    },
+    onEndDrag: ({ contentOffset, velocity }) => {
+      held.value = false;
+      if (!velocity || Math.abs(velocity.y) < 0.01) settle(contentOffset.y);
+    },
+    onMomentumEnd: ({ contentOffset }) => {
+      if (!held.value) settle(contentOffset.y);
+    },
+  });
   useAnimatedReaction(
     () => clampIndex(Math.round(position.value), count),
     (now, before) => {
-      if (before !== null && now !== before) scheduleOnRN(tick, now);
+      if (before === null || now === before) return;
+      const time = Date.now();
+      if (time - ticked.value < TICK_PAUSE) return;
+      ticked.value = time;
+      scheduleOnRN(tick);
     },
-    [count, tick],
+    [count],
   );
 
-  const turnTo = (index: number): void => {
-    'worklet';
-    const way = index - position.value;
-    position.value = withTiming(index, { duration: turningTime(way), easing: Easing.out(Easing.cubic) });
-    scheduleOnRN(onRest, index);
-  };
-
-  const pan = usePanGesture({
-    activeOffsetY: [-5, 5],
-    onActivate: () => {
-      'worklet';
-      grabbed.value = position.value;
-    },
-    onUpdate: (event) => {
-      'worklet';
-      position.value = pulled(grabbed.value - event.translationY / SPACING, count);
-    },
-    onDeactivate: (event) => {
-      'worklet';
-      turnTo(restingIndex(position.value, -event.velocityY / SPACING, count));
-    },
-  });
-  const tap = useTapGesture({
-    onDeactivate: (event) => {
-      'worklet';
-      if (event.canceled) return;
-      const away = Math.round((event.y - height.value / 2) / (SPACING + ROOM / 2));
-      const here = clampIndex(Math.round(position.value), count);
-      if (away === 0) scheduleOnRN(onOpen, here);
-      else if (Math.abs(away) <= SIGHT && here + away >= 0 && here + away < count) turnTo(here + away);
-    },
-  });
-  const gesture = useCompetingGestures(pan, tap);
-
-  const at = clampIndex(nearest, count);
   const step = (by: number): void => {
-    const next = clampIndex(at + by, count);
-    if (next === at) return;
-    position.value = next;
-    setNearest(next);
-    onRest(next);
+    const next = clampIndex(rested + by, count);
+    if (next !== rested) turnTo(next, true);
   };
-  const said = names[at];
-
+  const said = names[clampIndex(rested, count)];
+  const room = (height - SPACING) / 2;
   return (
-    <GestureDetector gesture={gesture}>
-      <View
-        style={[styles.dial, style]}
-        onLayout={({ nativeEvent }) => {
-          height.value = nativeEvent.layout.height;
-        }}
-        accessible
-        accessibilityRole="adjustable"
-        accessibilityLabel={label}
-        accessibilityHint={hint}
-        accessibilityValue={{ text: [said?.prefix, said?.name, said?.detail].filter(Boolean).join(', ') }}
-        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }, { name: 'activate' }]}
-        onAccessibilityAction={({ nativeEvent: { actionName } }) => {
-          if (actionName === 'increment') step(1);
-          else if (actionName === 'decrement') step(-1);
-          else onOpen(at);
-        }}
-      >
-        <View style={styles.mark}>
-          <Mark height={32} />
-        </View>
-        {names.map((name, index) =>
-          Math.abs(index - at) <= SIGHT ? (
-            <Name key={name.key} name={name} index={index} position={position} />
-          ) : null,
-        )}
+    <View
+      style={StyleSheet.absoluteFill}
+      accessible
+      accessibilityRole="adjustable"
+      accessibilityLabel={label}
+      accessibilityHint={hint}
+      accessibilityValue={{ text: [said?.prefix, said?.name, said?.detail].filter(Boolean).join(', ') }}
+      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }, { name: 'activate' }]}
+      onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+        if (actionName === 'increment') step(1);
+        else if (actionName === 'decrement') step(-1);
+        else onOpen(rested);
+      }}
+    >
+      <SoftEdges distances={DISTANCES} strengths={STRENGTHS} style={styles.whole}>
+        <Animated.ScrollView
+          ref={list}
+          onScroll={scroll}
+          scrollEventThrottle={1}
+          onTouchStart={prepareTicks}
+          contentOffset={start}
+          contentContainerStyle={{ paddingVertical: room }}
+          contentInsetAdjustmentBehavior="never"
+          snapToInterval={SPACING}
+          decelerationRate={RUN_OUT}
+          showsVerticalScrollIndicator={false}
+          scrollsToTop={false}
+          style={styles.whole}
+        >
+          {names.map((name, index) => (
+            <Name
+              key={name.key}
+              name={name}
+              onPress={() => {
+                if (index === stood.current) onOpen(index);
+                else turnTo(index, true);
+              }}
+            />
+          ))}
+        </Animated.ScrollView>
+      </SoftEdges>
+      <View style={[styles.mark, { top: height / 2 - MARK / 2 }]} pointerEvents="none">
+        <Mark height={MARK} />
       </View>
-    </GestureDetector>
+    </View>
   );
 }
 
-function Name({ name, index, position }: { name: DialName; index: number; position: SharedValue<number> }) {
+function Name({ name: { name, prefix }, onPress }: { name: DialName; onPress: () => void }) {
   const accent = useAccent();
-  const place = useAnimatedStyle(() => {
-    const away = index - position.value;
-    const { scale, opacity } = nameAt(away, SMALL);
-    return { opacity, transform: [{ translateY: offsetAt(away, SPACING, ROOM) }, { scale }] };
-  });
-  const prefix = useAnimatedStyle(() => ({
-    color: interpolateColor(Math.min(1, Math.abs(index - position.value) * 2), [0, 1], [accent, COLOR.chalk]),
-  }));
-  const detail = useAnimatedStyle(() => ({ opacity: Math.max(0, 1 - Math.abs(index - position.value) * 3) }));
-
-  const letters = name.name.length + (name.prefix === undefined ? 0 : name.prefix.length + 1);
+  const letters = name.length + (prefix === undefined ? 0 : prefix.length + 1);
   const fontSize = Math.max(SMALLEST_NAME, Math.min(NAME_SIZE, (NAME_SIZE * FULL_SIZE_LETTERS) / letters));
   return (
-    <Animated.View style={[styles.name, place]} pointerEvents="none">
-      <View style={styles.words}>
-        {name.prefix !== undefined && (
-          <Animated.Text
-            style={[styles.text, { fontSize }, prefix]}
-            maxFontSizeMultiplier={LARGEST_DIAL_TEXT}
-          >
-            {`${name.prefix}  `}
-          </Animated.Text>
-        )}
-        <Animated.Text
-          numberOfLines={1}
-          style={[styles.text, styles.shrink, { fontSize }]}
-          maxFontSizeMultiplier={LARGEST_DIAL_TEXT}
-        >
-          {name.name}
-        </Animated.Text>
-      </View>
-      {name.detail !== undefined && (
-        <Animated.Text
-          numberOfLines={1}
-          style={[styles.detail, detail]}
-          maxFontSizeMultiplier={LARGEST_DIAL_TEXT}
-        >
-          {name.detail}
-        </Animated.Text>
-      )}
-    </Animated.View>
+    <Pressable onPress={onPress} style={styles.name}>
+      <Txt numberOfLines={1} style={[styles.text, { fontSize }]} maxFontSizeMultiplier={LARGEST_DIAL_TEXT}>
+        {prefix !== undefined && <Txt style={{ fontSize, color: accent }}>{`${prefix}  `}</Txt>}
+        {name}
+      </Txt>
+    </Pressable>
   );
 }
 
-const LINE = 48;
+const MARK = 32;
 const styles = StyleSheet.create({
-  dial: { overflow: 'hidden' },
-  mark: { position: 'absolute', left: MARGIN - 3, top: '50%', marginTop: -16 },
+  whole: { flex: 1 },
+  mark: { position: 'absolute', left: MARGIN - 3 },
   name: {
-    position: 'absolute',
-    left: MARGIN + MARK_ROOM - 3,
-    right: MARGIN,
-    top: '50%',
-    marginTop: -LINE / 2,
-    height: LINE,
-    transformOrigin: 'left center',
+    height: SPACING,
+    justifyContent: 'center',
+    paddingLeft: MARGIN + MARK_ROOM - 3,
+    paddingRight: MARGIN,
   },
-  words: { height: LINE, flexDirection: 'row', alignItems: 'center' },
   text: { ...ON_PHOTO, fontFamily: FONT.regular, color: COLOR.chalk, letterSpacing: -0.4 },
-  shrink: { flexShrink: 1 },
-  detail: {
-    ...ON_PHOTO,
-    position: 'absolute',
-    top: LINE - 5,
-    fontFamily: FONT.regular,
-    fontSize: 16,
-    color: COLOR.chalk,
-  },
 });
