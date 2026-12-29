@@ -10,6 +10,9 @@ export interface CameraLink {
   disconnect(): Promise<void>;
   backup(): Promise<LinkAnswer<{ size: number; wire: string }>>;
   restore(wire: string): Promise<LinkAnswer<true>>;
+  /** The last hundred steps of the connection, without a name, an id or a value of the camera. */
+  notes(): string[];
+  copy(text: string): void;
   /** URI of a folder that is left out of every backup of the phone. */
   privateFolder(): string;
 }

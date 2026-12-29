@@ -12,7 +12,7 @@ import type { FsSlot, Recipe, Result } from '@frs/domain';
 import { create } from 'zustand';
 import { CAN_SIMULATE, realCamera, simulatedCamera, type Backend } from '../camera/backend';
 import { cameraErrorText } from '../core/errors';
-import type { Work } from '../core/flow';
+import type { RunStep, Work } from '../core/flow';
 import { clock, ids, prefer, useApp } from './library';
 
 interface CameraState {
@@ -21,10 +21,10 @@ interface CameraState {
   overview: BluetoothOverview | undefined;
   interrupted: PendingOperation | undefined;
   trialReturned: boolean;
-  /** This phone was paired with a camera and tried out: nobody has to be led to the pairing again. */
-  known: boolean;
   work: Work | undefined;
-  step: BluetoothStep | undefined;
+  step: RunStep | undefined;
+  /** The camera has a menu open and hands out nothing: it is asked again until somebody taps the shutter button. */
+  waiting: boolean;
   /** Undefined before a search, empty after one that found nothing. */
   found: BluetoothFinding[] | undefined;
   slots: FsSlot[] | undefined;
@@ -41,9 +41,9 @@ export const useCamera = create<CameraState>(() => ({
   overview: undefined,
   interrupted: undefined,
   trialReturned: false,
-  known: false,
   work: undefined,
   step: undefined,
+  waiting: false,
   found: undefined,
   slots: undefined,
   backups: [],
@@ -58,7 +58,7 @@ const deps = {
   clock,
   ids,
   step: (step: BluetoothStep): void => {
-    set({ step });
+    set(step === 'waiting' ? { waiting: true } : { step, waiting: false });
   },
 };
 let backend: Backend | undefined;
@@ -92,7 +92,6 @@ async function readStored(): Promise<void> {
     interrupted,
     backups: await backups.list(),
     trialReturned: trusted.some((entry) => entry.stage === 'returned'),
-    known: trusted.length > 0,
   });
 }
 
@@ -112,11 +111,13 @@ async function readOverview(): Promise<void> {
 /** One thing after another; the page changes when all of it is through. */
 async function run<T>(work: Work, action: () => Promise<Result<T, CameraError>>): Promise<T | undefined> {
   if (camera().work !== undefined) return undefined;
-  set({ work, step: undefined, error: undefined });
+  set({ work, step: undefined, waiting: false, error: undefined });
   try {
     const result = await action();
     if (result.ok) return result.value;
     set({ error: explain(result.error) });
+    // Whoever has to pair anew is led there again.
+    if (result.error.kind === 'PAIRING_FAILED') await prefer({ paired: false });
   } catch (error) {
     set({ error: explain({ kind: 'INTERNAL', message: String(error) }) });
   } finally {
@@ -146,6 +147,7 @@ export async function connect(id: string): Promise<void> {
   const stage = await run('connect', () => current().service.connect(id));
   if (stage === undefined) return;
   set({ found: undefined });
+  await prefer({ paired: true });
   if (stage === 'confirmed') await readSlots();
   if (stage === 'returned' && camera().overview?.reconnected) await compare();
 }

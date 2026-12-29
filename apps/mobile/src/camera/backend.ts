@@ -26,6 +26,8 @@ export const CAN_SIMULATE = __DEV__ || process.env.EXPO_PUBLIC_SIMULATED_CAMERA 
 
 /** Milliseconds per step of the simulated camera, so that progress can be seen. */
 const LATENCY = 110;
+/** So often the simulated camera is asked before its menu is closed. */
+const MENU_ASKS = 3;
 
 /** The camera as the app uses it, with what belongs to it. The simulated one keeps nothing and shares nothing. */
 export interface Backend {
@@ -72,6 +74,8 @@ export function simulatedCamera(deps: Deps): Backend {
   const camera = new SimulatedCamera({ map: parseFsMap(fsMapFile), bankMap: parseBankMap(bankMapFile) });
   camera.plug(false);
   const bluetooth = new SimulatedBluetooth(camera, zlib, LATENCY);
+  // As after the pairing, when the camera still shows its Bluetooth menu.
+  bluetooth.faults.menuOpen = MENU_ASKS;
   return {
     ...backend(new MemoryFolder(), bluetooth, true, deps),
     powerCycle: () => {

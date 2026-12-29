@@ -11,6 +11,7 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 import { prepareTicks, SoftEdges, tick } from '../../modules/dial-touch';
 import { clampIndex } from '../core/dial';
+import { noteTurn } from '../state/log';
 import { Mark } from './Press';
 import { COLOR, FONT, LARGEST_DIAL_TEXT, MARGIN, ON_PHOTO, useAccent } from './theme';
 import { Txt } from './Txt';
@@ -38,6 +39,8 @@ const STANDING = 0.02;
 const RUN_OUT = 0.9955;
 /** More ticks than one in so many ms are a rattle. */
 const TICK_PAUSE = 70;
+/** Longer than this (ms) without a new place, and the finger stood still: no frame was late. */
+const STILL = 100;
 
 /** How clearly a name is seen at a distance from the mark (points): full on it, a step back beside it, then gone. */
 const DISTANCES = [0, 20, 44, 88, 150, 210];
@@ -77,6 +80,7 @@ export function Dial({
   const stood = useRef(at);
   const held = useSharedValue(false);
   const ticked = useSharedValue(0);
+  const turn = useSharedValue({ frames: 0, time: 0, last: 0, longest: 0 });
 
   const turnTo = useCallback(
     (index: number, animated: boolean): void => {
@@ -111,12 +115,30 @@ export function Dial({
   const settle = (y: number): void => {
     'worklet';
     const index = clampIndex(Math.round(y / SPACING), count);
-    if (Math.abs(y / SPACING - index) > STANDING) scrollTo(list, 0, index * SPACING, true);
-    else scheduleOnRN(rest, index);
+    if (Math.abs(y / SPACING - index) > STANDING) {
+      scrollTo(list, 0, index * SPACING, true);
+      return;
+    }
+    scheduleOnRN(rest, index);
+    const { frames, time, longest } = turn.value;
+    if (frames > 0) scheduleOnRN(noteTurn, frames, time / frames, longest);
+    turn.value = { frames: 0, time: 0, last: 0, longest: 0 };
   };
   const scroll = useAnimatedScrollHandler({
     onScroll: ({ contentOffset }) => {
       position.value = contentOffset.y / SPACING;
+      const now = Date.now();
+      turn.modify((all) => {
+        'worklet';
+        const passed = now - all.last;
+        if (passed < STILL) {
+          all.frames += 1;
+          all.time += passed;
+          all.longest = Math.max(all.longest, passed);
+        }
+        all.last = now;
+        return all;
+      }, false);
     },
     onBeginDrag: () => {
       held.value = true;

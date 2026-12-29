@@ -1,4 +1,5 @@
 /// <reference types="node" />
+import { readFileSync } from 'node:fs';
 import { deflateSync, inflateSync } from 'node:zlib';
 import { LibraryService, MemoryRecipeStore, type CameraBackup } from '@frs/application';
 import { DEFAULT_SETTINGS, normalizeSettings, recipeSchema, type RecipeSettings } from '@frs/domain';
@@ -405,6 +406,7 @@ describe('the camera page', () => {
     interrupted: false,
     work: undefined,
     trialReturned: false,
+    paired: false,
   };
   const at = (stage: 'none' | 'returned' | 'confirmed', reconnected = true): FlowInput['overview'] => ({
     state: { power: 'on', camera: { model: 'X-E5', firmware: '1.12' } },
@@ -422,9 +424,14 @@ describe('the camera page', () => {
     expect(cameraPage({ ...nothing, overview: at('returned', false), trialReturned: true })).toBe(
       'switchOff',
     );
-    expect(cameraPage({ ...nothing, trialReturned: true })).toBe('switchOn');
+    expect(cameraPage({ ...nothing, trialReturned: true, paired: true })).toBe('switchOn');
     expect(cameraPage({ ...nothing, overview: at('returned') })).toBe('compare');
     expect(cameraPage({ ...nothing, overview: at('confirmed') })).toBe('ready');
+  });
+
+  it('leads to KOPPLUNG only as long as the camera does not know the phone', () => {
+    expect(cameraPage({ ...nothing, paired: true, work: 'connect' })).toBe('start');
+    expect(cameraPage({ ...nothing, trialReturned: true })).toBe('start');
   });
 
   it('puts an interrupted transfer before everything else', () => {
@@ -437,6 +444,25 @@ describe('the camera page', () => {
     expect(stepStates(undefined, false)).toEqual({ backup: 'now', write: 'next', verify: 'next' });
     expect(stepStates('write', false)).toEqual({ backup: 'done', write: 'now', verify: 'next' });
     expect(stepStates('verify', true)).toEqual({ backup: 'done', write: 'done', verify: 'done' });
+  });
+
+  it('says what to do when pairing fails, in the words FujiBridgeCore gives it', () => {
+    const source = readFileSync(
+      new URL(
+        '../../../../packages/bridge-swift/Sources/FujiBridgeCore/Bluetooth/BluetoothSession.swift',
+        import.meta.url,
+      ),
+      'utf8',
+    );
+    for (const [words, text] of [
+      ['noch nicht an', de.errors.PAIRING_REFUSED],
+      ['kennen sich nicht mehr', de.errors.PAIRING_LOST],
+      ['sechs Ziffern', de.errors.PAIRING_DIGITS],
+    ] as const) {
+      expect(source).toContain(words);
+      expect(cameraErrorText({ kind: 'PAIRING_FAILED', message: `… ${words} …` }, de)).toBe(text);
+    }
+    expect(cameraErrorText({ kind: 'PAIRING_FAILED', message: 'x' }, de)).toBe(de.errors.PAIRING_FAILED);
   });
 
   it('explains every failure, and keeps reasons in either language', () => {

@@ -4,7 +4,8 @@ import { Linking, StyleSheet, Switch, View } from 'react-native';
 import { CAN_SIMULATE } from '../../camera/backend';
 import { ACCENT_IDS } from '../../core/stores';
 import { takeCamera } from '../../state/camera';
-import { prefer, useApp, useStrings } from '../../state/library';
+import { copyLog } from '../../state/log';
+import { prefer, tell, useApp, useStrings } from '../../state/library';
 import { Press } from '../../ui/Press';
 import { Passage, Row } from '../../ui/Row';
 import { Screen } from '../../ui/Screen';
@@ -18,8 +19,8 @@ export default function Settings() {
   const accent = useAccent();
   const { accent: chosen, simulated } = useApp((state) => state.preferences);
   const simulate = async (on: boolean): Promise<void> => {
-    // The names on the simulated camera are not those on the real one.
-    await prefer({ simulated: on, onCamera: {} });
+    // What is known of the simulated camera does not hold for the real one.
+    await prefer({ simulated: on, onCamera: {}, paired: false });
     await takeCamera(on);
   };
   return (
@@ -59,6 +60,14 @@ export default function Settings() {
       />
       <Row label={t.settings.source} value="GitHub" leads onPress={() => void Linking.openURL(SOURCE)} />
       <Row label={t.settings.version} value={Constants.expoConfig?.version ?? ''} />
+      <Row
+        label={t.settings.copyLog}
+        hint={t.settings.logHint}
+        onPress={() => {
+          copyLog();
+          tell(t.settings.copied);
+        }}
+      />
       {CAN_SIMULATE && (
         <View style={styles.simulated}>
           <View style={styles.grow}>

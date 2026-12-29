@@ -198,6 +198,8 @@ const preferencesSchema = z.object({
   ownPhoto: z.string().nullable().catch(null),
   /** The recipe the dial stood on. */
   lastRecipe: z.string().nullable().catch(null),
+  /** The camera has taken this phone in. From then on switching it on is enough. */
+  paired: z.boolean().catch(false),
   simulated: z.boolean().catch(false),
   /** What FS1 to FS3 held when the camera was last read: slot → name on the camera. */
   onCamera: z.record(z.string(), z.string()).catch({}),

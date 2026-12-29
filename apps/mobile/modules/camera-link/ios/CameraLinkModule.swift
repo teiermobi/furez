@@ -7,7 +7,15 @@ import UIKit
 /// permission only when someone wants to use it. Failures come back as values with the kind the app knows; nothing
 /// here writes to a log, because settings files hold the camera's serial number.
 public final class CameraLinkModule: Module {
-  private let session = BluetoothSession(radio: BluetoothCentral())
+  private let notes = Notes()
+  private let session: BluetoothSession
+
+  public required init(appContext: AppContext) {
+    let notes = self.notes
+    // The camera lists the devices it knows by name: this one is not the Mac.
+    session = BluetoothSession(radio: BluetoothCentral(), clientName: "FUREZ iPhone", note: { notes.add($0) })
+    super.init(appContext: appContext)
+  }
 
   public func definition() -> ModuleDefinition {
     Name("CameraLink")
@@ -58,6 +66,13 @@ public final class CameraLinkModule: Module {
       }
     }
 
+    // For someone who wants to say what went wrong: which step, how long, how it ended. Kept in memory only.
+    Function("notes") { () -> [String] in self.notes.all }
+
+    Function("copy") { (text: String) in
+      DispatchQueue.main.async { UIPasteboard.general.string = text }
+    }
+
     // Where backups live: inside the app, never in an iCloud or computer backup of the phone.
     Function("privateFolder") { () throws -> String in
       let files = FileManager.default
@@ -100,5 +115,27 @@ public final class CameraLinkModule: Module {
     let answer = await work()
     await MainActor.run { UIApplication.shared.endBackgroundTask(task) }
     return answer
+  }
+}
+
+/// The last steps of the session, with the time of day. BluetoothSession puts no name, id or value of a camera in them.
+private final class Notes: @unchecked Sendable {
+  private static let most = 100
+  private let lock = NSLock()
+  private var lines: [String] = []
+  private let clock: DateFormatter = {
+    let clock = DateFormatter()
+    clock.locale = Locale(identifier: "en_US_POSIX")
+    clock.dateFormat = "HH:mm:ss"
+    return clock
+  }()
+
+  var all: [String] { lock.withLock { lines } }
+
+  func add(_ line: String) {
+    lock.withLock {
+      lines.append("\(clock.string(from: Date()))  \(line)")
+      if lines.count > Self.most { lines.removeFirst(lines.count - Self.most) }
+    }
   }
 }

@@ -104,6 +104,7 @@ export const de = {
     paired: 'Schon gekoppelt',
     pairAgain: 'Neu koppeln',
     onTitle: 'Schalte die Kamera ein',
+    onHint: 'Bleib im Livebild und öffne kein Menü.',
     next: 'Weiter',
     steps: [
       { title: 'Schalte die Kamera ein', text: 'Das USB-Kabel darf dabei nicht stecken.' },
@@ -119,12 +120,17 @@ export const de = {
     menu: ['KOPPLUNG', 'Bluetooth EIN/AUS'],
     search: 'Kamera suchen',
     searching: 'Suche …',
-    none: 'Keine Kamera gefunden. Zeigt sie KOPPLUNG auf dem Bildschirm? Ist die Fujifilm-App offen, schließe sie.',
+    none: 'Keine Kamera gefunden. Tippe den Auslöser an, damit sie wach wird, und suche noch einmal.',
+    noneNew:
+      'Keine Kamera gefunden. Zeigt sie KOPPLUNG auf dem Bildschirm? Ist die Fujifilm-App offen, schließe sie.',
     connect: 'Verbinden',
     connectTo: (model: string) => `Mit ${model} verbinden`,
     pairingTitle: 'Vergleiche die sechs Ziffern',
     pairingText:
-      'Beim ersten Mal zeigen Telefon und Kamera denselben Code. Stimmt er überein, bestätige ihn auf beiden. Später geht es ohne.',
+      'Beim ersten Mal zeigen Telefon und Kamera denselben Code. Stimmt er überein, bestätige ihn auf beiden. Tippe danach den Auslöser an, bis das Livebild zu sehen ist.',
+    waitingTitle: 'Tippe den Auslöser an',
+    waitingText:
+      'Die Kamera gibt ihre Einstellungen erst heraus, wenn kein Menü mehr offen ist. Tippe, bis das Livebild zu sehen ist. FUREZ macht dann von selbst weiter.',
     onlyFor: 'Nur für die X-E5 mit Firmware 1.12. Noch ein Test.',
     trialTitle: 'Zuerst eine Probe',
     trialText:
@@ -213,6 +219,9 @@ export const de = {
     version: 'Version',
     privacy: 'FUREZ sendet nichts ins Internet. Rezepte, Fotos und Backups bleiben auf diesem Telefon.',
     notFuji: 'Ein freies Projekt, nicht von Fujifilm.',
+    copyLog: 'Verbindungsprotokoll kopieren',
+    copied: 'Kopiert',
+    logHint: 'Schritte und Zeiten der letzten Verbindungen. Keine Namen, keine Nummern der Kamera.',
     simulated: 'Simulierte Kamera',
     simulatedHint: 'Nur in Testversionen',
   },
@@ -231,9 +240,15 @@ export const de = {
     NO_CAMERA: 'Die Kamera antwortet nicht. Schalte sie ein und versuche es noch einmal.',
     DISCONNECTED: 'Die Verbindung ist abgerissen. Schalte die Kamera ein und verbinde neu.',
     TIMEOUT: 'Die Kamera antwortet nicht. Wecke sie und versuche es noch einmal.',
-    CAMERA_BUSY: 'Die Kamera gibt gerade nichts heraus. Steckt das USB-Kabel? Zieh es bitte ab.',
-    PAIRING_FAILED:
-      'Das Koppeln hat nicht geklappt. Entferne die Kamera in den Bluetooth-Einstellungen des Telefons und kopple neu.',
+    CAMERA_BUSY:
+      'Die Kamera gibt gerade nichts heraus. Tippe den Auslöser an, bis das Livebild zu sehen ist, und zieh das USB-Kabel ab.',
+    PAIRING_FAILED: 'Das Koppeln hat nicht geklappt. Wähle an der Kamera KOPPLUNG und suche noch einmal.',
+    PAIRING_REFUSED:
+      'Die Kamera nimmt dieses Telefon noch nicht an. Wähle an der Kamera KOPPLUNG und suche noch einmal.',
+    PAIRING_DIGITS:
+      'Die sechs Ziffern wurden nicht bestätigt. Suche noch einmal und vergleiche sie auf beiden Bildschirmen.',
+    PAIRING_LOST:
+      'Kamera und Telefon kennen sich nicht mehr. Entferne die Kamera in den Bluetooth-Einstellungen des Telefons und kopple neu.',
     TRANSFER_FAILED: 'Die Einstellungen kamen nicht vollständig an. Die Kamera hat ihren Stand behalten.',
     INVALID_SETTINGS_FILE:
       'Die Kamera schickt ein Format, das FUREZ nicht kennt. Es wurde nichts geschrieben.',

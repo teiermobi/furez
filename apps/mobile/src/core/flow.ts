@@ -23,14 +23,26 @@ export interface FlowInput {
   work: Work | undefined;
   /** This phone has seen the trial return, and the camera was connected since. */
   trialReturned: boolean;
+  /** The camera has taken this phone in: it does not have to show KOPPLUNG again. */
+  paired: boolean;
 }
 
-export function cameraPage({ available, overview, interrupted, work, trialReturned }: FlowInput): CameraPage {
+/** What a transfer is doing. While the camera is busy the app waits in the middle of one of these. */
+export type RunStep = Exclude<BluetoothStep, 'waiting'>;
+
+export function cameraPage({
+  available,
+  overview,
+  interrupted,
+  work,
+  trialReturned,
+  paired,
+}: FlowInput): CameraPage {
   if (!available) return 'unavailable';
-  if (work === 'connect' && !trialReturned) return 'pairing';
+  if (work === 'connect' && !paired) return 'pairing';
   const connected = overview?.state.camera != null;
   if (interrupted && work !== 'trial' && work !== 'transfer' && work !== 'restore') return 'interrupted';
-  if (!connected) return trialReturned ? 'switchOn' : 'start';
+  if (!connected) return trialReturned && paired ? 'switchOn' : 'start';
   switch (overview.stage) {
     case 'confirmed':
       return 'ready';
@@ -43,11 +55,8 @@ export function cameraPage({ available, overview, interrupted, work, trialReturn
 
 export type StepState = 'done' | 'now' | 'next';
 
-export function stepStates(
-  step: BluetoothStep | undefined,
-  finished: boolean,
-): Record<BluetoothStep, StepState> {
-  const order: BluetoothStep[] = ['backup', 'write', 'verify'];
+export function stepStates(step: RunStep | undefined, finished: boolean): Record<RunStep, StepState> {
+  const order: RunStep[] = ['backup', 'write', 'verify'];
   const at = finished ? order.length : step ? order.indexOf(step) : 0;
   const state = (index: number): StepState => (index < at ? 'done' : index === at ? 'now' : 'next');
   return { backup: state(0), write: state(1), verify: state(2) };

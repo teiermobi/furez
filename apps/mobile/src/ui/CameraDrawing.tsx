@@ -23,7 +23,7 @@ const ROOM = 5;
 const WIDTH = 125 + 2 * ROOM;
 const LARGEST = 460;
 
-export type CameraPart = 'switch' | 'bluetooth' | 'menu' | 'film';
+export type CameraPart = 'switch' | 'shutter' | 'bluetooth' | 'menu' | 'film';
 
 /** A box with round corners. */
 function box(x: number, y: number, width: number, height: number, r: number): string {
@@ -88,13 +88,26 @@ const BACK: Side = {
   ),
 };
 
-const PLACE: Readonly<Record<CameraPart, Side>> = { switch: TOP, film: TOP, bluetooth: UNDER, menu: BACK };
+const PLACE: Readonly<Record<CameraPart, Side>> = {
+  switch: TOP,
+  shutter: TOP,
+  film: TOP,
+  bluetooth: UNDER,
+  menu: BACK,
+};
 
 /** What is not meant stands in the same thin line as everything else. */
 function quiet(part: CameraPart): ReactNode {
   switch (part) {
     case 'switch':
       return <FilmWheel />;
+    case 'shutter':
+      return (
+        <>
+          <FilmWheel />
+          <Lever />
+        </>
+      );
     case 'film':
       return <Switch />;
     case 'bluetooth':
@@ -108,6 +121,8 @@ function meant(part: CameraPart): ReactNode {
   switch (part) {
     case 'switch':
       return <Switch />;
+    case 'shutter':
+      return <Shutter />;
     case 'film':
       return <FilmWheel />;
     case 'bluetooth':
@@ -117,12 +132,18 @@ function meant(part: CameraPart): ReactNode {
   }
 }
 
+const Shutter = () => <Circle cx="108" cy="27.5" r="3.4" />;
+const Lever = () => (
+  <>
+    <Path d="M104.6 22.9L103 18.6L108.6 17.6L109.4 22" />
+    <Circle cx="108" cy="27.5" r="5.8" />
+  </>
+);
 /** The shutter button with the lever around it. */
 const Switch = () => (
   <>
-    <Circle cx="108" cy="27.5" r="3.4" />
-    <Path d="M104.6 22.9L103 18.6L108.6 17.6L109.4 22" />
-    <Circle cx="108" cy="27.5" r="5.8" />
+    <Shutter />
+    <Lever />
   </>
 );
 

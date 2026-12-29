@@ -52,6 +52,8 @@ function linkTo(port: BluetoothPort): CameraLink {
     disconnect: () => port.disconnect(),
     backup: () => answer(port.backup(), ({ size, wire }) => ({ size, wire: toBase64(wire) })),
     restore: (wire) => answer(port.restore(fromBase64(wire)), () => true as const),
+    notes: () => [],
+    copy: () => undefined,
     privateFolder: () => '',
   };
 }

@@ -12,6 +12,7 @@ import { takeCamera } from '../state/camera';
 import { followLanguage, start, useApp } from '../state/library';
 import { NoticeBar } from '../ui/NoticeBar';
 import { COLOR, FADE_MS } from '../ui/theme';
+import { Waiting } from '../ui/Waiting';
 
 export const unstable_settings = { initialRouteName: '(tabs)' };
 
@@ -59,6 +60,7 @@ export default function Root() {
           contentStyle: styles.root,
         }}
       />
+      <Waiting />
       <NoticeBar />
       {MEASURING && <FrameLog />}
     </GestureHandlerRootView>

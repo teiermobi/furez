@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { moment } from '../../core/describe';
-import { cameraPage, type CameraPage } from '../../core/flow';
+import { cameraPage, type CameraPage, type Work } from '../../core/flow';
 import { targetText } from '../../core/reasons';
 import type { Strings } from '../../i18n/strings';
 import {
@@ -21,7 +21,7 @@ import {
   tryOut,
   useCamera,
 } from '../../state/camera';
-import { recipeOf, useStrings } from '../../state/library';
+import { recipeOf, useApp, useStrings } from '../../state/library';
 import { CameraDrawing, type CameraPart } from '../../ui/CameraDrawing';
 import { Icon } from '../../ui/Icon';
 import { Button, IconButton, Press } from '../../ui/Press';
@@ -46,12 +46,14 @@ const DIGITS = ['•  •  •  •  •  •'];
 export default function CameraPlace() {
   const state = useCamera();
   const { work, available, overview, interrupted, trialReturned, error } = state;
+  const paired = useApp((app) => app.preferences.paired);
   const page = cameraPage({
     available,
     overview,
     interrupted: interrupted !== undefined,
     work,
     trialReturned,
+    paired,
   });
   const { slots } = state;
 
@@ -85,6 +87,7 @@ function Page({ page }: { page: CameraPage }) {
   const t = useStrings();
   const { work, step, error, found, slots, overview, interrupted, carrying, backups, powerCycle } =
     useCamera();
+  const paired = useApp((state) => state.preferences.paired);
   const c = t.camera;
   const connected = overview?.state.camera ?? undefined;
   const failure = error !== undefined && work === undefined && <Passage warn>{error}</Passage>;
@@ -106,7 +109,7 @@ function Page({ page }: { page: CameraPage }) {
   );
 
   const missed = found?.length === 0 && work === undefined && error === undefined && (
-    <Passage warn>{c.none}</Passage>
+    <Passage warn>{paired ? c.none : c.noneNew}</Passage>
   );
   const seen = found?.map((camera) => (
     <Row key={camera.id} label={c.connectTo(camera.model)} leads onPress={() => void connect(camera.id)} />
@@ -130,13 +133,13 @@ function Page({ page }: { page: CameraPage }) {
           picture={<CameraDrawing part="switch" waiting={work === undefined} />}
           foot={
             <Button
-              label={work === 'search' ? c.searching : c.onAgain}
+              label={busyText(work, t) ?? c.onAgain}
               disabled={work !== undefined}
               onPress={() => void search()}
             />
           }
         >
-          <Text>{c.onText}</Text>
+          <Text>{`${c.onHint} ${c.onText}`}</Text>
           {failure}
           {missed}
           {seen}
@@ -165,7 +168,7 @@ function Page({ page }: { page: CameraPage }) {
               </>
             ) : (
               <Button
-                label={work === 'search' ? c.searching : c.search}
+                label={busyText(work, t) ?? c.search}
                 disabled={work !== undefined}
                 onPress={() => void search()}
               />
@@ -289,16 +292,23 @@ function Page({ page }: { page: CameraPage }) {
   }
 }
 
+/** What the button that looks for the camera is doing. */
+function busyText(work: Work | undefined, t: Strings): string | undefined {
+  if (work === 'search') return t.camera.searching;
+  return work === undefined ? undefined : t.camera.working.connect;
+}
+
 /** The way to the first connection, one thing at a time. Whoever has been through it starts at the search. */
 function Guide({ seen, notes, stored }: { seen: ReactNode; notes: ReactNode; stored: ReactNode }) {
   const t = useStrings();
   const c = t.camera;
-  const { work, known } = useCamera();
+  const work = useCamera((state) => state.work);
+  const paired = useApp((state) => state.preferences.paired);
   /** 0 is the page before the first step. */
   const [step, setStep] = useState(0);
   const find = (
     <Button
-      label={work === 'search' ? c.searching : c.search}
+      label={busyText(work, t) ?? c.search}
       disabled={work !== undefined}
       onPress={() => void search()}
     />
@@ -338,11 +348,11 @@ function Guide({ seen, notes, stored }: { seen: ReactNode; notes: ReactNode; sto
         </Screen>
       ) : (
         <Screen
-          title={known ? c.onTitle : c.connectTitle}
-          picture={<CameraDrawing part={known ? 'switch' : 'film'} />}
+          title={paired ? c.onTitle : c.connectTitle}
+          picture={<CameraDrawing part={paired ? 'switch' : 'film'} />}
           foot={
             <>
-              {known ? (
+              {paired ? (
                 find
               ) : (
                 <Button
@@ -354,17 +364,17 @@ function Guide({ seen, notes, stored }: { seen: ReactNode; notes: ReactNode; sto
               )}
               <Button
                 quiet
-                label={known ? c.pairAgain : work === 'search' ? c.searching : c.paired}
+                label={paired ? c.pairAgain : (busyText(work, t) ?? c.paired)}
                 disabled={work !== undefined}
                 onPress={() => {
-                  if (known) setStep(1);
+                  if (paired) setStep(1);
                   else void search();
                 }}
               />
             </>
           }
         >
-          {!known && <Text>{c.connectText}</Text>}
+          <Text>{paired ? c.onHint : c.connectText}</Text>
           {notes ?? <Passage>{c.onlyFor}</Passage>}
           {seen}
           {stored}

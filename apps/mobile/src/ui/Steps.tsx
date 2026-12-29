@@ -8,8 +8,7 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
-import type { BluetoothStep } from '@frs/application';
-import { stepStates, type StepState } from '../core/flow';
+import { stepStates, type RunStep, type StepState } from '../core/flow';
 import { useStrings } from '../state/library';
 import { Icon } from './Icon';
 import { Mark } from './Press';
@@ -52,10 +51,10 @@ export function WorkingLine({ text }: { text: string }) {
 }
 
 /** Backup, transfer, comparison: the way every write to the camera goes. */
-export function TransferSteps({ step }: { step: BluetoothStep | undefined }) {
+export function TransferSteps({ step }: { step: RunStep | undefined }) {
   const t = useStrings();
   const states = stepStates(step, false);
-  const line = (name: BluetoothStep, state: StepState) => (
+  const line = (name: RunStep, state: StepState) => (
     <View key={name} style={styles.step} accessible accessibilityState={{ selected: state === 'now' }}>
       <View style={styles.sign}>
         {state === 'done' && <Icon name="check" size={22} color={COLOR.dim} />}
