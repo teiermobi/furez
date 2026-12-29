@@ -6,11 +6,13 @@ import Photos
 import UIKit
 
 /// The camera's photos over its own Wi-Fi. It only reads the card. Pictures lie in a folder iOS may empty, under the
-/// number the camera gave them for this connection; what somebody wants to keep goes to Photos or through the share
+/// number they have in this session; what somebody wants to keep goes to Photos or through the share
 /// sheet. Nothing here logs a network, a passphrase or the name of a file.
 public final class CameraPhotosModule: Module {
-  /// In the background iOS takes the app off the camera's Wi-Fi after a while anyway. Until then somebody may come back.
+  /// Somebody may come back soon. After that the camera would keep its Wi-Fi open for nobody.
   private static let patience: Duration = .seconds(20)
+  /// So long away, the phone forgets the camera's Wi-Fi, and iOS asks again before it joins.
+  private static let longAway: Duration = .seconds(600)
 
   private let relay = Relay()
   private lazy var photos: PhotoSession = {
@@ -21,10 +23,18 @@ public final class CameraPhotosModule: Module {
       clientName: Camera.clientName,
       note: { Camera.notes.add($0) },
       onStage: { relay.send("stage", ["stage": $0.rawValue]) },
-      onProgress: { relay.send("progress", ["handle": $0.handle, "received": $0.received, "size": $0.size]) }
+      onProgress: { relay.send("progress", ["handle": $0.handle, "received": $0.received, "size": $0.size]) },
+      // In the background nobody could answer iOS, and nobody looks at the pictures.
+      attended: {
+        while await MainActor.run(body: { UIApplication.shared.applicationState == .background }) {
+          try? await Task.sleep(for: .milliseconds(300))
+        }
+      }
     )
   }()
   private var leaving: Task<Void, Never>?
+  private var left: ContinuousClock.Instant?
+  private var watching: (any NSObjectProtocol)?
   /// Width and height by handle: the camera's small pictures do not have the shape of their files.
   private let shapes = OSAllocatedUnfairLock(initialState: [UInt32: [Int?]]())
 
@@ -35,17 +45,26 @@ public final class CameraPhotosModule: Module {
     OnCreate {
       self.relay.listener = { [weak self] name, body in self?.sendEvent(name, body) }
       Self.empty()
+      Task { await PhoneNetwork.forgetLeftovers() }
+      // A question of iOS makes the app inactive too, without taking it off the screen.
+      self.watch()
     }
+
+    OnDestroy { self.watching.map(NotificationCenter.default.removeObserver) }
 
     AsyncFunction("open") { () async -> [String: Any] in
       await CameraAnswer.of {
-        Self.empty()
-        self.shapes.withLock { $0 = [:] }
+        // A session at rest goes on, with its pictures.
+        if await self.photos.currentStage == .closed {
+          Self.empty()
+          self.shapes.withLock { $0 = [:] }
+        }
         return try await self.photos.open()
       }
     }
 
     AsyncFunction("close") { () async -> Void in
+      Camera.notes.add("Photos: closed by the page")
       await self.photos.close()
       // The page with the recipes starts with a connection of its own.
       await Camera.session.disconnect()
@@ -117,21 +136,44 @@ public final class CameraPhotosModule: Module {
     }
     .runOnQueue(.main)
 
-    OnAppEntersBackground { self.leaveSoon() }
-    OnAppEntersForeground { self.leaving?.cancel() }
+    OnAppEntersBackground {
+      self.noteApp("in the background")
+      self.leaveSoon()
+    }
+    OnAppEntersForeground {
+      self.leaving?.cancel()
+      if let left = self.left, ContinuousClock.now - left > Self.longAway { Task { await PhoneNetwork.forgetLeftovers() } }
+    }
+    OnAppBecomesActive { self.noteApp("active") }
   }
 
-  /// The camera would keep its Wi-Fi open for nobody.
+  private func watch() {
+    watching = NotificationCenter.default.addObserver(
+      forName: UIApplication.willResignActiveNotification, object: nil, queue: nil
+    ) { [weak self] _ in self?.noteApp("inactive") }
+  }
+
+  /// Only as long as it can matter to the photos.
+  private func noteApp(_ state: String) {
+    let photos = self.photos
+    Task { if await photos.currentStage != .closed { Camera.notes.add("App: \(state)") } }
+  }
+
+  /// Whoever shares a picture is in another app for a while. The camera may close its Wi-Fi then, and the phone goes back to
+  /// the usual one; the list stays, and the next question opens the way anew.
   private func leaveSoon() {
     leaving?.cancel()
+    left = .now
     let (photos, patience) = (self.photos, Self.patience)
     leaving = Task { @MainActor in
       let task = UIApplication.shared.beginBackgroundTask(withName: "photos")
       defer { UIApplication.shared.endBackgroundTask(task) }
-      guard await photos.currentStage != .closed else { return }
+      guard await ![.closed, .resting].contains(photos.currentStage) else { return }
       do { try await Task.sleep(for: patience) } catch { return }
-      await photos.close()
-      await Camera.session.disconnect()
+      Camera.notes.add("Photos: at rest, the app stayed in the background")
+      await photos.rest()
+      // What was not open yet has closed.
+      if await photos.currentStage == .closed { await Camera.session.disconnect() }
     }
   }
 

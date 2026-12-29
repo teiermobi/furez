@@ -59,7 +59,7 @@ public final class CameraLinkModule: Module {
       }
     }
 
-    // For someone who wants to say what went wrong: which step, how long, how it ended. Kept in memory only.
+    // For someone who wants to say what went wrong: which step, how long, how it ended.
     Function("notes") { () -> [String] in Camera.notes.all }
 
     Function("note") { (line: String) in Camera.notes.add(line) }
@@ -69,21 +69,7 @@ public final class CameraLinkModule: Module {
     }
 
     // Where backups live: inside the app, never in an iCloud or computer backup of the phone.
-    Function("privateFolder") { () throws -> String in
-      let files = FileManager.default
-      let support = try files.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-      var folder = support.appendingPathComponent("private", isDirectory: true)
-      // Not `complete`: the journal has to be written even when the phone is locked during a transfer.
-      try files.createDirectory(
-        at: folder,
-        withIntermediateDirectories: true,
-        attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
-      )
-      var values = URLResourceValues()
-      values.isExcludedFromBackup = true
-      try folder.setResourceValues(values)
-      return folder.absoluteString
-    }
+    Function("privateFolder") { () throws -> String in try PrivateFolder.url().absoluteString }
   }
 
   private static func fields(_ camera: BluetoothIdentity) -> [String: Any] {
@@ -96,6 +82,24 @@ public final class CameraLinkModule: Module {
     let answer = await work()
     await MainActor.run { UIApplication.shared.endBackgroundTask(task) }
     return answer
+  }
+}
+
+enum PrivateFolder {
+  static func url() throws -> URL {
+    let files = FileManager.default
+    let support = try files.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+    var folder = support.appendingPathComponent("private", isDirectory: true)
+    // Not `complete`: the journal has to be written even when the phone is locked during a transfer.
+    try files.createDirectory(
+      at: folder,
+      withIntermediateDirectories: true,
+      attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
+    )
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try folder.setResourceValues(values)
+    return folder
   }
 }
 
@@ -124,24 +128,50 @@ enum CameraAnswer {
   }
 }
 
-/// The last steps of the session, with the time of day. BluetoothSession puts no name, id or value of a camera in them.
+/// The last steps of the session, with the time of day, and those of the session before: something may go wrong in one
+/// start of the app and be told in the next. BluetoothSession and PhotoSession put no name, id or value of a camera, a
+/// network or a file in them. They lie in the private folder and leave the phone only through the person's own hands.
 final class Notes: @unchecked Sendable {
   private static let most = 100
   private let lock = NSLock()
+  private let before: [String]
   private var lines: [String] = []
-  private let clock: DateFormatter = {
-    let clock = DateFormatter()
-    clock.locale = Locale(identifier: "en_US_POSIX")
-    clock.dateFormat = "HH:mm:ss"
-    return clock
-  }()
+  private let file: URL?
+  private let writing = DispatchQueue(label: "notes", qos: .utility)
+  private let clock = Notes.clock("HH:mm:ss")
 
-  var all: [String] { lock.withLock { lines } }
+  init() {
+    guard let folder = try? PrivateFolder.url() else { (file, before) = (nil, []); return }
+    let (file, earlier) = (folder.appendingPathComponent("notes.txt"), folder.appendingPathComponent("notes-before.txt"))
+    // A start without a word about the camera leaves no file, and does not push out the one before.
+    if FileManager.default.fileExists(atPath: file.path) {
+      _ = try? FileManager.default.removeItem(at: earlier)
+      try? FileManager.default.moveItem(at: file, to: earlier)
+    }
+    before = ((try? String(contentsOf: earlier, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+    self.file = file
+  }
+
+  var all: [String] { before + lock.withLock { lines } }
 
   func add(_ line: String) {
-    lock.withLock {
+    let text = lock.withLock {
+      // Which start of the app this is.
+      if lines.isEmpty { lines.append("-- \(Self.clock("yyyy-MM-dd HH:mm").string(from: Date()))") }
       lines.append("\(clock.string(from: Date()))  \(line)")
-      if lines.count > Self.most { lines.removeFirst(lines.count - Self.most) }
+      if lines.count > Self.most { lines.removeSubrange(1...(lines.count - Self.most)) }
+      return lines.joined(separator: "\n")
     }
+    guard let file else { return }
+    writing.async {
+      try? Data(text.utf8).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+  }
+
+  private static func clock(_ format: String) -> DateFormatter {
+    let clock = DateFormatter()
+    clock.locale = Locale(identifier: "en_US_POSIX")
+    clock.dateFormat = format
+    return clock
   }
 }

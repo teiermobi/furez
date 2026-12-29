@@ -16,7 +16,10 @@ export interface CameraLink {
   disconnect(): Promise<void>;
   backup(): Promise<LinkAnswer<{ size: number; wire: string }>>;
   restore(wire: string): Promise<LinkAnswer<true>>;
-  /** The last hundred steps of the connection, without a name, an id or a value of the camera. */
+  /**
+   * The last hundred steps of the connection and those of the session before, without a name, an id or a value of the
+   * camera.
+   */
   notes(): string[];
   /** Adds to them. The caller sees to it that the line holds none of that either. */
   note(line: string): void;
