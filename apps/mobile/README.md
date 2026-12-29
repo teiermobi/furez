@@ -6,8 +6,9 @@ code is the same for Android, where the way to the camera is still missing.
 - **Recipes** on a dial like the one of the camera: turn it, and the photo shows what each recipe does.
 - **Another light** with a swipe to the side: street, portrait, landscape, evening, night, indoors and a photo of your
   own. One fades into the next under the finger, and the recipe stays.
-- **One page to look and to change.** Tap a value and it opens right there, while the photo follows the finger. Hold the
-  photo to see it without the recipe, tap a value twice to reset it. Every change can be thrown away and brought back.
+- **Two dials for a whole recipe,** as on the camera: up and down goes from setting to setting, sideways turns the value,
+  and the photo follows the finger. What a recipe changes stands out from what it leaves alone. A double tap goes back to
+  zero, every step can be undone, and holding the photo shows it without the recipe.
 - **Sharing** as text or as the same `.fujirecipe` files the Mac app writes, so one arrives by AirDrop.
 - **To the camera** over Bluetooth, into FS1 to FS3, with a backup before and a comparison of every byte after.
 - **The photos on the camera** without a cable: the app wakes the camera over Bluetooth, joins its Wi-Fi and shows what
@@ -85,13 +86,13 @@ _Settings, Copy connection log_ holds the same for the last turns of the dial, n
 | Folder                | Content                                                                            |
 | --------------------- | ---------------------------------------------------------------------------------- |
 | `src/app`             | The pages (Expo Router)                                                            |
-| `src/ui`              | The dial, the scales, rows, glass buttons, the drawing of the camera               |
+| `src/ui`              | The dials, rows, glass buttons, the drawing of the camera                          |
 | `src/look`            | The preview: one shader for all recipes, on the graphics chip                      |
 | `src/core`            | Everything without a screen: how looks mix, files on the phone, the order of pages |
 | `src/camera`          | The way to the camera, the real one and the simulated one                          |
 | `src/i18n`            | Every text, German and English                                                     |
 | `modules/camera-link` | Bluetooth and the camera's photos, through the Swift package the Mac app uses      |
-| `modules/dial-touch`  | The ticks of the dial, and the soft edges of the dial and of every list            |
+| `modules/dial-touch`  | What a finger feels on the dials, which of two it turns, and the soft edges        |
 
 Recipes, formats and the safety of a transfer come from [`packages`](../../packages), unchanged. Why the app is built this
 way is in [decision 3](../../docs/adr/0003-the-phone-app.md).
