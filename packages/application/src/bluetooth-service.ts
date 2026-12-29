@@ -113,6 +113,8 @@ export interface BluetoothServiceDeps {
   step: (step: BluetoothStep) => void;
   /** Milliseconds before a camera that was busy is asked again. */
   busyPause?: number;
+  /** One line for the log: lengths and offsets, never a value. */
+  note?: (line: string) => void;
 }
 
 /** A settings file that came over Bluetooth, with what is known about its camera. */
@@ -126,6 +128,10 @@ interface Reading {
 
 /** More bytes than this changing by themselves is not a clock any more. */
 const MAX_LIVE = 32;
+/** Starting up and being used in between changes more: dates, counters, the last menu, the devices it knows. */
+const MAX_AFTER_RESTART = 256;
+/** No settings file unpacks to more than this. */
+const LARGEST_FILE = 4 * 1024 * 1024;
 /** Links drop after a restore; the camera is given this many chances to come back. */
 const RECONNECTS = 3;
 /** A camera that is busy is asked this often again: with the pauses of a transfer, about two minutes. */
@@ -267,7 +273,7 @@ export class BluetoothService {
     if (!backup) return err(cameraError('BACKUP_NOT_FOUND', 'Das Backup der Probe fehlt.'));
     const differences = this.unexpected(backup.settingsFile, reading.value.file, trust.live);
     const recipes = differences.filter((offset) => this.isRecipeOffset(offset));
-    if (recipes.length > 0 || differences.length > MAX_LIVE)
+    if (recipes.length > 0 || differences.length > MAX_AFTER_RESTART)
       return err(
         cameraError(
           'TRANSFER_FAILED',
@@ -566,7 +572,10 @@ export class BluetoothService {
     return err(cameraError('OPERATION_PENDING', 'Ein unterbrochener Vorgang wartet auf eine Entscheidung.'));
   }
 
-  /** Reads the settings file, checks that it is whole and finds the body it belongs to. */
+  /**
+   * Reads the settings file, checks that it is whole and finds the body it belongs to. Whole means: the bridge found the
+   * camera's sum over the packed bytes right, and unpacking checks zlib's own sum over the file.
+   */
   private async read(): Promise<Result<Reading, CameraError>> {
     const backup = await this.patiently(() => this.deps.bluetooth.backup());
     if (!backup.ok) return backup;
@@ -582,12 +591,16 @@ export class BluetoothService {
     const { fsMap } = this.deps;
     let file: Uint8Array;
     try {
-      file = await this.deps.compressor.inflate(wire, fsMap.fileSize);
+      file = await this.deps.compressor.inflate(wire, LARGEST_FILE);
     } catch {
+      this.deps.note?.(`Bluetooth file: ${wire.length} bytes, not to be unpacked`);
       return broken('nicht entpackbar');
     }
-    if (size !== file.length) return broken(`${file.length} statt ${size} Bytes`);
     const check = checkFsFile(fsMap, file);
+    this.deps.note?.(
+      `Bluetooth file: ${wire.length} bytes packed, ${file.length} unpacked, ${size} announced${check.ok ? '' : `, refused: ${check.reason}`}`,
+    );
+    if (!check.ok && size !== file.length) return broken(`${file.length} statt ${size} Bytes`);
     if (!check.ok)
       return err(
         cameraError(
@@ -605,11 +618,21 @@ export class BluetoothService {
           'Für Bluetooth braucht es zuerst ein Backup über das Kabel. Bitte die Kamera einmal per USB anschließen und „Jetzt sichern“ wählen.',
         ),
       );
-    // The part of the checksum no byte explains is the same for every file of one body.
-    const { excluded } = fsMap.checksum;
-    if (checksumRest(file, excluded) !== checksumRest(newest.settingsFile, excluded))
-      return broken('Prüfsumme der Einstellungsdatei');
+    this.compareToCable(file, newest.settingsFile);
     return ok({ file, wire, usb, identity: { ...newest.camera, firmware: this.firmware ?? '' } });
+  }
+
+  /**
+   * For the log only. The checksum leaves out bytes nobody has mapped, among them what the camera knows about its
+   * devices, so a file can be whole and still not add up like the last one over the cable.
+   */
+  private compareToCable(file: Uint8Array, cable: Uint8Array): void {
+    const { excluded } = this.deps.fsMap.checksum;
+    const adds = checksumRest(file, excluded) === checksumRest(cable, excluded);
+    const offsets = differingOffsets(file, cable);
+    this.deps.note?.(
+      `Bluetooth file against the newest one over the cable: checksum ${adds ? 'adds up alike' : 'adds up differently'}, ${offsets.length} bytes differ: ${rangesOf(offsets)}`,
+    );
   }
 
   /** Reads twice: what differs without a write is what the camera changes by itself. */
@@ -792,6 +815,21 @@ function unverified(what: string, reason: CameraError): CameraError {
 /** "Schärfe, Klarheit und Körnung" */
 function listed(paths: readonly SettingsPath[]): string {
   return new Intl.ListFormat('de-DE').format([...new Set(paths.map((path) => SETTING_NAMES[path]))]);
+}
+
+/** For the log: "104-108 1744 f724-f728", neighbours together. */
+function rangesOf(offsets: readonly number[]): string {
+  const ranges: [number, number][] = [];
+  for (const offset of offsets) {
+    const last = ranges.at(-1);
+    if (last && offset - last[1] <= 4) last[1] = offset;
+    else ranges.push([offset, offset]);
+  }
+  const shown = ranges.slice(0, 40).map(([first, last]) => {
+    const from = first.toString(16);
+    return first === last ? from : `${from}-${last.toString(16)}`;
+  });
+  return shown.join(' ') + (ranges.length > shown.length ? ' …' : '');
 }
 
 /** For the log: which offsets, never their values. */

@@ -70,6 +70,7 @@ function setup(options: { firmware?: string } = {}) {
   const journal = new MemoryJournal();
   const trust = new MemoryBluetoothTrust();
   const steps: BluetoothStep[] = [];
+  const notes: string[] = [];
   const create = () =>
     new BluetoothService({
       bluetooth,
@@ -83,8 +84,9 @@ function setup(options: { firmware?: string } = {}) {
       bankMap,
       step: (step) => steps.push(step),
       busyPause: 0,
+      note: (line) => notes.push(line),
     });
-  return { camera, usb, backups, bluetooth, journal, trust, steps, create, service: create() };
+  return { camera, usb, backups, bluetooth, journal, trust, steps, notes, create, service: create() };
 }
 
 type Setup = ReturnType<typeof setup>;
@@ -194,13 +196,18 @@ describe('before anything is written over Bluetooth', () => {
     expect(kind(await all.service.connect('sim-0001'))).toBe('TRANSFER_FAILED');
   });
 
-  it('notices a file whose checksum does not fit the body', async () => {
+  it('takes a whole file that adds up differently, as after pairing a new device, and notes where', async () => {
     const all = await connected();
     const file = all.camera.peekFile();
-    file[0x5000] = 1;
+    file[0xea10] = (file[0xea10] ?? 0) + 1;
     all.camera.replaceFile(file);
-    expect(kind(await all.service.tryOut())).toBe('TRANSFER_FAILED');
-    expect(all.bluetooth.calls).not.toContain('restore');
+    all.notes.length = 0;
+    expect(await all.service.tryOut()).toEqual({ ok: true, value: 'returned' });
+    const notes = all.notes.join('\n');
+    expect(notes).toContain('70524 unpacked, 70524 announced');
+    expect(notes).toMatch(/adds up differently, \d+ bytes differ: .*ea10/);
+    // Never the number of the body.
+    expect(notes).not.toContain('12345678');
   });
 
   it('does not write recipes before the trial', async () => {
