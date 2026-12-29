@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, normalizeSettings, type RecipeSettings } from '@frs/domain';
+import { DEFAULT_SETTINGS, normalizeSettings, type RecipeSettings, type Rgb } from '@frs/domain';
 import {
   CLOSE,
   closerFilms,
@@ -12,7 +12,6 @@ import {
   TOLERANCE,
 } from './colour-match';
 import { lchOf, rgbOfLch } from './oklch';
-import type { Rgb } from './preview';
 import { REFERENCES, signatureOf } from './signature';
 
 const chrome: RecipeSettings = normalizeSettings({

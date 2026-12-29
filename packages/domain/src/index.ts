@@ -11,3 +11,4 @@ export * from './io/ofr';
 export * from './io/fujirecipe';
 export * from './io/exif';
 export * from './look/look';
+export * from './look/preview';

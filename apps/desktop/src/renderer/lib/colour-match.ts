@@ -2,13 +2,14 @@ import {
   acceptsMonochromaticColor,
   FILM_SIMULATIONS,
   isMonochrome,
+  lookTransform,
   normalizeSettings,
   RANGES,
   type Effect,
   type FilmSimulation,
   type RecipeSettings,
+  type Rgb,
 } from '@frs/domain';
-import { lookTransform, type Rgb } from './preview';
 import { REFERENCES, signatureOf, type Signature } from './signature';
 
 /*

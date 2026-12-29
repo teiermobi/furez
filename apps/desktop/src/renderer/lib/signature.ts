@@ -1,5 +1,4 @@
-import type { RecipeSettings } from '@frs/domain';
-import { lookTransform, type Rgb } from './preview';
+import { lookTransform, type RecipeSettings, type Rgb } from '@frs/domain';
 
 /**
  * A recipe's colour signature: six things every photographer knows, shown as this recipe renders them. Ordered

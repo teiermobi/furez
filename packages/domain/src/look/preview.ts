@@ -1,9 +1,9 @@
-import { isMonochrome, type FilmSimulation, type RecipeSettings } from '@frs/domain';
+import { isMonochrome, type FilmSimulation, type RecipeSettings } from '../recipe/schema';
 
 /**
  * How a recipe changes colour: a function from an RGB value to the RGB value the recipe would give it. It is not an
- * emulation of the camera, only a faithful hint of direction: warmer, flatter, deeper, black and white. The photo
- * renderer bakes it into a 3D lookup table.
+ * emulation of the camera, only a faithful hint of direction: warmer, flatter, deeper, black and white. The desktop
+ * app bakes it into a lookup table, the phone app hands its parameters to a shader that does the same sums.
  */
 
 export type Rgb = readonly [number, number, number];
@@ -111,80 +111,122 @@ const express = (factor: number): number => 1 + (factor - 1) * EXPRESSION;
 const luma = ([r, g, b]: Rgb): number => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 const clamp = (value: number): number => Math.min(1, Math.max(0, value));
 
-export type LookTransform = (input: Rgb) => Rgb;
+/** A recipe reduced to the numbers its colours are worked out from. */
+export interface LookParameters {
+  mono: boolean;
+  /** Channel weights of a black-and-white film, adding up to 1. */
+  monoWeights: Rgb;
+  /** Added to each channel first: scene light and white balance shift. */
+  whiteBalance: Rgb;
+  saturation: number;
+  /** How much deeper saturated colours get, and blue ones on top. */
+  chromeDepth: number;
+  blueDepth: number;
+  contrast: number;
+  highlight: number;
+  shadow: number;
+  /** What is left of the tones above the shoulder: the dynamic range. */
+  compress: number;
+  shadowTint: Rgb;
+  highlightTint: Rgb;
+  /** Added to each channel last: sepia and Monochromatic Color. */
+  tint: Rgb;
+}
 
-export function lookTransform(settings: RecipeSettings): LookTransform {
+const scaled = ([r, g, b]: Rgb, factor: number): Rgb => [r * factor, g * factor, b * factor];
+
+export function lookParameters(settings: RecipeSettings): LookParameters {
   const character = CHARACTERS[settings.filmSimulation];
   const mono = isMonochrome(settings.filmSimulation);
   const wb = settings.whiteBalance;
   const warmth =
     WB_WARMTH[wb.mode] +
     (wb.mode === 'kelvin' && wb.kelvin ? ((wb.kelvin - KELVIN_NEUTRAL) / 2500) * 0.07 : 0);
-  const saturation = express(character.saturation) * (1 + settings.color * 0.085);
-  const chromeDepth = settings.colorChrome === 'strong' ? 0.07 : settings.colorChrome === 'weak' ? 0.035 : 0;
-  const blueDepth =
-    settings.colorChromeBlue === 'strong' ? 0.08 : settings.colorChromeBlue === 'weak' ? 0.04 : 0;
   const priority = settings.dynamicRangePriority !== 'off';
-  const highlight = priority ? -1 : settings.highlight;
-  const shadow = priority ? -1 : settings.shadow;
-  const compress =
-    settings.dynamicRange === 'dr400' || priority ? 0.82 : settings.dynamicRange === 'dr200' ? 0.9 : 1;
-  const contrast = express(character.contrast) * (1 + settings.clarity * 0.015);
   const mc =
     mono && settings.filmSimulation !== 'sepia'
       ? settings.monochromaticColor
       : { warmCool: 0, magentaGreen: 0 };
   const tint = character.tint ?? NONE;
-
-  return (input) => {
-    let [r, g, b] = input;
-    // White balance: the scene light, then the shift.
-    r += warmth + wb.shiftRed * SHIFT_STEP;
-    b += -warmth + wb.shiftBlue * SHIFT_STEP;
-    g +=
+  const weights = character.mono ?? NONE;
+  return {
+    mono,
+    monoWeights: scaled(weights, 1 / (weights[0] + weights[1] + weights[2] || 1)),
+    whiteBalance: [
+      warmth + wb.shiftRed * SHIFT_STEP,
       (wb.mode === 'fluorescent1' || wb.mode === 'fluorescent2' ? 0.02 : 0) -
-      (wb.shiftRed + wb.shiftBlue) * 0.002;
-
-    // Color Chrome: saturated colours get deeper, the more saturated the deeper.
-    const chroma = Math.max(r, g, b) - Math.min(r, g, b);
-    if (!mono && chroma > 0.08) {
-      const weight = Math.min(1, (chroma - 0.08) / 0.3);
-      const depth = (chromeDepth + (b > r && b > g ? blueDepth : 0)) * weight;
-      r *= 1 - depth;
-      g *= 1 - depth;
-      b *= 1 - depth * 0.6;
-    }
-
-    let l = luma([r, g, b]);
-    if (mono && character.mono) {
-      const [wr, wg, wbl] = character.mono;
-      const grey = (r * wr + g * wg + b * wbl) / (wr + wg + wbl);
-      [r, g, b] = [grey, grey, grey];
-      l = grey;
-    } else {
-      [r, g, b] = [l + (r - l) * saturation, l + (g - l) * saturation, l + (b - l) * saturation];
-    }
-
-    // Tone curve: film contrast around mid grey, then highlight and shadow tone, then dynamic range.
-    let target = 0.5 + (l - 0.5) * contrast;
-    if (target > 0.5) target += (target - 0.5) * highlight * TONE_STEP;
-    else target -= (0.5 - target) * shadow * TONE_STEP;
-    if (target > 0.68) target = 0.68 + (target - 0.68) * compress;
-    target = clamp(target);
-    const scale = l > 0.001 ? target / l : 1;
-    [r, g, b] = [r * scale, g * scale, b * scale];
-
-    // Split toning of the film, monochromatic colour, sepia.
-    const shadowWeight = clamp((0.5 - target) * 2);
-    const highlightWeight = clamp((target - 0.5) * 2);
-    const toneTint = (channel: 0 | 1 | 2): number =>
-      (character.shadowTint[channel] * shadowWeight + character.highlightTint[channel] * highlightWeight) *
-      EXPRESSION;
-    r += toneTint(0) + tint[0] + mc.warmCool * 0.008 - mc.magentaGreen * 0.004;
-    g += toneTint(1) + tint[1] + mc.magentaGreen * 0.008;
-    b += toneTint(2) + tint[2] - mc.warmCool * 0.008 - mc.magentaGreen * 0.004;
-    return [clamp(r), clamp(g), clamp(b)];
+        (wb.shiftRed + wb.shiftBlue) * 0.002,
+      -warmth + wb.shiftBlue * SHIFT_STEP,
+    ],
+    saturation: express(character.saturation) * (1 + settings.color * 0.085),
+    chromeDepth: settings.colorChrome === 'strong' ? 0.07 : settings.colorChrome === 'weak' ? 0.035 : 0,
+    blueDepth: settings.colorChromeBlue === 'strong' ? 0.08 : settings.colorChromeBlue === 'weak' ? 0.04 : 0,
+    contrast: express(character.contrast) * (1 + settings.clarity * 0.015),
+    highlight: (priority ? -1 : settings.highlight) * TONE_STEP,
+    shadow: (priority ? -1 : settings.shadow) * TONE_STEP,
+    compress:
+      settings.dynamicRange === 'dr400' || priority ? 0.82 : settings.dynamicRange === 'dr200' ? 0.9 : 1,
+    shadowTint: scaled(character.shadowTint, EXPRESSION),
+    highlightTint: scaled(character.highlightTint, EXPRESSION),
+    tint: [
+      tint[0] + mc.warmCool * 0.008 - mc.magentaGreen * 0.004,
+      tint[1] + mc.magentaGreen * 0.008,
+      tint[2] - mc.warmCool * 0.008 - mc.magentaGreen * 0.004,
+    ],
   };
+}
+
+export type LookTransform = (input: Rgb) => Rgb;
+
+/** The phone app's shader (apps/mobile/src/look/shader.ts) repeats these steps; a test compares the two. */
+export function applyLook(look: LookParameters, input: Rgb): Rgb {
+  // White balance: the scene light, then the shift.
+  let r = input[0] + look.whiteBalance[0];
+  let g = input[1] + look.whiteBalance[1];
+  let b = input[2] + look.whiteBalance[2];
+
+  // Color Chrome: saturated colours get deeper, the more saturated the deeper.
+  const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+  if (!look.mono && chroma > 0.08) {
+    const weight = Math.min(1, (chroma - 0.08) / 0.3);
+    const depth = (look.chromeDepth + (b > r && b > g ? look.blueDepth : 0)) * weight;
+    r *= 1 - depth;
+    g *= 1 - depth;
+    b *= 1 - depth * 0.6;
+  }
+
+  let l = luma([r, g, b]);
+  if (look.mono) {
+    l = r * look.monoWeights[0] + g * look.monoWeights[1] + b * look.monoWeights[2];
+    [r, g, b] = [l, l, l];
+  } else {
+    [r, g, b] = [l + (r - l) * look.saturation, l + (g - l) * look.saturation, l + (b - l) * look.saturation];
+  }
+
+  // Tone curve: film contrast around mid grey, then highlight and shadow tone, then dynamic range.
+  let target = 0.5 + (l - 0.5) * look.contrast;
+  if (target > 0.5) target += (target - 0.5) * look.highlight;
+  else target -= (0.5 - target) * look.shadow;
+  if (target > 0.68) target = 0.68 + (target - 0.68) * look.compress;
+  target = clamp(target);
+  const scale = l > 0.001 ? target / l : 1;
+
+  // Split toning of the film, then sepia and monochromatic colour.
+  const shadowWeight = clamp((0.5 - target) * 2);
+  const highlightWeight = clamp((target - 0.5) * 2);
+  const tone = (value: number, channel: 0 | 1 | 2): number =>
+    clamp(
+      value * scale +
+        look.shadowTint[channel] * shadowWeight +
+        look.highlightTint[channel] * highlightWeight +
+        look.tint[channel],
+    );
+  return [tone(r, 0), tone(g, 1), tone(b, 2)];
+}
+
+export function lookTransform(settings: RecipeSettings): LookTransform {
+  const look = lookParameters(settings);
+  return (input) => applyLook(look, input);
 }
 
 /** Grain as the renderer draws it: strength in tonal units, cell size in device pixels at full size. */

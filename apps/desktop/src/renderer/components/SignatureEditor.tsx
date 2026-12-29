@@ -7,6 +7,7 @@ import {
   isMonochrome,
   type FilmSimulation,
   type RecipeSettings,
+  type Rgb,
 } from '@frs/domain';
 import { ColourPad, hexOf } from './ColourPad';
 import { Icon } from './icons';
@@ -21,7 +22,6 @@ import {
   missOf,
   type Match,
 } from '../lib/colour-match';
-import type { Rgb } from '../lib/preview';
 import { css, REFERENCES, signatureOf } from '../lib/signature';
 
 /*

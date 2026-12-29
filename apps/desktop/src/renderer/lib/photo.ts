@@ -1,8 +1,7 @@
-import { isMonochrome, type RecipeSettings } from '@frs/domain';
+import { grainOf, isMonochrome, lookTransform, type RecipeSettings } from '@frs/domain';
 import landscapeUrl from '../assets/sample-landscape.jpg?inline';
 import portraitUrl from '../assets/sample-portrait.jpg?inline';
 import streetUrl from '../assets/sample-street.jpg?inline';
-import { grainOf, lookTransform } from './preview';
 
 /**
  * Renders a sample photo through a recipe. One WebGL2 context serves every preview: the recipe is baked into a

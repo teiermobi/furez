@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import type { Rgb } from '@frs/domain';
 import { lchOf, rgbOfLch, withinGamut, type Lch } from '../lib/oklch';
-import type { Rgb } from '../lib/preview';
 import { css } from '../lib/signature';
 import { Icon } from './icons';
 import { IconButton } from './ui';

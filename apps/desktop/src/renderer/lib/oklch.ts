@@ -1,5 +1,5 @@
+import type { Rgb } from '@frs/domain';
 import { oklab } from './colour-match';
-import type { Rgb } from './preview';
 
 /*
  * OKLCH: lightness, chroma (how colourful) and hue, in steps that look equal. The colour picker works in it, so a
