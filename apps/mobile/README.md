@@ -13,8 +13,9 @@ code is the same for Android, where the way to the camera is still missing.
 - **German and English**, like the phone.
 
 > Tried on 29 December 2026 with one iPhone and one X-E5: connecting, reading and transferring a recipe, looking at the
-> photos and fetching them, a RAW file of 48.6 MB in 7.8 seconds. That the photos stay when you go to another app and
-> come back has only been tried with a simulated camera so far.
+> photos and fetching them, a RAW file of 48.6 MB in 7.8 seconds, and going to another app and back: the photos stay, and
+> the app reconnects by itself. Still open is whether iOS asks again before it rejoins the camera's Wi-Fi, and whether the
+> other app is online while the phone is still on it.
 >
 > With every new camera the app goes through a trial first: it saves all settings, sends them back unchanged, asks you to
 > switch the camera off and on, and compares. Only then does it write recipes. It works with the X-E5 and firmware 1.12
