@@ -1,4 +1,4 @@
-import type { RecipeSettings } from '@frs/domain';
+import { DEFAULT_SETTINGS, type RecipeSettings } from '@frs/domain';
 import { useState } from 'react';
 import {
   cancelAnimation,
@@ -33,8 +33,12 @@ const SOFTNESS = 120;
 const LONGEST = 600_000;
 const STANDS = -1;
 
+/** One look for each recipe. Without any the photo is still a photo, as the camera makes it by itself. */
+const rowsOf = (settings: readonly RecipeSettings[]): number[][] =>
+  (settings.length > 0 ? settings : [DEFAULT_SETTINGS]).map(lookUniforms);
+
 export function useLooks(settings: readonly RecipeSettings[], at: number): Looks {
-  const [first] = useState(() => settings.map(lookUniforms));
+  const [first] = useState(() => rowsOf(settings));
   const table = useSharedValue(first);
   const position = useSharedValue(at);
   const row = useSharedValue(0);
@@ -87,7 +91,7 @@ export function showLooks(looks: Looks, settings: readonly RecipeSettings[], at:
     'worklet';
     layOut(looks, rows, at);
     looks.shown.value = mixedAt(rows, at);
-  }, settings.map(lookUniforms));
+  }, rowsOf(settings));
 }
 
 /** From what can be seen now to one look, softly. */
