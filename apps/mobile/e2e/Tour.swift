@@ -731,6 +731,79 @@ final class Tour: XCTestCase {
   }
 
   /// A fresh simulator explains its keyboard first.
+  /// The recipes of FUREZ: what is new is marked until it was seen, and one tap takes a recipe along.
+  func testCollection() {
+    let (word, news) = (say("Sammlung", "Collection"), say("Neues dabei", "something new"))
+    let (snow, coast) = (say("Erster Schnee", "First Snow"), say("Klare Küste", "Clear Coast"))
+    let (fresh, taken) = (say("Neu", "New"), say("In deinen Rezepten", "In your recipes"))
+    let button = row(word)
+    settle(2.5)
+    XCTAssertEqual(button.label, "\(word), \(news)")
+    XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+    begin()
+    shot("kopf-mit-punkt")
+
+    row(word).tap()
+    _ = find(say("Für jedes Licht", "For Every Light"))
+    settle(1.2)
+    shot("sammlung")
+    XCTAssertTrue(row(snow).label.hasSuffix(", \(fresh)"), row(snow).label)
+    XCTAssertFalse(row(coast).label.contains(fresh), row(coast).label)
+    XCTAssertGreaterThanOrEqual(row(coast).frame.height, 44)
+
+    // Large: another light with a swipe or a tap on the dots, one button to take it along.
+    row(coast).tap()
+    let take = find(say("Übernehmen", "Add to my recipes"))
+    settle(1.2)
+    shot("sammlung-gross")
+    let light = scene
+    XCTAssertTrue(light.contains(say("Landschaft", "Landscape")), light)
+    turnScene(left: true)
+    settle()
+    XCTAssertNotEqual(scene, light)
+    XCTAssertTrue(take.isHittable)
+    take.tap()
+    _ = find(say("Öffnen", "Open"))
+    _ = find(taken)
+    settle()
+    shot("sammlung-genommen")
+    XCTAssertFalse(take.exists)
+
+    // In the list it has its tick, and what was new stays marked as long as the list is open.
+    find(say("Zurück", "Back")).tap()
+    settle()
+    XCTAssertTrue(row(coast).label.hasSuffix(", \(taken)"), row(coast).label)
+    XCTAssertTrue(row(snow).label.hasSuffix(", \(fresh)"), row(snow).label)
+    shot("sammlung-mit-haken")
+    let second = find(say("Handschriften", "Signatures"))
+    scrollTo(second)
+    app.swipeUp(velocity: .slow)
+    settle()
+    shot("sammlung-handschriften")
+
+    // Back at the own recipes: one more, the others as they were, and the dot has gone.
+    find(say("Zurück", "Back")).tap()
+    settle(1.2)
+    XCTAssertEqual(row(word).label, word)
+    XCTAssertTrue(stands.contains(coast), stands)
+    shot("kopf-ohne-punkt")
+    turnView()
+    settle()
+    XCTAssertTrue(row(say("Stadt am Tag", "City by Day")).exists)
+    XCTAssertTrue(row(coast).isSelected)
+    turnView()
+    settle()
+
+    // The collection knows what was taken, and leads to it.
+    row(word).tap()
+    row(coast).tap()
+    find(say("Öffnen", "Open")).tap()
+    XCTAssertTrue(nameField.waitForExistence(timeout: 8))
+    settle()
+    XCTAssertEqual("\(nameField.value ?? "")", coast)
+    shot("genommen-als-eigenes")
+  }
+
   private func dismissExplanation() {
     let explained = app.buttons["Continue"]
     if explained.waitForExistence(timeout: 2) { explained.tap() }
