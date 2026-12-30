@@ -18,6 +18,16 @@ export function furezFile(version: string, body: Uint8Array = new Uint8Array(64)
   return file;
 }
 
+/** The same file with a name behind the program, as the installer shows it since 1.1.10. */
+export function namedFile(file: Uint8Array, name: string): Uint8Array {
+  const named = new Uint8Array(file.length + 28);
+  named.set(file);
+  named.set(new TextEncoder().encode('NAME'), file.length);
+  named.set(file.subarray(8, 12), file.length + 4);
+  named.set(new TextEncoder().encode(name), file.length + 8);
+  return named;
+}
+
 export function packageFiles(version: string): Map<string, Uint8Array> {
   return new Map([
     ['FUREZ.BIN', furezFile(version)],

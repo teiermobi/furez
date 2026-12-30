@@ -25,7 +25,7 @@ import { checkPackage, InterfacePackages, manifestOf } from './packages';
 import { InterfaceReleases, newestRelease, unpackRelease, type InterfaceRelease } from './releases';
 import { InterfaceService, type InterfaceMemory } from './service';
 import { archiveFetch } from './sim-releases';
-import { furezFile, packageFiles, releaseArchive, zipOf } from './testing';
+import { furezFile, namedFile, packageFiles, releaseArchive, zipOf } from './testing';
 import { sha256 } from './format';
 import { readZip } from './zip';
 
@@ -110,6 +110,21 @@ describe('FUREZ.BIN', () => {
     }
     expect(interfaceVersion(file.subarray(0, 40))).toBeUndefined();
     expect(interfaceVersion(new Uint8Array(3))).toBeUndefined();
+  });
+
+  it('reads the version of a file with a name behind the program', () => {
+    const named = namedFile(furezFile('1.1.10'), 'FUREZ');
+    expect(interfaceVersion(named)).toBe('1.1.10');
+    for (const at of [20, named.length - 28, named.length - 24]) {
+      const broken = named.slice();
+      broken[at] = (broken[at] ?? 0) ^ 1;
+      expect(interfaceVersion(broken)).toBeUndefined();
+    }
+    expect(interfaceVersion(named.subarray(0, named.length - 4))).toBeUndefined();
+  });
+
+  it('takes no version from a program that is not FUREZ', () => {
+    expect(interfaceVersion(namedFile(furezFile('1.1.10'), 'Bird mode'))).toBe('');
   });
 
   it('orders versions by number, not by letter', () => {
