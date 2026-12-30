@@ -351,6 +351,46 @@ final class BluetoothTests: XCTestCase {
         }
     }
 
+    // MARK: - Parts of an update
+
+    func testAnOfferIsOverWhenTheCameraRefusesTheFile() async throws {
+        for refuses in [true, false] {
+            let camera = FakeBluetoothCamera(file: Self.wire(300))
+            await camera.configure { $0.refusesFile = refuses }
+            let subject = session(camera)
+            _ = try await subject.connect(to: Self.id)
+            let (stream, sink) = AsyncStream.makeStream(of: Int.self)
+            let taken = try await subject.offer(Self.wire(1_463)) { sent, total in
+                XCTAssertEqual(total, 1_463)
+                sink.yield(sent)
+            }
+            sink.finish()
+            XCTAssertEqual(taken, !refuses)
+            let sent = await stream.reduce(into: [Int]()) { $0.append($1) }
+            XCTAssertEqual(sent, (1...12).map { $0 * 120 } + [1_463])
+            let (kept, refused, result) = (await camera.file, await camera.refusedFile, await camera.result)
+            XCTAssertEqual(kept, refuses ? Self.wire(300) : Self.wire(1_463))
+            XCTAssertEqual(refused, refuses ? Self.wire(1_463) : nil)
+            XCTAssertEqual(result, Data([refuses ? 0 : 3, 0]))
+        }
+    }
+
+    func testAnOfferThatBreaksOffIsAFailure() async throws {
+        let cases: [(String, @Sendable (isolated FakeBluetoothCamera) -> Void)] = [
+            ("TRANSFER_FAILED", { $0.refusesFrame = 3 }),
+            ("CAMERA_BUSY", { $0.isBusy = true }),
+            ("DISCONNECTED", { $0.closesAtFrame = 12 }),
+        ]
+        for (expected, change) in cases {
+            let camera = FakeBluetoothCamera(file: Self.wire(300))
+            await camera.configure(change)
+            let subject = session(camera)
+            _ = try await subject.connect(to: Self.id)
+            let kind = await kind { try await subject.offer(Self.wire(1_463)) }
+            XCTAssertEqual(kind, expected)
+        }
+    }
+
     // MARK: - JSON-RPC
 
     private func call(_ service: BridgeService, _ json: String) async throws -> [String: Any] {
@@ -386,6 +426,11 @@ final class BluetoothTests: XCTestCase {
         XCTAssertNotNil(restore["result"])
         let kept = await camera.file
         XCTAssertEqual(kept, Self.wire(500))
+        await camera.configure { $0.refusesFile = true }
+        let hasty = try await call(service, #"{"jsonrpc":"2.0","id":9,"method":"bluetooth.offer","params":{"base64":"\#(wire)","confirm":false}}"#)
+        XCTAssertEqual(errorKind(hasty), "INVALID_PARAMS")
+        let offer = try await call(service, #"{"jsonrpc":"2.0","id":10,"method":"bluetooth.offer","params":{"base64":"\#(wire)","confirm":true}}"#)
+        XCTAssertEqual((offer["result"] as? [String: Any])?["taken"] as? Bool, false)
         let gone = try await call(service, #"{"jsonrpc":"2.0","id":8,"method":"bluetooth.connect","params":{"id":"kamera"}}"#)
         XCTAssertEqual(errorKind(gone), "INVALID_PARAMS")
     }

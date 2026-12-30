@@ -12,6 +12,7 @@ import { Choice } from '../components/Choice';
 import { Note, Outcome, statesAt, Steps, Waiting, type StepState } from '../components/Flow';
 import { InterfaceGuide } from '../components/InterfaceGuide';
 import { Button, Crossfade, Sheet, Toolbar } from '../components/ui';
+import { VersionPlace } from '../components/VersionPlace';
 import { attempt, call, errorText, useEvent } from '../lib/api';
 import { formatDateTime } from '../lib/format';
 import { useStrings } from '../lib/language';
@@ -19,11 +20,12 @@ import { KEYS, useCamera } from '../lib/queries';
 import { useLastCamera } from '../lib/slots';
 import { placeOf } from '../lib/places';
 import { useUi } from '../lib/store';
+import { UpdatePage } from './UpdatePage';
 
 /*
  * The FUREZ interface for the camera itself: which version is where, one button that puts the newest one on a
- * memory card, and then the way through the camera, one large step at a time. The camera takes it only from a card,
- * so this is the one place of the app where a cable or Bluetooth cannot help.
+ * memory card, and then the way through the camera, one large step at a time. A camera that has FUREZ 1.2 takes the
+ * next version without a card; that is a page of its own (UpdatePage).
  */
 
 /** A card put in shows up within this time while the view is open. */
@@ -38,11 +40,13 @@ export function InterfaceView() {
   const [writing, setWriting] = useState<InterfaceCardView>();
   /** The version the way through the camera is shown for. */
   const [guide, setGuide] = useState<string>();
+  /** The page for an update without a card is open. */
+  const [updating, setUpdating] = useState(false);
   const status = useQuery({
     queryKey: KEYS.interface,
     queryFn: () => call('interface.status'),
     // Not while a card is written: it comes and goes then.
-    refetchInterval: writing || guide ? false : CARD_POLL_MS,
+    refetchInterval: writing || guide || updating ? false : CARD_POLL_MS,
   });
   const keep = useCallback(
     (next: InterfaceStatus) => {
@@ -55,6 +59,7 @@ export function InterfaceView() {
     mutationFn: () => call('interface.download'),
     onSuccess: (next) => {
       keep(next);
+      void client.invalidateQueries({ queryKey: KEYS.update });
       toast(t.interface.loaded(next.available ?? ''), 'good');
     },
     onError: (error) => {
@@ -82,12 +87,14 @@ export function InterfaceView() {
 
   return (
     <div className="flex h-full flex-col">
-      <Toolbar title={place.name} line={place.line}>
-        {guide ? (
+      <Toolbar title={updating ? t.update.title : place.name} line={updating ? t.update.line : place.line}>
+        {guide || updating ? (
           <Button
             tone="quiet"
             onClick={() => {
               setGuide(undefined);
+              setUpdating(false);
+              void client.invalidateQueries({ queryKey: KEYS.interface });
             }}
           >
             {t.interface.overview}
@@ -112,8 +119,21 @@ export function InterfaceView() {
         )}
       </Toolbar>
       <div className="scroll-area min-h-0 flex-1">
-        <Crossfade id={guide ? 'guide' : 'overview'} className="min-h-full">
-          {status.data &&
+        <Crossfade id={updating ? 'update' : guide ? 'guide' : 'overview'} className="@container min-h-full">
+          {updating && (
+            <UpdatePage
+              online={status.data?.online?.version ?? null}
+              loading={download.isPending}
+              onLoad={() => {
+                download.mutate();
+              }}
+              onCard={() => {
+                setUpdating(false);
+              }}
+            />
+          )}
+          {!updating &&
+            status.data &&
             (guide ? (
               <InterfaceGuide
                 version={guide}
@@ -129,6 +149,9 @@ export function InterfaceView() {
                 }}
                 onWrite={setWriting}
                 onGuide={setGuide}
+                onUpdate={() => {
+                  setUpdating(true);
+                }}
               />
             ))}
           {status.isError && <p className="page pt-4 text-base text-warn">{errorText(status.error)}</p>}
@@ -169,12 +192,14 @@ function Overview({
   onLoad,
   onWrite,
   onGuide,
+  onUpdate,
 }: {
   status: InterfaceStatus;
   loading: boolean;
   onLoad: () => void;
   onWrite: (card: InterfaceCardView) => void;
   onGuide: (version: string) => void;
+  onUpdate: () => void;
 }) {
   const t = useStrings();
   const { available, untested, online, installed, cards } = status;
@@ -197,13 +222,13 @@ function Overview({
       </header>
 
       <dl className="flex max-w-[620px] flex-col gap-4">
-        <Place
+        <VersionPlace
           label={t.interface.whereCamera}
           value={installed?.version ?? '–'}
           current={available !== null && installed?.version === available}
           note={installed ? t.interface.installedOn(dayOf(installed.at, t)) : t.interface.notConfirmed}
         />
-        <Place
+        <VersionPlace
           label={t.interface.whereCard}
           value={card ? (card.version === null ? '–' : card.version || '?') : '–'}
           current={available !== null && card?.version === available}
@@ -215,7 +240,7 @@ function Overview({
                 : t.interface.cardName(card.name)
           }
         />
-        <Place
+        <VersionPlace
           label={t.interface.whereApp}
           value={available ?? '–'}
           current={available !== null}
@@ -325,6 +350,19 @@ function Overview({
         </div>
       </section>
 
+      {firmware.fits && (
+        <section
+          className="flex max-w-[720px] items-center justify-between gap-8"
+          aria-label={t.update.withoutCard}
+        >
+          <div className="flex flex-col gap-1">
+            <h3 className="text-lg font-medium text-chalk">{t.update.withoutCard}</h3>
+            <p className="max-w-[60ch] text-base text-dim">{t.update.withoutCardText}</p>
+          </div>
+          <Button onClick={onUpdate}>{t.update.title}</Button>
+        </section>
+      )}
+
       <section className="flex flex-col gap-3 text-sm text-faint" aria-label={t.interface.goodToKnow}>
         <p className="max-w-[80ch]">{t.interface.onlyCard}</p>
         <p className="max-w-[80ch]">
@@ -339,30 +377,6 @@ function Overview({
 /** "29. Dezember", "29 December" */
 function dayOf(at: string, t: Strings): string {
   return new Date(at).toLocaleDateString(t.locale, { day: 'numeric', month: 'long' });
-}
-
-/** One place a version can be, a row of the camera's menu: where on the left, which on the right. */
-function Place({
-  label,
-  value,
-  note,
-  current,
-}: {
-  label: string;
-  value: string;
-  note: string;
-  /** It is the newest one there is. */
-  current: boolean;
-}) {
-  return (
-    <div className="flex items-baseline justify-between gap-8">
-      <dt className="flex min-w-0 flex-col">
-        <span className="text-md font-medium text-plain">{label}</span>
-        <span className="truncate text-sm text-faint">{note}</span>
-      </dt>
-      <dd className={`text-lg font-medium ${current ? 'text-accent' : 'text-dim'}`}>{value}</dd>
-    </div>
-  );
 }
 
 type Phase =

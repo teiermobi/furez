@@ -322,7 +322,7 @@ describe('both languages', () => {
 
   it('leave no text empty and write nothing in capitals but names', () => {
     const known =
-      /^(FUREZ|X|E5|ISO|DE|GB|WA|WB|FX|DR\d*|FS\d|USB|AUTO|MENU|OK|DISP|BACK|EIN|AUS|ON|OFF|KOPPLUNG|PAIRING|GNU|WLAN)$/;
+      /^(FUREZ|X|E5|ISO|DE|GB|WA|WB|FX|DR\d*|FS\d|USB|SD|AUTO|MENU|OK|DISP|BACK|EIN|AUS|ON|OFF|KOPPLUNG|PAIRING|GNU|WLAN)$/;
     for (const text of [...texts(de), ...texts(en)]) {
       expect(text.trim()).not.toBe('');
       const shouted = (text.match(/\b[A-ZÄÖÜ]{2,}\d*\b/g) ?? []).filter((word) => !known.test(word));
@@ -551,6 +551,7 @@ describe('the camera page', () => {
     expect(cameraErrorText({ kind: 'PTP_ERROR', message: 'x' }, en)).toBe(en.errors.OTHER);
     expect(reasonText(REASON_CODES.write('FS2'), de)).toBe('Vor FS2');
     expect(reasonText('trial', en)).toBe('Before the trial');
+    expect(reasonText(REASON_CODES.update, de)).toBe('Vor dem Aktualisieren');
     expect(reasonText('old text', en)).toBe('old text');
     expect(['Bluetooth-Probe', 'Backup', 'FS1'].map((target) => targetText(target, en))).toEqual([
       'Trial',

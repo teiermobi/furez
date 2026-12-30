@@ -11,23 +11,26 @@ import {
   type RecipeSettings,
   type SettingChange,
   type SettingsPath,
+  type UpdateState,
 } from '@frs/domain';
-import type {
-  BackupSummary,
-  BluetoothFinding,
-  BluetoothSlots,
-  BluetoothStage,
-  BluetoothState,
-  CameraError,
-  CollectionState,
-  CustomSlot,
-  ExportFormat,
-  ImportPreview,
-  PendingOperation,
-  ShotFormat,
-  WirelessStage,
-  Support,
-  WriteOutcome,
+import {
+  INTERFACE_FOR,
+  type BackupSummary,
+  type BluetoothFinding,
+  type BluetoothSlots,
+  type BluetoothStage,
+  type BluetoothState,
+  type CameraError,
+  type CollectionState,
+  type CustomSlot,
+  type ExportFormat,
+  type ImportPreview,
+  type PendingOperation,
+  type ShotFormat,
+  type Support,
+  type UpdateProgress,
+  type WirelessStage,
+  type WriteOutcome,
 } from '@frs/application';
 
 /**
@@ -220,8 +223,7 @@ export interface AppChoice {
   isDefault: boolean;
 }
 
-/** The only camera the FUREZ interface is made for. */
-export const INTERFACE_FOR = { model: 'X-E5', firmware: '1.12' } as const;
+export { INTERFACE_FOR };
 
 /** A camera's memory card in the Mac, as a place for the FUREZ interface. */
 export interface InterfaceCardView {
@@ -250,6 +252,18 @@ export interface InterfaceStatus {
 }
 
 export type InterfaceStep = 'write' | 'verify' | 'eject';
+
+/** A new version for the camera without a card. */
+export interface UpdateView {
+  /** How the camera can be reached now; null when it cannot. */
+  way: 'cable' | 'bluetooth' | null;
+  /** A version is on its way to the camera. */
+  sending: boolean;
+  /** What would be sent: the newest version of this app, or a `file` that was chosen. */
+  offered: { version: string; file: boolean } | null;
+  /** What the camera said last; null before it was asked. `ours`: it speaks of the version that is offered here. */
+  camera: { version: string; state: UpdateState; ours: boolean } | null;
+}
 
 export interface AppSettings {
   allowUnverifiedFirmware: boolean;
@@ -364,6 +378,13 @@ export const INPUTS = {
   'interface.download': z.undefined(),
   'interface.write': z.object({ card: z.string().min(1).max(300) }),
   'interface.confirm': z.object({ version: z.string().regex(/^\d{1,2}\.\d{1,2}\.\d{1,2}$/) }),
+  'update.status': z.undefined(),
+  'update.ask': z.undefined(),
+  'update.send': z.undefined(),
+  'update.look': z.undefined(),
+  'update.stop': z.undefined(),
+  'update.choose': z.undefined(),
+  'update.forget': z.undefined(),
 } as const;
 
 export type Channel = keyof typeof INPUTS;
@@ -436,6 +457,17 @@ export interface Outputs {
   /** `ejected` is false when everything is on the card but macOS did not let go of it. */
   'interface.write': { version: string; ejected: boolean; kept: number };
   'interface.confirm': InterfaceStatus;
+  'update.status': UpdateView;
+  /** Asks the camera which version it has; a page that was put off on it opens again. */
+  'update.ask': UpdateView;
+  /** Done when the camera has everything and asks for MENU/OK. */
+  'update.send': UpdateView;
+  'update.look': UpdateView;
+  /** Ends `update.send` after the part that is on its way. */
+  'update.stop': true;
+  /** Lets somebody choose a file. */
+  'update.choose': UpdateView;
+  'update.forget': UpdateView;
 }
 
 /** Events from main to the window. */
@@ -457,6 +489,8 @@ export interface Events {
   'bluetooth.step': { step: BluetoothStep };
   /** What is being done with the card while the interface goes on it. */
   'interface.step': { step: InterfaceStep };
+  /** Bytes of a new version on their way to the camera. */
+  'update.progress': UpdateProgress;
 }
 
 export type BluetoothStep = 'backup' | 'write' | 'verify' | 'waiting';

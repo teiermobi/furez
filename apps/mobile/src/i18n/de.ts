@@ -296,6 +296,7 @@ export const de = {
     trial: 'Vor der Probe',
     manual: 'Von Hand',
     restore: 'Vor dem Zurückspielen',
+    update: 'Vor dem Aktualisieren',
     write: (slot: string) => `Vor ${slot}`,
     restoreTitle: 'Backup zurückspielen',
     restoreText: (when: string) =>
@@ -304,6 +305,62 @@ export const de = {
     restored: 'Zurückgespielt',
     restoredText: (when: string) => `Die Kamera steht wieder wie am ${when}.`,
     needsCamera: 'Zum Zurückspielen muss die Kamera verbunden und die Probe bestanden sein.',
+  },
+  update: {
+    title: 'Kamera aktualisieren',
+    askTitle: 'Welche Version läuft?',
+    askText:
+      'FUREZ sichert zuerst die Einstellungen der Kamera und fragt sie dann nach ihrer Version. In der Kamera wird dabei nichts geschrieben.',
+    ask: 'Kamera fragen',
+    asking: 'Frage die Kamera …',
+    looking: 'Suche die neueste Version …',
+    onCamera: 'In der Kamera',
+    newest: 'Neueste Version',
+    inFile: 'Aus der Datei',
+    ready: (version: string) => `FUREZ ${version} kann zur Kamera`,
+    promise:
+      'Beim Senden wird nichts eingebaut. In ihren Speicher schreibt erst die Kamera selbst, wenn du an ihr MENU/OK drückst.',
+    duration: 'Das Senden dauert einige Minuten. Lass die Kamera so lange an und in der Nähe.',
+    current: (version: string) => `Auf der Kamera läuft FUREZ ${version}`,
+    currentText: 'Das ist die neueste Version. Es gibt nichts zu tun.',
+    aheadText: (version: string) => `Das ist neuer als die veröffentlichte Version ${version}.`,
+    sameFile: 'Die Datei enthält dieselbe Version, die schon auf der Kamera läuft.',
+    olderFile: 'Die Datei enthält eine ältere Version, als auf der Kamera läuft.',
+    noWayBack:
+      'Versionen vor 1.2 nehmen kein Update ohne Karte an. Danach geht es nur mit der SD-Karte weiter.',
+    send: (version: string) => `FUREZ ${version} senden`,
+    choose: 'Datei wählen',
+    putAway: 'Datei weglegen',
+    loading: 'Lade die neue Version …',
+    sending: (percent: number) => `${percent} % sind in der Kamera`,
+    stop: 'Anhalten',
+    stopping: 'Halte an …',
+    confirmTitle: 'Drücke MENU/OK an der Kamera',
+    confirmText:
+      'Die neue Version liegt bereit, eingebaut ist sie noch nicht. Erst MENU/OK an der Kamera schreibt sie in ihren Speicher. Der Akku sollte voll sein.',
+    notShown:
+      'Steht das nicht auf der Kamera? Schließe ihr Menü und tippe den Auslöser an, bis das Livebild zu sehen ist.',
+    // The words of the camera's own page, camera/x-e5/update.h.
+    screenTitle: 'Neue Version',
+    fromTo: (from: string, to: string) => `Von ${from} auf ${to}`,
+    itSays: 'Auf der Kamera steht „Eingebaut“',
+    again: 'Noch einmal zeigen',
+    notYet: 'Die Kamera wartet noch auf MENU/OK',
+    writing: 'Die Kamera schreibt',
+    writingText: 'Schalte sie nicht aus und drücke nichts, bis „Eingebaut“ dasteht.',
+    written: 'Eingebaut',
+    writtenText: 'Schalte die Kamera aus und wieder ein. Dann läuft die neue Version.',
+    checkVersion: 'Version prüfen',
+    reconnect: 'Verbinden und prüfen',
+    failed: 'Die Kamera konnte nicht schreiben',
+    failedText:
+      'Lass sie an und drücke an ihr noch einmal MENU/OK. Hilft das nicht, geht es mit der SD-Karte.',
+    later: 'Auf später verschoben',
+    laterText: 'An der Kamera wurde BACK gedrückt. Die neue Version liegt dort, bis du sie ausschaltest.',
+    offline: 'Die neueste Version lässt sich gerade nicht abfragen. Bist du mit dem Internet verbunden?',
+    damagedDownload: 'Der Download passt nicht zu dem, was veröffentlicht wurde. Es wurde nichts gesendet.',
+    noInterface: 'In dieser Datei steckt kein FUREZ für die Kamera.',
+    simulatedOk: 'MENU/OK an der Kamera drücken',
   },
   settings: {
     title: 'Einstellungen',
@@ -316,7 +373,7 @@ export const de = {
     source: 'Quelltext',
     version: 'Version',
     privacy:
-      'Rezepte, Fotos und Backups bleiben auf diesem Telefon. Aus dem Internet holt FUREZ nur einmal am Tag neue Rezepte für die Sammlung und sendet dabei nichts über dich.',
+      'Rezepte, Fotos und Backups bleiben auf diesem Telefon. Aus dem Internet holt FUREZ nur einmal am Tag neue Rezepte für die Sammlung, und die neueste Version für die Kamera, wenn du danach siehst. Dabei sendet es nichts über dich.',
     notFuji: 'Ein freies Projekt, nicht von Fujifilm.',
     copyLog: 'Verbindungsprotokoll kopieren',
     copied: 'Kopiert',
@@ -366,6 +423,19 @@ export const de = {
       'Ob alles richtig ankam, ließ sich nicht prüfen. Verbinde die Kamera wieder, das Backup liegt bereit.',
     NOT_TRIED_YET: 'Übertragen wird erst, wenn die Probe mit dieser Kamera bestanden ist.',
     NEEDS_USB_BACKUP: 'C1 bis C7 gehen nur am Mac.',
+    NO_RECEIVER:
+      'Diese Kamera nimmt FUREZ noch nicht ohne Karte an. Dafür braucht sie einmal Version 1.2 über die SD-Karte.',
+    UPDATE_FROM_CARD:
+      'FUREZ läuft auf dieser Kamera von der Karte. Erst wenn es fest eingebaut ist, geht ein Update ohne Karte.',
+    UPDATE_NO_ROOM:
+      'Bei der Sprache, die an der Kamera eingestellt ist, bleibt kein Platz für das Update. Stell für das Update eine andere ein und schalte die Kamera aus und wieder ein.',
+    UPDATE_OTHER_START: 'Diese Version muss einmal über die SD-Karte eingebaut werden.',
+    UPDATE_DAMAGED:
+      'Die Kamera hat alles bekommen und nimmt es nicht als FUREZ an. Es wurde nichts eingebaut.',
+    UPDATE_INCOMPLETE:
+      'Es kommt nicht alles in der Kamera an. Schalte sie aus und wieder ein und versuche es noch einmal. Es wurde nichts eingebaut.',
+    UPDATE_STOPPED: 'Angehalten. In der Kamera hat sich nichts geändert.',
+    UPDATE_FILE: 'Diese Datei ist kein FUREZ für die Kamera.',
     CHANGED_WHILE_OFF:
       'Die Kamera zeigt andere Werte als bei der Probe. Hast du etwas verstellt, wiederhole die Probe. Bis dahin bleibt das Übertragen gesperrt.',
     OTHER: 'Das hat nicht geklappt. Schalte die Kamera aus und ein und versuche es noch einmal.',

@@ -5,6 +5,7 @@ import type { z } from 'zod';
 import { err, ok, recipeFromCollection } from '@frs/domain';
 import {
   inCardReaderMode,
+  InterfaceError,
   type BluetoothPlan,
   type BluetoothService,
   type CameraService,
@@ -28,8 +29,8 @@ import {
 import { INVOKE } from '../shared/channels';
 import { messages, say, TABLES, type Language } from '../shared/i18n';
 import { ClaudeUnavailable, suggestWithClaude } from './claude';
-import { InterfaceError } from './interface/format';
 import type { InterfaceService } from './interface/service';
+import type { CameraUpdate } from './interface/update';
 import { recipesToPdf } from './pdf';
 import { PHOTO_EXTENSIONS, type PhotoReader } from './photos';
 import type { SecretStore } from './secrets';
@@ -50,6 +51,7 @@ export interface AppContext {
   shots: ShotSources;
   wireless: WirelessMedia;
   interface: InterfaceService;
+  update: CameraUpdate;
   secrets: SecretStore;
   settings: { get(): Promise<AppSettings>; set(next: AppSettings): Promise<AppSettings> };
   window: () => BrowserWindow | undefined;
@@ -539,5 +541,33 @@ function createHandlers(context: AppContext): Handlers {
     'interface.download': () => told(context, () => context.interface.download()),
     'interface.write': (input) => told(context, () => context.interface.write(input.card)),
     'interface.confirm': (input) => told(context, () => context.interface.confirm(input.version)),
+
+    'update.status': () => told(context, () => context.update.view()),
+    'update.ask': () => unlessPhotos(() => context.update.ask()),
+    'update.look': () => unlessPhotos(() => context.update.look()),
+    'update.send': () =>
+      unlessPhotos(async () => {
+        const sent = await told(context, () => context.update.send());
+        return sent.ok ? sent.value : sent;
+      }),
+    'update.stop': () => {
+      context.update.stop();
+      return Promise.resolve(ok(true as const));
+    },
+    'update.choose': async () => {
+      const window = context.window();
+      const options = {
+        properties: ['openFile'] as 'openFile'[],
+        filters: [{ name: 'FUREZ', extensions: ['bin', 'BIN', 'zip'] }],
+      };
+      const chosen = window
+        ? await dialog.showOpenDialog(window, options)
+        : await dialog.showOpenDialog(options);
+      const [file] = chosen.filePaths;
+      return told(context, () =>
+        chosen.canceled || !file ? context.update.view() : context.update.choose(file),
+      );
+    },
+    'update.forget': () => told(context, () => context.update.forget()),
   };
 }

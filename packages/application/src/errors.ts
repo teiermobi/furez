@@ -48,6 +48,22 @@ export const CAMERA_ERROR_KINDS = [
   'UNPROVEN_FIELDS',
   /** Written over Bluetooth, but the look afterwards did not succeed. */
   'UNVERIFIED',
+  // a new FUREZ without a card
+  /** The FUREZ on the camera cannot take one yet, or there is none. */
+  'NO_RECEIVER',
+  /** FUREZ runs from the card, not from the camera's memory. */
+  'UPDATE_FROM_CARD',
+  /** The camera's language leaves no room for it. */
+  'UPDATE_NO_ROOM',
+  /** The new version needs another start in the camera's memory. */
+  'UPDATE_OTHER_START',
+  /** Everything has arrived, and the camera does not take it for a FUREZ. */
+  'UPDATE_DAMAGED',
+  /** Parts keep getting lost. */
+  'UPDATE_INCOMPLETE',
+  'UPDATE_STOPPED',
+  /** What was chosen is no FUREZ. */
+  'UPDATE_FILE',
 ] as const;
 
 export type CameraErrorKind = (typeof CAMERA_ERROR_KINDS)[number];

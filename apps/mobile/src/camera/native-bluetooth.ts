@@ -48,6 +48,21 @@ class NativeBluetooth implements BluetoothPort {
   async restore(wire: Uint8Array): Promise<Result<true, CameraError>> {
     return result(await this.link.restore(toBase64(wire)));
   }
+
+  async offer(
+    wire: Uint8Array,
+    progress: (share: number) => void = () => undefined,
+  ): Promise<Result<true, CameraError>> {
+    const heard = this.link.addListener('offered', ({ sent, total }) => {
+      if (total > 0) progress(sent / total);
+    });
+    try {
+      const answer = result(await this.link.offer(toBase64(wire)));
+      return answer.ok ? ok(true) : answer;
+    } finally {
+      heard.remove();
+    }
+  }
 }
 
 class NoBluetooth implements BluetoothPort {
@@ -72,6 +87,10 @@ class NoBluetooth implements BluetoothPort {
   }
 
   restore(): Promise<Result<never, CameraError>> {
+    return notYet();
+  }
+
+  offer(): Promise<Result<never, CameraError>> {
     return notYet();
   }
 }

@@ -47,6 +47,8 @@ const TIMEOUT = {
   /** Pairing waits for a person to compare six digits, and connects again after it. */
   pair: 240_000,
   transfer: 180_000,
+  /** A part of an update: some two hundred pieces, one at a time. */
+  offer: 300_000,
   /** Someone may have to press OK on the camera in between. */
   open: 240_000,
   close: 30_000,
@@ -64,7 +66,15 @@ interface RpcFailure {
 }
 interface RpcNotification {
   method: string;
-  params?: { name?: string; stage?: WirelessStage; handle?: number; received?: number; size?: number };
+  params?: {
+    name?: string;
+    stage?: WirelessStage;
+    handle?: number;
+    received?: number;
+    size?: number;
+    sent?: number;
+    total?: number;
+  };
 }
 
 interface Pending {
@@ -80,6 +90,7 @@ export interface BridgeEvents {
   state: [state: BridgeState];
   photosStage: [stage: WirelessStage];
   photosProgress: [handle: number, received: number, size: number];
+  bluetoothProgress: [sent: number, total: number];
 }
 
 export class BridgeClient extends EventEmitter<BridgeEvents> {
@@ -182,6 +193,10 @@ export class BridgeClient extends EventEmitter<BridgeEvents> {
         if (handle !== undefined && received !== undefined && size !== undefined)
           this.emit('photosProgress', handle, received, size);
       }
+      if (note.method === 'bluetooth.progress' && note.params) {
+        const { sent, total } = note.params;
+        if (sent !== undefined && total !== undefined) this.emit('bluetoothProgress', sent, total);
+      }
       return;
     }
     const id = (message as { id?: unknown }).id;
@@ -265,6 +280,15 @@ export class BridgeCamera implements CameraPort {
       TIMEOUT.file,
     );
     return reply.ok ? ok({ before: bytes(reply.value.before), after: bytes(reply.value.after) }) : reply;
+  }
+
+  async offerSettingsFile(file: Uint8Array): Promise<Result<true, CameraError>> {
+    const reply = await this.bridge.request(
+      'camera.offerSettingsFile',
+      { base64: base64(file), confirm: true },
+      TIMEOUT.write,
+    );
+    return reply.ok ? ok(true) : reply;
   }
 }
 
@@ -408,5 +432,20 @@ export class BridgeBluetooth implements BluetoothPort {
       TIMEOUT.transfer,
     );
     return reply.ok ? ok(true) : reply;
+  }
+
+  async offer(wire: Uint8Array, progress?: (share: number) => void): Promise<Result<true, CameraError>> {
+    const report = (sent: number, total: number): void => progress?.(sent / total);
+    this.bridge.on('bluetoothProgress', report);
+    try {
+      const reply = await this.bridge.request(
+        'bluetooth.offer',
+        { base64: base64(wire), confirm: true },
+        TIMEOUT.offer,
+      );
+      return reply.ok ? ok(true) : reply;
+    } finally {
+      this.bridge.off('bluetoothProgress', report);
+    }
   }
 }

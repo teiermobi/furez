@@ -1,8 +1,14 @@
 import { lstat, open, readdir, readFile, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
+import {
+  InterfaceError,
+  interfaceVersion,
+  MAX_PACKAGE_FILE,
+  PACKAGE_FILES,
+  type InterfacePackage,
+} from '@frs/application';
 import type { DiskInfo, Disks } from './disks';
-import { InterfaceError, interfaceVersion, OWN_FILES, PACKAGE_FILES, readsExfat } from './format';
-import { MAX_FILE, type InterfacePackage } from './packages';
+import { OWN_FILES, readsExfat } from './format';
 import type { InterfaceStep } from '../../shared/api';
 import { messages } from '../../shared/i18n';
 
@@ -140,7 +146,7 @@ async function isFolder(folder: string): Promise<boolean> {
 async function versionOn(root: string): Promise<string | undefined> {
   const file = path.join(root, 'FUREZ.BIN');
   const info = await lstat(file).catch(() => undefined);
-  if (!info?.isFile() || info.size > MAX_FILE) return undefined;
+  if (!info?.isFile() || info.size > MAX_PACKAGE_FILE) return undefined;
   const bytes = await readFile(file).catch(() => undefined);
   return bytes && interfaceVersion(new Uint8Array(bytes));
 }

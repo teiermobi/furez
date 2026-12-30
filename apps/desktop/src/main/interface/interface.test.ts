@@ -17,17 +17,25 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  checkPackage,
+  InterfaceReleases,
+  interfaceVersion,
+  newestRelease,
+  openInterface,
+  readZip,
+  unpackRelease,
+  type InterfaceRelease,
+} from '@frs/application';
+import { compareVersions, isVersion, madeUpInterface } from '@frs/domain';
 import type { InterfaceStep } from '../../shared/api';
 import { InterfaceCards } from './cards';
 import { FolderDisks, MacDisks, parseDiskInfo, type DiskInfo, type Disks } from './disks';
-import { compareVersions, interfaceVersion, isVersion, readsExfat } from './format';
-import { checkPackage, InterfacePackages, manifestOf } from './packages';
-import { InterfaceReleases, newestRelease, unpackRelease, type InterfaceRelease } from './releases';
+import { inflateRaw, readsExfat, sha256 } from './format';
+import { InterfacePackages, manifestOf } from './packages';
 import { InterfaceService, type InterfaceMemory } from './service';
 import { archiveFetch } from './sim-releases';
 import { furezFile, namedFile, packageFiles, releaseArchive, zipOf } from './testing';
-import { sha256 } from './format';
-import { readZip } from './zip';
 
 const BUNDLED = path.resolve(import.meta.dirname, '../../../resources/oberflaeche');
 
@@ -220,14 +228,14 @@ describe('public releases', () => {
     expect(() => newestRelease({ message: 'rate limit' })).toThrow('nicht lesbar');
   });
 
-  it('unpacks a whole archive and refuses a changed one', () => {
-    expect(unpackRelease(archive, release).version).toBe('1.1.9');
+  it('unpacks a whole archive and refuses a changed one', async () => {
+    expect((await unpackRelease(archive, release, inflateRaw)).version).toBe('1.1.9');
     const changed = archive.slice();
     changed[100] = (changed[100] ?? 0) ^ 1;
-    expect(() => unpackRelease(changed, release)).toThrow('unvollständig oder verändert');
+    await expect(unpackRelease(changed, release, inflateRaw)).rejects.toThrow('unvollständig oder verändert');
   });
 
-  it('refuses an archive whose own list does not match, even when GitHub vouches for it', () => {
+  it('refuses an archive whose own list does not match, even when GitHub vouches for it', async () => {
     const files = packageFiles('1.1.9');
     const root = 'furez-1.1.9-xe5-1.12/';
     const forged = zipOf(
@@ -236,24 +244,42 @@ describe('public releases', () => {
         [`${root}SHA256SUMS.txt`, new TextEncoder().encode(`${'0'.repeat(64)}  2-install/FUREZ.BIN\n`)],
       ]),
     );
-    expect(() => unpackRelease(forged, { ...release, size: forged.length, sha256: sha256(forged) })).toThrow(
-      'Archiv ist beschädigt',
-    );
+    const vouched = { ...release, size: forged.length, sha256: sha256(forged) };
+    await expect(unpackRelease(forged, vouched, inflateRaw)).rejects.toThrow('Archiv ist beschädigt');
   });
 
   it('reads zip archives within limits', () => {
     const one = zipOf(new Map([['a', new Uint8Array(100)]]));
-    expect(readZip(one, () => true, 100).get('a')).toHaveLength(100);
-    expect(() => readZip(one, () => true, 99)).toThrow('too large');
-    expect(() => readZip(one.subarray(0, 60), () => true, 100)).toThrow('Not a ZIP');
-    expect(readZip(one, () => false, 100).size).toBe(0);
+    const read = (bytes: Uint8Array, limit: number, wanted = true) =>
+      readZip(bytes, () => wanted, limit, inflateRaw);
+    expect(read(one, 100).get('a')).toHaveLength(100);
+    expect(() => read(one, 99)).toThrow('too large');
+    expect(() => read(one.subarray(0, 60), 100)).toThrow('Not a ZIP');
+    expect(read(one, 100, false).size).toBe(0);
+  });
+
+  it('opens a file somebody chose: FUREZ.BIN or a whole package, and nothing else', async () => {
+    const file = madeUpInterface({ version: '1.2.1', name: 'FUREZ', piece: 400 });
+    expect(await openInterface(file, inflateRaw)).toEqual({ version: '1.2.1', bytes: file });
+    const files = packageFiles('1.2.1').set('FUREZ.BIN', file);
+    const packed = releaseArchive('1.2.1', files);
+    expect(await openInterface(packed, inflateRaw)).toEqual({ version: '1.2.1', bytes: file });
+    const wrong = [
+      new TextEncoder().encode('a photo'),
+      furezFile('1.2.1'),
+      madeUpInterface({ version: '1.2.1', name: 'Bird mode' }),
+      zipOf(new Map([['a', new Uint8Array(100)]])),
+    ];
+    for (const other of wrong)
+      await expect(openInterface(other, inflateRaw)).rejects.toThrow('kein FUREZ für die Kamera');
   });
 
   it('says in plain words when there is no connection or no answer', async () => {
-    const offline = new InterfaceReleases(() => Promise.reject(new Error('getaddrinfo')));
+    const offline = new InterfaceReleases(() => Promise.reject(new Error('getaddrinfo')), inflateRaw);
     await expect(offline.newest()).rejects.toThrow('Keine Verbindung zu GitHub');
-    const busy = new InterfaceReleases(() =>
-      Promise.resolve({ ok: false, status: 503, arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)) }),
+    const busy = new InterfaceReleases(
+      () => Promise.resolve({ ok: false, status: 503, body: null }),
+      inflateRaw,
     );
     await expect(busy.newest()).rejects.toThrow('antwortet gerade nicht');
   });
@@ -261,17 +287,14 @@ describe('public releases', () => {
   it('sends nothing but a plain request', async () => {
     const seen: unknown[] = [];
     const releases = new InterfaceReleases((url, init) => {
-      seen.push(url, init.headers);
-      return Promise.resolve({
-        ok: true,
-        status: 200,
-        arrayBuffer: () => Promise.resolve(new TextEncoder().encode('[]').buffer),
-      });
-    });
+      seen.push(url, init.headers, init.credentials);
+      return archiveFetch(undefined)(url, init);
+    }, inflateRaw);
     expect(await releases.newest()).toBeUndefined();
     expect(seen).toEqual([
       'https://api.github.com/repos/teiermobi/furez/releases?per_page=30',
-      { 'User-Agent': 'release-check', Accept: 'application/vnd.github+json' },
+      { 'User-Agent': 'FUREZ', Accept: 'application/json', 'Accept-Language': '*' },
+      'omit',
     ]);
   });
 });
@@ -429,7 +452,7 @@ describe('the service', () => {
           () => undefined,
         ),
         cards,
-        releases: new InterfaceReleases(archiveFetch(archive)),
+        releases: new InterfaceReleases(archiveFetch(archive), inflateRaw),
         memory: { get: () => Promise.resolve(memory), set: (next) => Promise.resolve((memory = next)) },
         now: () => new Date('2026-12-29T10:00:00Z'),
         step: (step) => steps.push(step),

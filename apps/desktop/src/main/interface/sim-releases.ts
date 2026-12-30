@@ -1,13 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import type { Opened, OpenUrl } from '@frs/application';
 import { sha256 } from './format';
-import type { Fetch } from './releases';
 
 /*
  * The simulator never goes online. FRS_SIM_RELEASE names an archive ("furez-1.1.8-xe5-1.12.zip") that is then
  * offered as the newest public version, through the same list, download and checks as a real one.
  */
-export function archiveFetch(archive: string | undefined): Fetch {
+export function archiveFetch(archive: string | undefined): OpenUrl {
   return async (url) => {
     if (archive === undefined) return reply(new TextEncoder().encode('[]'));
     const bytes = new Uint8Array(await readFile(archive));
@@ -33,6 +33,8 @@ export function archiveFetch(archive: string | undefined): Fetch {
   };
 }
 
-function reply(bytes: Uint8Array): Awaited<ReturnType<Fetch>> {
-  return { ok: true, status: 200, arrayBuffer: () => Promise.resolve(new Uint8Array(bytes).buffer) };
+function reply(bytes: Uint8Array): Opened {
+  const pieces = [{ done: false, value: bytes }];
+  const read = () => Promise.resolve(pieces.shift() ?? { done: true });
+  return { ok: true, status: 200, body: { getReader: () => ({ read }) } };
 }

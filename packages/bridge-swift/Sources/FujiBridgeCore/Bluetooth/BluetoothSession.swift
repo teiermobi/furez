@@ -113,6 +113,14 @@ public actor BluetoothSession {
         }
     }
 
+    /// Hands the camera a part of an update for FUREZ, which it refuses as settings. See `SettingsTransfer.offer`.
+    @discardableResult
+    public func offer(_ wire: Data, progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> Bool {
+        try await lock.withLock {
+            try await self.transfer("offer") { try await $0.offer(wire, progress: progress) }
+        }
+    }
+
     // MARK: - Steps, always inside the lock
 
     private func requirePower() async throws {

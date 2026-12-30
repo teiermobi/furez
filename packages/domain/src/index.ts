@@ -6,6 +6,8 @@ export * from './codec/slot-codec';
 export * from './codec/settings-file';
 export * from './codec/fs-codec';
 export * from './codec/bank-codec';
+export * from './codec/interface-file';
+export * from './codec/interface-update';
 export * from './io/text';
 export * from './io/ofr';
 export * from './io/fujirecipe';

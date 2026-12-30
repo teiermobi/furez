@@ -1064,6 +1064,60 @@ final class Tour: XCTestCase {
     _ = find(say("Probe starten", "Start trial"), 30)
   }
 
+  /// A new interface for the camera: asked, sent, confirmed on the camera, and after off and on it runs.
+  func testUpdate() {
+    begin()
+    simulate()
+    find(say("Fotos", "Photos")).tap()
+    settle()
+    pair()
+    find(say("Probe starten", "Start trial")).tap()
+    find(say("Kamera aus- und einschalten", "Switch camera off and on"), 25).tap()
+    find(say("Verbinden und vergleichen", "Connect and compare")).tap()
+    let slot = row("FS1", 25)
+    for _ in 0..<40 where !slot.isEnabled || slot.label.contains("…") { settle(0.3) }
+    let page = row(say("Kamera aktualisieren", "Update the camera"))
+    scrollTo(page)
+    settle()
+    shot("kamera-zeile")
+    page.tap()
+    let ask = find(say("Kamera fragen", "Ask the camera"))
+    settle()
+    shot("update-fragen")
+    ask.tap()
+    settle()
+    shot("update-fragt")
+    let send = find(say("FUREZ 1.2.1 senden", "Send FUREZ 1.2.1"), 30)
+    settle()
+    shot("update-angebot")
+    send.tap()
+    let share = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label CONTAINS %@", say("% sind in der Kamera", "% is in the camera"))).firstMatch
+    XCTAssertTrue(share.waitForExistence(timeout: 10))
+    for _ in 0..<60 where (Int(share.label.prefix { $0.isNumber }) ?? 0) < 35 { settle(0.3) }
+    shot("update-senden")
+    let installed = find(say("Auf der Kamera steht „Eingebaut“", "The camera says “Installed”"), 90)
+    settle()
+    shot("update-bestaetigen")
+    find(say("MENU/OK an der Kamera drücken", "Press MENU/OK on the camera")).tap()
+    installed.tap()
+    _ = find(say("Die Kamera schreibt", "The camera is writing"), 20)
+    settle()
+    shot("update-schreibt")
+    settle(4)
+    find(say("Auf der Kamera steht „Eingebaut“", "The camera says “Installed”")).tap()
+    _ = find(say("Version prüfen", "Check the version"), 20)
+    settle()
+    shot("update-eingebaut")
+    find(say("Kamera aus- und einschalten", "Switch camera off and on")).tap()
+    settle(2.5)
+    shot("update-aus")
+    find(say("Verbinden und prüfen", "Connect and check"), 15).tap()
+    _ = find(say("Auf der Kamera läuft FUREZ 1.2.1", "The camera runs FUREZ 1.2.1"), 60)
+    settle()
+    shot("update-fertig")
+  }
+
   /// From the first start to the grid.
   private func openPhotos() {
     begin()

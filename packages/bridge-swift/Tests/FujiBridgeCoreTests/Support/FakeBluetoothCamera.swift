@@ -22,6 +22,9 @@ actor FakeBluetoothCamera: GattLink {
     var isSilent = false
     /// Reports state 0 instead of taking this frame.
     var refusesFrame: Int?
+    /// Takes every frame and then does not want the file as settings, as with every part of an update.
+    var refusesFile = false
+    private(set) var refusedFile: Data?
     var endsEarly = false
     /// Starts nothing for a client that does not listen to `locationRequest`, as an X-T50 does.
     var wantsLocationListener = true
@@ -230,6 +233,10 @@ actor FakeBluetoothCamera: GattLink {
             incoming.append(Data(bytes[6..<(6 + left)]))
             let sum = Self.sum(incoming)
             guard Array(bytes[(6 + left)...]) == sum + sum else { return announce(0) }
+            if refusesFile {
+                refusedFile = incoming
+                return announce(0)
+            }
             file = incoming
             announce(3)
         }

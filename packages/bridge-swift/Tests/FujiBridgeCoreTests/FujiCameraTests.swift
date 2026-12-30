@@ -231,6 +231,31 @@ final class FujiCameraTests: XCTestCase {
         XCTAssertEqual(report.differingOffsets, [34760])
     }
 
+    // MARK: parts of an update
+
+    func testAnOfferIsOverWhenTheCameraRefusesIt() async throws {
+        _ = try await camera.readSettingsFile()
+        let part = Fixtures.updatePart()
+        for refusal in [PTPResponseCode.generalError, .accessDenied, .deviceBusy] {
+            await fake.configure { $0.refusal = refusal }
+            let taken = try await camera.offerSettingsFile(part)
+            XCTAssertFalse(taken)
+        }
+        let (refused, kept, closures) = (await fake.refusedFiles, await fake.settingsFile, await fake.sessionClosures)
+        XCTAssertEqual(refused, [part, part, part])
+        XCTAssertEqual(kept, Fixtures.settingsFile())
+        XCTAssertEqual(closures, 6, "a fresh session before and after every one")
+        let read = try await camera.readSettingsFile()
+        XCTAssertEqual(read.data, Fixtures.settingsFile())
+    }
+
+    func testAnOfferNeverCarriesRealSettings() async {
+        await XCTAssertThrowsAsync(try await self.camera.offerSettingsFile(Fixtures.settingsFile()))
+        await XCTAssertThrowsAsync(try await self.camera.offerSettingsFile(Data(repeating: 0, count: 200)))
+        let calls = await fake.calls
+        XCTAssertTrue(calls.isEmpty)
+    }
+
     // MARK: slot write
 
     func testWritesInTheGivenOrderNameLastAndReadsBack() async throws {
