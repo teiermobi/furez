@@ -5,7 +5,7 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 import type { PhotoId } from '../core/stores';
 import { THUMB, useThumb } from '../look/thumbs';
 import { Mark, Press } from './Press';
-import { COLOR, FADE_MS, MARGIN } from './theme';
+import { COLOR, FADE_MS, LARGEST_DIAL_TEXT, MARGIN } from './theme';
 import { Txt } from './Txt';
 
 /** From one recipe to the next. */
@@ -32,6 +32,7 @@ export function PhotoRow({
   /** A small sign after the name. */
   beside?: ReactNode;
   line: string;
+  /** How many lines the name and the words below it may take. */
   lines?: number;
   /** What VoiceOver says. */
   label: string;
@@ -59,7 +60,13 @@ export function PhotoRow({
       </View>
       <View style={styles.words}>
         <View style={styles.first}>
-          <Txt kind="row" numberOfLines={1} style={styles.name}>
+          <Txt
+            kind="row"
+            numberOfLines={lines}
+            // It is large already, and shall stay in one piece.
+            maxFontSizeMultiplier={LARGEST_DIAL_TEXT}
+            style={styles.name}
+          >
             {name}
           </Txt>
           {beside}

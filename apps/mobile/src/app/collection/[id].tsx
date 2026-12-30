@@ -90,6 +90,8 @@ function Collected({ recipe }: { recipe: CollectionEntry }) {
               color={strong ? COLOR.chalk : COLOR.dim}
               maxFontSizeMultiplier={LARGEST_DIAL_TEXT}
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.75}
               style={styles.fact}
             >
               {text ?? ''}
