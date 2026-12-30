@@ -48,13 +48,25 @@ struct SettingsTransfer: Sendable {
 
     /// Returns once the camera has taken the whole file. Whether it kept it only a new download shows.
     func upload(_ wire: Data) async throws {
+        try await upload(wire, mayBeRefused: false, progress: { _, _ in })
+    }
+
+    /// The same for a file the camera has to refuse as settings (a part of an update): once every piece is there, a "no"
+    /// is as good as a "yes". `progress` counts the bytes the camera has taken. Returns whether it said yes.
+    @discardableResult
+    func offer(_ wire: Data, progress: @Sendable (Int, Int) -> Void) async throws -> Bool {
+        try await upload(wire, mayBeRefused: true, progress: progress)
+    }
+
+    @discardableResult
+    private func upload(_ wire: Data, mayBeRefused: Bool, progress: @Sendable (Int, Int) -> Void) async throws -> Bool {
         let frames = try TransferFrames.frames(for: wire)
         let limit = await link.writeLimit
         guard limit >= TransferFrames.largestFrame else {
             throw BridgeError.transferFailed("Die Verbindung trägt nur \(limit) Bytes auf einmal")
         }
         do {
-            try await send(wire, frames: frames)
+            return try await send(wire, frames: frames, mayBeRefused: mayBeRefused, progress: progress)
         } catch {
             let refused = (error as? UnexpectedState)?.state == State.failed
             try? await link.write(refused ? Outcome.failed : Outcome.cancelled, to: .transferResult)
@@ -87,7 +99,12 @@ struct SettingsTransfer: Sendable {
         }
     }
 
-    private func send(_ wire: Data, frames: [Data]) async throws {
+    private func send(
+        _ wire: Data,
+        frames: [Data],
+        mayBeRefused: Bool,
+        progress: @Sendable (Int, Int) -> Void
+    ) async throws -> Bool {
         try await prepare(request: .restoreRequest, state: .restoreState)
         try await link.write(TransferFrames.information(name: "backup.dat", size: wire.count), to: .fileInformation)
         try await expect(State.started)
@@ -95,12 +112,18 @@ struct SettingsTransfer: Sendable {
             do {
                 try await link.write(frame, to: .chunk)
                 try await expect(index == frames.count - 1 ? State.finished : State.running)
+                progress(min((index + 1) * TransferFrames.pieceSize, wire.count), wire.count)
+            } catch let error as UnexpectedState where mayBeRefused && index == frames.count - 1 && error.state == State.failed {
+                progress(wire.count, wire.count)
+                try await link.write(Outcome.failed, to: .transferResult)
+                return false
             } catch {
                 note("Bluetooth restore stopped at piece \(index + 1) of \(frames.count), \(frame.count) bytes")
                 throw error
             }
         }
         try await link.write(Outcome.done, to: .transferResult)
+        return true
     }
 
     private func prepare(request: FujiCharacteristic, state: FujiCharacteristic) async throws {

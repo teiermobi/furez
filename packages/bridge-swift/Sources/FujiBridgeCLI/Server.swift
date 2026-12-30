@@ -27,7 +27,13 @@ struct Server {
             // A window is there to be looked at: a connection that ends by itself comes back with the next question.
             attended: {}
         )
-        let service = BridgeService(provider: browser, version: version, bluetooth: bluetooth, photos: photos)
+        let service = BridgeService(
+            provider: browser,
+            version: version,
+            bluetooth: bluetooth,
+            photos: photos,
+            onOffer: { news.yield(BridgeService.notification(method: "bluetooth.progress", params: $0)) }
+        )
 
         browser.onChange = { name, attached in
             let message = BridgeService.notification(method: attached ? "camera.attached" : "camera.detached",

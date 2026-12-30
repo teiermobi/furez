@@ -17,6 +17,7 @@ public protocol CameraProvider: Sendable {
 /// | camera.readSettingsFile      | –                              | SettingsFilePayload |
 /// | camera.writeSlot             | { index, writes, name?, settleMs?, confirm: true } | SlotWriteReport |
 /// | camera.restoreSettingsFile   | { base64, confirm: true }      | RestoreResult       |
+/// | camera.offerSettingsFile     | { base64, confirm: true }      | OfferResult         |
 /// | media.list                   | –                              | MediaListResult     |
 /// | media.thumbnail              | { handle, maxPixels? }         | MediaBytes          |
 /// | media.read                   | { handle, offset, length }     | MediaBytes          |
@@ -27,6 +28,7 @@ public protocol CameraProvider: Sendable {
 /// | bluetooth.disconnect         | –                              | {}                  |
 /// | bluetooth.backup             | –                              | BluetoothPayload    |
 /// | bluetooth.restore            | { base64, confirm: true }      | {}                  |
+/// | bluetooth.offer              | { base64, confirm: true }      | OfferResult         |
 /// | photos.open                  | –                              | PhotosOpened        |
 /// | photos.close                 | –                              | {}                  |
 /// | photos.list                  | { start, count }               | PhotoPage           |
@@ -41,7 +43,11 @@ public protocol CameraProvider: Sendable {
 /// Bluetooth starts with the first `bluetooth.*` call, so macOS asks for permission only when it is wanted.
 /// The media methods only read the card; none of them deletes or changes a file there.
 /// Notifications from the bridge: `camera.attached` and `camera.detached`, params `{ name }`; `photos.stage`, params
-/// `{ stage }`; `photos.progress`, params `{ handle, received, size }`.
+/// `{ stage }`; `photos.progress`, params `{ handle, received, size }`; `bluetooth.progress`, params `{ sent, total }`, for
+/// `bluetooth.offer`.
+///
+/// The offer methods carry a part of an update for FUREZ in the clothes of a settings file. The camera refuses it as
+/// settings, so `taken: false` is no failure; what it kept stands in the next settings file.
 public final class BridgeService: Sendable {
     public static let protocolVersion = 1
     public static let name = "fuji-bridge"
@@ -51,15 +57,18 @@ public final class BridgeService: Sendable {
     private let cameraWait: Duration
     private let bluetooth: BluetoothSession?
     private let photos: PhotoSession?
+    private let onOffer: @Sendable (OfferProgress) -> Void
 
     public init(
         provider: any CameraProvider,
         version: String,
         cameraWait: Duration = .seconds(2),
         bluetooth: BluetoothSession? = nil,
-        photos: PhotoSession? = nil
+        photos: PhotoSession? = nil,
+        onOffer: @escaping @Sendable (OfferProgress) -> Void = { _ in }
     ) {
         self.provider = provider
+        self.onOffer = onOffer
         self.bluetooth = bluetooth
         self.photos = photos
         self.version = version
@@ -124,14 +133,13 @@ public final class BridgeService: Sendable {
             let settle = Duration.milliseconds(max(0, min(params.settleMs ?? 0, 1_000)))
             return try await requireCamera().writeSlot(index: params.index, name: params.name, writes: params.writes, settle: settle)
         case "camera.restoreSettingsFile":
-            guard let params = try Self.params(RestoreParams.self, from: line) else {
-                throw BridgeError.invalidParams("base64 und confirm fehlen")
-            }
-            guard params.confirm else { throw BridgeError.invalidParams("confirm muss true sein: dieser Aufruf überschreibt alle Kameraeinstellungen") }
-            guard let file = Data(base64Encoded: params.base64) else { throw BridgeError.invalidParams("base64 ist ungültig") }
+            let file = try Self.file(from: line)
             let report = try await requireCamera().restoreSettingsFile(file)
             return RestoreResult(before: SettingsFilePayload(report.before), after: SettingsFilePayload(report.after),
                                  differingOffsets: report.differingOffsets)
+        case "camera.offerSettingsFile":
+            let file = try Self.file(from: line)
+            return OfferResult(taken: try await requireCamera().offerSettingsFile(file))
         case "media.list":
             return MediaListResult(files: try await requireCamera().mediaFiles())
         case "media.thumbnail":
@@ -162,15 +170,12 @@ public final class BridgeService: Sendable {
         case "bluetooth.backup":
             return BluetoothPayload(try await requireBluetooth().backup())
         case "bluetooth.restore":
-            guard let params = try Self.params(RestoreParams.self, from: line) else {
-                throw BridgeError.invalidParams("base64 und confirm fehlen")
-            }
-            guard params.confirm else { throw BridgeError.invalidParams("confirm muss true sein: dieser Aufruf überschreibt alle Kameraeinstellungen") }
-            guard let wire = Data(base64Encoded: params.base64), wire.starts(with: [0x78, 0x9C]) else {
-                throw BridgeError.invalidParams("base64 ist keine gepackte Einstellungsdatei")
-            }
-            try await requireBluetooth().restore(wire)
+            try await requireBluetooth().restore(try Self.packed(try Self.file(from: line)))
             return Nothing()
+        case "bluetooth.offer":
+            let wire = try Self.packed(try Self.file(from: line))
+            let report = onOffer
+            return OfferResult(taken: try await requireBluetooth().offer(wire) { report(OfferProgress(sent: $0, total: $1)) })
         case "photos.open":
             return PhotosOpened(total: try await requirePhotos().open())
         case "photos.close":
@@ -197,6 +202,25 @@ public final class BridgeService: Sendable {
         default:
             throw MethodNotFound(method: method)
         }
+    }
+
+    /// The settings file of a restore or an offer; `confirm` keeps a slip from ever getting this far.
+    private static func file(from line: Data) throws -> Data {
+        guard let params = try params(RestoreParams.self, from: line) else {
+            throw BridgeError.invalidParams("base64 und confirm fehlen")
+        }
+        guard params.confirm else {
+            throw BridgeError.invalidParams("confirm muss true sein: dieser Aufruf schickt der Kamera eine Einstellungsdatei")
+        }
+        guard let file = Data(base64Encoded: params.base64) else { throw BridgeError.invalidParams("base64 ist ungültig") }
+        return file
+    }
+
+    private static func packed(_ wire: Data) throws -> Data {
+        guard wire.starts(with: [0x78, 0x9C]) else {
+            throw BridgeError.invalidParams("base64 ist keine gepackte Einstellungsdatei")
+        }
+        return wire
     }
 
     private static func readParams(from line: Data) throws -> ReadParams {
@@ -338,6 +362,17 @@ public struct BluetoothPayload: Codable, Equatable, Sendable {
         size = file.size
         base64 = file.wire.base64EncodedString()
     }
+}
+
+/// `taken` is false when the camera refused the file as settings, as it does with every part of an update.
+public struct OfferResult: Codable, Equatable, Sendable {
+    public var taken: Bool
+}
+
+/// Packed bytes of a part of an update.
+public struct OfferProgress: Codable, Equatable, Sendable {
+    public var sent: Int
+    public var total: Int
 }
 
 public struct PhotosOpened: Codable, Equatable, Sendable {

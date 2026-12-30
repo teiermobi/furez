@@ -13,6 +13,9 @@ public enum SettingsFile {
     public static let serialMaximumLength = 0x20
     public static let checksumOffset = 0x120
     static let checksumModulus = 0x1_0000
+    /// Where the settings themselves begin, and what stands there in a part of an update for FUREZ (camera/x-e5/receive.c).
+    static let bodyOffset = 0xA8
+    static let updateMark = Data("FZP1".utf8)
 
     public static func validate(_ data: Data) throws {
         guard data.count > minimumLength else {
@@ -21,6 +24,11 @@ public enum SettingsFile {
         guard data.prefix(magic.count) == magic else {
             throw BridgeError.invalidSettingsFile("beginnt nicht mit FUJIFILM")
         }
+    }
+
+    /// Whether this only looks like a settings file and carries a part of an update for FUREZ.
+    public static func isUpdatePart(_ data: Data) -> Bool {
+        data.dropFirst(bodyOffset).prefix(updateMark.count) == updateMark
     }
 
     /// The model name stored in the header, e.g. "X-E5".

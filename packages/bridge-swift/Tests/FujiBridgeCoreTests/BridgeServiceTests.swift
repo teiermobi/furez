@@ -94,6 +94,22 @@ final class BridgeServiceTests: XCTestCase {
         XCTAssertEqual(result["differingOffsets"] as? [Int], [])
     }
 
+    func testOfferTakesPartsOfAnUpdateOnly() async throws {
+        let fake = FakeCamera(settingsFile: Fixtures.settingsFile())
+        let service = service(camera: FujiCamera(transport: fake))
+        func offer(_ file: Data, confirm: Bool) async throws -> [String: Any] {
+            try await call(service, #"{"jsonrpc":"2.0","id":9,"method":"camera.offerSettingsFile","params":{"base64":"\#(file.base64EncodedString())","confirm":\#(confirm)}}"#)
+        }
+        let hasty = try await offer(Fixtures.updatePart(), confirm: false)
+        XCTAssertEqual(errorKind(hasty), "INVALID_PARAMS")
+        let settings = try await offer(Fixtures.settingsFile(), confirm: true)
+        XCTAssertEqual(errorKind(settings), "INVALID_PARAMS")
+        let calls = await fake.calls
+        XCTAssertTrue(calls.isEmpty)
+        let part = try await offer(Fixtures.updatePart(), confirm: true)
+        XCTAssertEqual((part["result"] as? [String: Any])?["taken"] as? Bool, false)
+    }
+
     func testUnknownMethod() async throws {
         let response = try await call(service(camera: nil), #"{"jsonrpc":"2.0","id":8,"method":"camera.selfDestruct"}"#)
         XCTAssertEqual((response["error"] as? [String: Any])?["code"] as? Int, RPCErrorCode.methodNotFound)
