@@ -32,6 +32,17 @@ export interface Stage {
 const WITHOUT_OWN: readonly PhotoId[] = PHOTO_IDS.filter((id) => id !== 'own');
 const FIRST = PHOTO_IDS.indexOf('landscape');
 
+/** A scene that only this page looks at: turning it changes nothing for the others. */
+export function useOwnStage(first: PhotoId): Stage {
+  const own = useApp((state) => state.preferences.ownPhoto !== null);
+  const ids = own ? PHOTO_IDS : WITHOUT_OWN;
+  const [at, setAt] = useState(Math.max(0, ids.indexOf(first)));
+  const centre = useSharedValue(at);
+  const turn = useSharedValue(0);
+  const told = useSharedValue(0);
+  return useMemo(() => ({ ids, centre, turn, told, at, come: setAt }), [ids, centre, turn, told, at]);
+}
+
 /** `open` keeps a place for the person's own photo even when there is none yet. */
 export function useStage(open = false): Stage {
   const { photo, ownPhoto } = useApp((state) => state.preferences);

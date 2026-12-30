@@ -12,7 +12,6 @@ export const en: Strings = {
   },
   tabs: { recipes: 'Recipes', photos: 'Photos', camera: 'Camera', settings: 'Settings' },
   home: {
-    new: 'New',
     import: 'Import',
     edit: 'Edit',
     emptyTitle: 'Your film recipes',
@@ -28,6 +27,14 @@ export const en: Strings = {
     nextScene: 'Next scene',
     changedSince: 'changed since it was sent',
     of: (at, count) => `${at} of ${count}`,
+  },
+  collection: {
+    title: 'Collection',
+    news: 'something new',
+    fresh: 'New',
+    take: 'Add to my recipes',
+    taken: 'In your recipes',
+    open: 'Open',
   },
   scenes: {
     street: 'Street',
@@ -335,7 +342,8 @@ export const en: Strings = {
     thanks: 'Thanks and licences',
     source: 'Source code',
     version: 'Version',
-    privacy: 'FUREZ sends nothing to the internet. Recipes, photos and backups stay on this phone.',
+    privacy:
+      'Recipes, photos and backups stay on this phone. All FUREZ fetches from the internet, once a day, are new recipes for the collection, and it sends nothing about you.',
     notFuji: 'A free project, not by Fujifilm.',
     copyLog: 'Copy connection log',
     copied: 'Copied',

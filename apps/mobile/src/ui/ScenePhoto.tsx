@@ -64,6 +64,7 @@ export function ScenePhoto({
   listens,
   label,
   onTap,
+  clean = false,
   children,
 }: {
   looks: Looks;
@@ -79,6 +80,8 @@ export function ScenePhoto({
   label: string;
   /** A tap on nothing in particular. */
   onTap: () => void;
+  /** It ends with its edge, and does not go out in the black of the page. */
+  clean?: boolean;
   children?: ReactNode;
 }) {
   const t = useStrings();
@@ -86,8 +89,8 @@ export function ScenePhoto({
   const own = useApp((state) => state.preferences.ownPhoto !== null);
   const swipeKnown = useApp((state) => state.preferences.hinted.includes('swipe'));
   const swipe = useHint('swipe', true);
-  const last = stage.ids.length - 1;
-  const here = stage.at === last;
+  const place = stage.ids.indexOf('own');
+  const here = stage.at === place;
   const hold = useHint('hold', swipeKnown && (own || !here));
   const plain = useSharedValue(0);
 
@@ -133,11 +136,11 @@ export function ScenePhoto({
         >
           <LookPhoto looks={looks} size={size} stage={stage} plain={plain} />
         </Animated.View>
-        {!own && (
-          <Empty stage={stage} index={last} here={here} seen={seen} onPress={() => void chooseOwn(t)} />
+        {!own && place >= 0 && (
+          <Empty stage={stage} index={place} here={here} seen={seen} onPress={() => void chooseOwn(t)} />
         )}
         <View style={[styles.veil, styles.sky, { height: top + 2 * TARGET }]} pointerEvents="none" />
-        <Animated.View style={[styles.veil, styles.ground, edge]} pointerEvents="none" />
+        {!clean && <Animated.View style={[styles.veil, styles.ground, edge]} pointerEvents="none" />}
         <Animated.View style={[styles.sign, { top: top + DOTS }, quiet]} pointerEvents="none">
           <SceneSign
             always

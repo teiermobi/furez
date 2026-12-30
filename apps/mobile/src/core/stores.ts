@@ -4,6 +4,8 @@ import type {
   BluetoothMemory,
   BluetoothTrust,
   CameraBackup,
+  CollectionMemory,
+  CollectionStore,
   Journal,
   PendingOperation,
   RecipeStore,
@@ -183,6 +185,28 @@ export class FolderTrust implements BluetoothMemory {
 
   set(entries: BluetoothTrust[]): Promise<void> {
     return this.kept.set(entries);
+  }
+}
+
+const collectionSchema: z.ZodType<CollectionMemory> = z.object({
+  file: z.string().optional(),
+  askedAt: z.string().optional(),
+  seen: z.array(z.string()).optional(),
+});
+
+export class FolderCollection implements CollectionStore {
+  private readonly kept: Kept<CollectionMemory>;
+
+  constructor(folder: Folder) {
+    this.kept = new Kept(folder, 'collection.json', collectionSchema, {});
+  }
+
+  get(): Promise<CollectionMemory> {
+    return this.kept.get();
+  }
+
+  set(memory: CollectionMemory): Promise<void> {
+    return this.kept.set(memory);
   }
 }
 

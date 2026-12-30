@@ -1,18 +1,15 @@
 import type { Recipe } from '@frs/domain';
 import { memo, useEffect, useRef, useState } from 'react';
-import { FlatList, Image, StyleSheet, useWindowDimensions, View } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import { FlatList, StyleSheet, useWindowDimensions } from 'react-native';
 import { SoftEdges } from '../../modules/dial-touch';
 import { placeOf } from '../core/slots';
 import { PHOTO_IDS, type PhotoId } from '../core/stores';
 import { offsetFor } from '../core/views';
-import { THUMB, useThumb } from '../look/thumbs';
 import { useApp, useStrings } from '../state/library';
-import { Mark, Press } from './Press';
-import { COLOR, FADE_MS, MARGIN, TARGET, useAccent } from './theme';
+import { PhotoRow, ROW } from './PhotoRow';
+import { COLOR, TARGET, useAccent } from './theme';
 import { Txt } from './Txt';
 
-const ROW = THUMB.height + 18;
 /** What scrolls away runs out in the free strip under the head. */
 const UNDER_HEAD = 22;
 /** At the lower end it is gone before the bar with the places begins, and dim where the switch lies on it. */
@@ -105,41 +102,28 @@ const Row = memo(function Row({
   const t = useStrings();
   const accent = useAccent();
   const { onCamera, sent } = useApp((state) => state.preferences);
-  const uri = useThumb(scene, recipe.settings);
-  // Whoever scrolls back finds the pictures there.
-  const [known] = useState(uri !== undefined);
   const place = placeOf(recipe, { onCamera, sent });
   const film = t.values.films[recipe.settings.filmSimulation];
   return (
-    <Press
-      accessibilityLabel={[place?.slot, recipe.name, film, place?.changed && t.home.changedSince]
+    <PhotoRow
+      scene={scene}
+      settings={recipe.settings}
+      marked={marked}
+      selected={marked}
+      name={
+        <>
+          {place && <Txt style={{ color: place.changed ? COLOR.dim : accent }}>{`${place.slot}  `}</Txt>}
+          {recipe.name}
+        </>
+      }
+      line={film}
+      label={[place?.slot, recipe.name, film, place?.changed && t.home.changedSince]
         .filter(Boolean)
         .join(', ')}
-      accessibilityState={{ selected: marked }}
       onPress={() => {
         onOpen(index);
       }}
-      style={styles.row}
-    >
-      {/* In the same place as on the photo. */}
-      <Mark height={32} visible={marked} />
-      <View style={styles.photo}>
-        {uri !== undefined && (
-          <Animated.View entering={known ? undefined : FadeIn.duration(FADE_MS)}>
-            <Image source={{ uri }} style={THUMB} fadeDuration={0} />
-          </Animated.View>
-        )}
-      </View>
-      <View style={styles.words}>
-        <Txt kind="row" numberOfLines={1} style={styles.name}>
-          {place && <Txt style={{ color: place.changed ? COLOR.dim : accent }}>{`${place.slot}  `}</Txt>}
-          {recipe.name}
-        </Txt>
-        <Txt kind="small" numberOfLines={1}>
-          {film}
-        </Txt>
-      </View>
-    </Press>
+    />
   );
 });
 
@@ -148,14 +132,4 @@ const ENDS: [number, number] = [UNDER_HEAD, RUNS_OUT];
 const styles = StyleSheet.create({
   list: { position: 'absolute', left: 0, right: 0 },
   rows: { paddingTop: UNDER_HEAD, paddingBottom: RUNS_OUT },
-  row: {
-    height: ROW,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingLeft: MARGIN - 3,
-    paddingRight: MARGIN,
-  },
-  photo: { ...THUMB, marginLeft: 13.5, marginRight: 18, backgroundColor: COLOR.raised, overflow: 'hidden' },
-  words: { flex: 1 },
-  name: { fontSize: 20.5, lineHeight: 27 },
 });

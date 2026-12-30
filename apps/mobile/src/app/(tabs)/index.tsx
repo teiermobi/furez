@@ -17,6 +17,7 @@ import { showLooks, useLooks } from '../../look/looks';
 import { getReady } from '../../look/photos';
 import { useSceneStep, useSceneTurn, useStage } from '../../look/stage';
 import { THUMB } from '../../look/thumbs';
+import { useCollection } from '../../state/collection';
 import { addStarters, begin, prefer, useApp, useStrings } from '../../state/library';
 import { Dial, type DialName } from '../../ui/Dial';
 import { GlassButton } from '../../ui/Glass';
@@ -35,9 +36,14 @@ import { ViewSwitch } from '../../ui/ViewSwitch';
 const GET_READY_MS = 1200;
 /** One view goes out, the other comes in. */
 const CHANGE_MS = 340;
+/** Three buttons beside each other get close here. */
+const NARROW = 390;
 
 const importRecipe = (): void => {
   router.push('/add');
+};
+const openCollection = (): void => {
+  router.push('/collection');
 };
 const newRecipe = (): void => {
   router.push(`/recipe/${begin().id}`);
@@ -55,6 +61,7 @@ export default function Recipes() {
   const recipes = useApp((state) => state.recipes);
   const { lastRecipe, onCamera, sent, view } = useApp((state) => state.preferences);
   const notice = useApp((state) => state.notice !== undefined);
+  const news = useCollection((state) => state.fresh.length > 0);
 
   const settings = useMemo(() => recipes.map((recipe) => recipe.settings), [recipes]);
   const wanted = clampIndex(
@@ -240,8 +247,20 @@ export default function Recipes() {
       <View style={[styles.head, { top: head }]} pointerEvents="box-none">
         <FurezMark height={26} />
         <View style={styles.space} />
-        <GlassButton words={t.home.import} label={t.add.title} onPress={importRecipe} />
-        <GlassButton icon="plus" words={t.home.new} label={t.recipe.untitled} onPress={newRecipe} />
+        <GlassButton
+          words={t.collection.title}
+          label={news ? `${t.collection.title}, ${t.collection.news}` : t.collection.title}
+          news={news}
+          narrow={size.width < NARROW}
+          onPress={openCollection}
+        />
+        <GlassButton
+          words={t.home.import}
+          label={t.add.title}
+          narrow={size.width < NARROW}
+          onPress={importRecipe}
+        />
+        <GlassButton icon="plus" label={t.recipe.untitled} onPress={newRecipe} />
       </View>
     </View>
   );
