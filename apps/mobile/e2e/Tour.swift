@@ -804,6 +804,52 @@ final class Tour: XCTestCase {
     shot("genommen-als-eigenes")
   }
 
+  /// The light of the sky behind the names: red, green and blue.
+  private var sky: [Int] {
+    guard let picture = XCUIScreen.main.screenshot().image.cgImage else { return [] }
+    let (width, height) = (CGFloat(picture.width), CGFloat(picture.height))
+    let part = CGRect(x: width * 0.05, y: height * 0.22, width: width * 0.6, height: height * 0.08)
+    var pixel = [UInt8](repeating: 0, count: 4)
+    guard let sky = picture.cropping(to: part),
+      let context = CGContext(
+        data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { return [] }
+    context.interpolationQuality = .high
+    context.draw(sky, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    return pixel.prefix(3).map(Int.init)
+  }
+
+  /// The photo behind the names shows the recipe that was just taken, however quickly one comes back to it. It is
+  /// painted while two other pages lie over it.
+  func testTaken() {
+    settle(2.5)
+    begin()
+    let names = [
+      say("Goldene Stunde", "Golden Hour"), say("Klare Küste", "Clear Coast"), say("Stilles Kino", "Quiet Cinema"),
+      say("Abendspaziergang", "Evening Walk"),
+    ]
+    for name in names {
+      row(say("Sammlung", "Collection")).tap()
+      row(name).tap()
+      find(say("Übernehmen", "Add to my recipes")).tap()
+      find(say("Zurück", "Back")).tap()
+      settle(0.5)
+      find(say("Zurück", "Back")).tap()
+      settle()
+      XCTAssertTrue(stands.contains(name), stands)
+      let landed = sky
+      shot("genommen-\(name)")
+      // Turned away and back it is surely right.
+      drag(middle, 0, -240, .fast)
+      settle()
+      drag(middle, 0, 240, .fast)
+      settle(1.2)
+      print("SKY \(name): \(landed), turned away and back \(sky)")
+      for (one, other) in zip(landed, sky) { XCTAssertEqual(one, other, accuracy: 2, name) }
+    }
+  }
+
   private func dismissExplanation() {
     let explained = app.buttons["Continue"]
     if explained.waitForExistence(timeout: 2) { explained.tap() }

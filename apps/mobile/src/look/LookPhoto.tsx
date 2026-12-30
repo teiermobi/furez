@@ -2,6 +2,7 @@ import { Canvas, Fill, ImageShader, Shader, Skia, type SkImage } from '@shopify/
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { FadeIn, FadeOut, useDerivedValue, type SharedValue } from 'react-native-reanimated';
+import { PaintsAgain } from '../../modules/dial-touch';
 import { wrap } from '../core/scenes';
 import { useApp } from '../state/library';
 import { COLOR } from '../ui/theme';
@@ -107,15 +108,17 @@ function Developed({
   );
   if (!EFFECT) return null;
   return (
-    <Canvas style={StyleSheet.absoluteFill}>
-      <Fill>
-        <Shader source={EFFECT} uniforms={uniforms}>
-          {scene(before)}
-          {scene(photo)}
-          {scene(after)}
-        </Shader>
-      </Fill>
-    </Canvas>
+    <PaintsAgain style={StyleSheet.absoluteFill}>
+      <Canvas style={StyleSheet.absoluteFill}>
+        <Fill>
+          <Shader source={EFFECT} uniforms={uniforms}>
+            {scene(before)}
+            {scene(photo)}
+            {scene(after)}
+          </Shader>
+        </Fill>
+      </Canvas>
+    </PaintsAgain>
   );
 }
 

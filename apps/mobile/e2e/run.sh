@@ -27,7 +27,7 @@ walk() {
     shots="$out/$(echo "$device" | tr ' ' '-')-$language"
     mkdir -p "$shots"
     : >"$shots/log.txt"
-    for part in ${ONLY:-testRecipes testDial testFlicks testViews testRecipe testEdge testSideways testTwoTaps testNew testCollection testAdd testFile testOwnPhoto testSettings testCamera testPhotos testPhotosAway testPhotosBreak testPhotosGone testNoBluetooth}; do
+    for part in ${ONLY:-testRecipes testDial testFlicks testViews testRecipe testEdge testSideways testTwoTaps testNew testCollection testTaken testAdd testFile testOwnPhoto testSettings testCamera testPhotos testPhotosAway testPhotosBreak testPhotosGone testNoBluetooth}; do
       # Every part begins with the recipes the app brings along.
       xcrun simctl uninstall "$id" io.github.teiermobi.furez || true
       xcrun simctl install "$id" "$app"
