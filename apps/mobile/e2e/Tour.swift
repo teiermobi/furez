@@ -401,6 +401,8 @@ final class Tour: XCTestCase {
   private func number(_ name: String) -> String {
     let element = app.descendants(matching: .any)
       .matching(NSPredicate(format: "label == %@ AND value != nil AND value != ''", name)).firstMatch
+    // With large letters it lies further down.
+    if !element.exists { drag(middle, 0, -260, .slow) }
     return "\(element.value ?? "")"
   }
   /// A place on the scale: 0 is the first stop, 1 the last one.

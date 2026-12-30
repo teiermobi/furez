@@ -30,9 +30,13 @@ export const Overview = memo(function Overview({
   const pairs = others.flatMap((_, at) => (at % 2 === 0 ? [others.slice(at, at + 2)] : []));
   const height = overview.bottom - overview.top;
   const scrolls = overview.film + pairs.length * overview.row > height;
-  const label = { fontSize: (small ? 13 : 14) * grown, lineHeight: (small ? 16 : 17) * grown };
   const value = (small ? 19 : 20.5) * grown;
   const half = (photo.width - 2 * MARGIN - GAP) / 2;
+  const label = {
+    // The longest of them says how large they all are.
+    fontSize: Math.min(...others.map((one) => fitting(one.label, half, (small ? 13 : 14) * grown, 11))),
+    lineHeight: (small ? 16 : 17) * grown,
+  };
 
   const cell = (control: Control, children: React.ReactNode, style: object) => (
     <Press

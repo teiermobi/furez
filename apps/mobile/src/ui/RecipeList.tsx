@@ -14,8 +14,7 @@ import { Txt } from './Txt';
 
 const ROW = THUMB.height + 18;
 /** What scrolls away runs out in the free strip under the head. */
-const UNDER_HEAD = 14;
-const AIR = 6;
+const UNDER_HEAD = 22;
 /** At the lower end it is gone before the bar with the places begins, and dim where the switch lies on it. */
 const OVER_BAR = 14;
 const RUNS_OUT = TARGET + OVER_BAR + 12;
@@ -41,7 +40,7 @@ export function RecipeList({
   onOpen: (index: number) => void;
 }) {
   const window = useWindowDimensions();
-  const room = window.height - top - (foot - OVER_BAR) - UNDER_HEAD - AIR - RUNS_OUT;
+  const room = window.height - top - (foot - OVER_BAR) - UNDER_HEAD - RUNS_OUT;
   const place = { count: recipes.length, row: ROW, room };
   const [first] = useState(() => Math.floor(offsetFor(at, { ...place, offset: 0 }) / ROW));
   const list = useRef<FlatList<Recipe>>(null);
@@ -61,7 +60,7 @@ export function RecipeList({
         ref={list}
         data={recipes}
         keyExtractor={({ id }) => id}
-        getItemLayout={(_, index) => ({ length: ROW, offset: UNDER_HEAD + AIR + index * ROW, index })}
+        getItemLayout={(_, index) => ({ length: ROW, offset: UNDER_HEAD + index * ROW, index })}
         initialScrollIndex={first > 0 ? first : undefined}
         renderItem={({ item, index }) => (
           <Row
@@ -148,7 +147,7 @@ const ENDS: [number, number] = [UNDER_HEAD, RUNS_OUT];
 
 const styles = StyleSheet.create({
   list: { position: 'absolute', left: 0, right: 0 },
-  rows: { paddingTop: UNDER_HEAD + AIR, paddingBottom: RUNS_OUT },
+  rows: { paddingTop: UNDER_HEAD, paddingBottom: RUNS_OUT },
   row: {
     height: ROW,
     flexDirection: 'row',
