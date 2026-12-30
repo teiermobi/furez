@@ -52,6 +52,8 @@ export const messages: Strings['messages'] = {
     beforeWriteBluetooth: (slot) => `Before writing ${slot} over Bluetooth`,
     beforeRestore: (when) => `Before restoring the backup of ${when}`,
     beforeRestoreBluetooth: 'Before restoring over Bluetooth',
+    beforeUpdate: 'Before updating FUREZ',
+    beforeUpdateBluetooth: 'Before updating FUREZ over Bluetooth',
   },
   bluetooth: {
     onlyFor: (model, firmware, other, otherFirmware) =>
@@ -147,6 +149,7 @@ export const messages: Strings['messages'] = {
     pieceShort: (bytes) => `Piece of ${bytes} bytes`,
     pieceSize: (bytes, wanted) => `Piece of ${bytes} instead of ${wanted} bytes`,
     pieceOrder: (at, wanted) => `Piece ${at} instead of ${wanted}`,
+    tooMany: 'More bytes than asked for',
     noSum: 'last piece without a checksum',
     wrongSum: 'the checksum is wrong',
     bluetoothAnswer: (code) => `Bluetooth answer ${code}`,
@@ -366,5 +369,20 @@ export const messages: Strings['messages'] = {
     alreadyWriting: 'A card is already being written.',
     noVersion: 'There is no version of the interface here.',
     cardNewer: 'This card already holds a newer version.',
+    noInterface: 'There is no FUREZ for the camera in this file.',
+  },
+  update: {
+    noReceiver:
+      'This camera does not take FUREZ without a card yet. It needs version 1.2 from the SD card once.',
+    fromCard:
+      'FUREZ runs from the card on this camera. Updating without a card works once it is installed in the camera.',
+    noRoom:
+      'The language set on the camera leaves no room for the update. Choose another one for the update and switch the camera off and on again.',
+    otherStart: 'This version has to be installed from the SD card once.',
+    damaged: 'The camera has received everything and does not accept it as FUREZ. Nothing was installed.',
+    incomplete:
+      'Not everything arrives in the camera. Switch it off and on again and try once more. Nothing was installed.',
+    stopped: 'Stopped. Nothing has changed in the camera.',
+    noFile: 'This file is not a FUREZ for the camera.',
   },
 };
