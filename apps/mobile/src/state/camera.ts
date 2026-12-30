@@ -203,7 +203,15 @@ export async function compare(): Promise<void> {
   if ((await run('compare', () => current().service.confirmTrial())) === 'confirmed') await readSlots();
 }
 
-export async function readSlots(): Promise<void> {
+let reading: Promise<void> | undefined;
+
+/** The page of the camera asks for them by itself, also from below another page: both then wait for the same answer. */
+export function readSlots(): Promise<void> {
+  reading ??= fetchSlots().finally(() => (reading = undefined));
+  return reading;
+}
+
+async function fetchSlots(): Promise<void> {
   const slots = await run('read', () => current().service.readSlots());
   if (!slots) return;
   set({ slots: slots.fs });
