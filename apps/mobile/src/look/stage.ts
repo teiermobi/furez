@@ -189,7 +189,7 @@ export function useSceneTurn(stage: Stage, width: number, onSwipe: () => void): 
     },
     letGo: (across, lasted, speed) => {
       'worklet';
-      const to = landing(turn.value, -speedAtEnd(across, lasted, speed) / (width * REACH));
+      const to = landing(turn.value, -speedAtEnd(across, grabbedAt.value, lasted, speed) / (width * REACH));
       if (to !== felt.value && to !== 0) scheduleOnRN(tick);
       goOver(to, 160 + 300 * Math.abs(to - turn.value));
     },

@@ -115,17 +115,19 @@ export function Dial({
   const turns = useSharedValue(true);
   const moved = useSharedValue(0);
   const grip = useSharedValue<Grip>({ from: 0, at: 0, finger: 0, pulls: false });
-  const pulled = (down: number, speed: number) => {
+  const inNames = (down: number, speed: number) => {
     'worklet';
-    const finger = {
+    return {
       finger: -down / spacing,
       lasted: Date.now() - began.value.time,
       namesPerSecond: -speed / spacing,
     };
+  };
+  const goAlong = (finger: ReturnType<typeof inNames>): void => {
+    'worklet';
     const next = follow(grip.value, position.value, finger, count);
     grip.value = next.grip;
     position.value = next.at;
-    return finger;
   };
   const pan = usePanGesture({
     // One gesture for both ways: two that wait for each other lose the hardest flicks. All of it counts from where the
@@ -161,7 +163,7 @@ export function Dial({
         return;
       }
       moved.value = Date.now();
-      pulled(absoluteY - began.value.y, velocityY);
+      goAlong(inNames(absoluteY - began.value.y, velocityY));
     },
     onDeactivate: ({ absoluteX, absoluteY, velocityX, velocityY }) => {
       'worklet';
@@ -171,7 +173,8 @@ export function Dial({
       }
       // A finger that stands still tells nothing, and the system keeps the speed from before.
       const speed = Date.now() - moved.value > STILL_MS ? 0 : velocityY;
-      const finger = pulled(absoluteY - began.value.y, speed);
+      const finger = inNames(absoluteY - began.value.y, speed);
+      if (grip.value.pulls) goAlong(finger);
       go(restingName(grip.value, position.value, finger, count), finger.namesPerSecond);
     },
   });

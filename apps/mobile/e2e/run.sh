@@ -49,7 +49,7 @@ walk() {
           [ "$tries" -lt 90 ] || exit 0
           sleep 1
         done
-        sleep 5
+        sleep 10
         xcrun simctl openurl "$id" "file://$out/$file.fujirecipe"
       ) &
       TEST_RUNNER_SHOTS=$shots TEST_RUNNER_LANGUAGE=$language xcodebuild test-without-building \

@@ -39,6 +39,8 @@ const FURTHEST = 0.85;
 const NOTHING = 0.05;
 /** Faster than this (names per second) a finger that lets go wants to get to the next name. */
 const ON_ITS_WAY = 1.2;
+/** Half a name decides: over which one a finger stands, and that one had gone far before anyone heard of it. */
+const HALF = 0.5;
 /** Beyond the ends the names follow a finger only this much. */
 const BEYOND = 0.3;
 
@@ -79,8 +81,11 @@ export function follow(
   'worklet';
   const pulls =
     grip.pulls || lasted > LONGEST_FLICK_MS || (lasted > FLICK_MS && Math.abs(namesPerSecond) < FLICK_SPEED);
-  // From here on it goes along with the finger, from where it is: nothing jumps.
-  const now = pulls && !grip.pulls ? { ...grip, pulls, at: shown, finger } : grip;
+  // From here on it goes along with the finger, from where it is: nothing jumps. Only a hard flick that was heard of
+  // late has not taken the dial along yet, and its way counts all the same.
+  const late = Math.abs(grip.finger) > HALF;
+  const now =
+    pulls && !grip.pulls ? { ...grip, pulls, at: late ? grip.at + held(finger) : shown, finger } : grip;
   const gone = finger - now.finger;
   return { grip: now, at: withinEnds(now.at + (pulls ? gone : held(gone)), count) };
 }
@@ -88,31 +93,41 @@ export function follow(
 /**
  * The name on which the dial comes to rest when the finger leaves it. For a flick only its direction counts, from where
  * the finger came down: the shortest ones are over before the dial has moved, and the next one can come while it is
- * still on its way.
+ * still on its way. A finger that has not pulled until now does not begin to when it leaves: on a busy phone the end of
+ * a flick is told late and without a speed.
  */
 export function restingName(
   { from, pulls }: Grip,
   at: number,
-  { finger, namesPerSecond }: { finger: number; namesPerSecond: number },
+  { finger, lasted, namesPerSecond }: { finger: number; lasted: number; namesPerSecond: number },
   count: number,
 ): number {
   'worklet';
   const gone = pulls ? at - from : finger;
+  const moves = Math.abs(namesPerSecond) > ON_ITS_WAY;
   // Whoever moves back before letting go wants to stay.
-  const back = gone * namesPerSecond < 0 && Math.abs(namesPerSecond) > ON_ITS_WAY;
-  if (!pulls) return clampIndex(back || Math.abs(gone) < NOTHING ? from : from + Math.sign(gone), count);
-  const goesOn = Math.abs(gone) < 1 && !back && Math.abs(namesPerSecond) > ON_ITS_WAY;
+  const back = moves && gone * namesPerSecond < 0;
+  if (!pulls) {
+    const rested = lasted > FLICK_MS && !moves && Math.abs(gone) < HALF;
+    return clampIndex(back || rested || Math.abs(gone) < NOTHING ? from : from + Math.sign(gone), count);
+  }
+  const goesOn = Math.abs(gone) < 1 && !back && moves;
   return clampIndex(goesOn ? from + Math.sign(gone) : Math.round(at), count);
 }
 
+/** Nobody pulls so far (points) before the first report of it: that was a hard flick. */
+const FAR_AT_FIRST = 40;
+
 /**
  * How fast a finger was when it let go. A short hard flick can be over after a single report, and then the system knows
- * no speed: the way and the time (ms) tell it.
+ * no speed: the way and the time (ms) tell it. `first` is how far it had gone when it was heard of; the end of a flick
+ * that was heard of late can be late as well.
  */
-export function speedAtEnd(way: number, lasted: number, reported: number): number {
+export function speedAtEnd(way: number, first: number, lasted: number, reported: number): number {
   'worklet';
-  if (lasted > FLICK_MS || way * reported < 0) return reported;
-  const average = (way / Math.max(lasted, 1)) * 1000;
+  const longest = Math.abs(first) > FAR_AT_FIRST ? LONGEST_FLICK_MS : FLICK_MS;
+  if (lasted > longest || way * reported < 0) return reported;
+  const average = (way / Math.max(Math.min(lasted, FLICK_MS), 1)) * 1000;
   return Math.abs(reported) < Math.abs(average) ? average : reported;
 }
 

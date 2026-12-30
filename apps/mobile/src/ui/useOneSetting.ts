@@ -74,6 +74,7 @@ export function useOneSetting(): OneSetting {
   }, [on, close]);
 
   const began = useSharedValue({ x: 0, time: 0 });
+  const first = useSharedValue(0);
   const back = usePanGesture({
     enabled: on,
     activeOffsetX: 8,
@@ -82,6 +83,10 @@ export function useOneSetting(): OneSetting {
       'worklet';
       began.value = { x: absoluteX, time: Date.now() };
     },
+    onActivate: ({ absoluteX }) => {
+      'worklet';
+      first.value = absoluteX - began.value.x;
+    },
     onUpdate: ({ translationX }) => {
       'worklet';
       part.value = 1 - Math.min(1, Math.max(0, translationX / (width * REACH)));
@@ -89,7 +94,7 @@ export function useOneSetting(): OneSetting {
     onDeactivate: ({ absoluteX, velocityX }) => {
       'worklet';
       const way = absoluteX - began.value.x;
-      const speed = speedAtEnd(way, Date.now() - began.value.time, velocityX);
+      const speed = speedAtEnd(way, first.value, Date.now() - began.value.time, velocityX);
       const leaves = speed > FAST_ENOUGH || (way > width * REACH * FAR_ENOUGH && speed > -100);
       if (leaves) scheduleOnRN(gone);
       go(leaves ? 0 : 1);
