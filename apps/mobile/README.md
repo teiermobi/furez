@@ -3,12 +3,15 @@
 Film recipes for the Fujifilm X-E5, written on the phone and carried to the camera over Bluetooth. iPhone first; the
 code is the same for Android, where the way to the camera is still missing.
 
-- **Recipes** on a dial like the one of the camera: turn it, and the photo shows what each recipe does.
+- **Recipes, over a photo or as a list:** on a dial like the one of the camera one swipe is one recipe, however hard it
+  is, and the photo shows what it does. A switch at the bottom turns the page into a list of all recipes and back, and the
+  app remembers which one you like.
 - **Another light** with a swipe to the side: street, portrait, landscape, evening, night, indoors and a photo of your
   own. One fades into the next under the finger, and the recipe stays.
-- **Two dials for a whole recipe,** as on the camera: up and down goes from setting to setting, sideways turns the value,
-  and the photo follows the finger. What a recipe changes stands out from what it leaves alone. A double tap goes back to
-  zero, every step can be undone, and holding the photo shows it without the recipe.
+- **Everything in sight, one thing at a time:** a recipe shows all of its settings on one page, and what it changes stands
+  out from what it leaves alone. A tap on one of them, and the page is about that one: two buttons and a scale, a few
+  words, or a point between four colours. The photo goes along, nothing runs on once the finger has left, every step can
+  be undone, and holding the photo shows it without the recipe.
 - **Sharing** as text or as the same `.fujirecipe` files the Mac app writes, so one arrives by AirDrop.
 - **To the camera** over Bluetooth, into FS1 to FS3, with a backup before and a comparison of every byte after.
 - **The photos on the camera** without a cable: the app wakes the camera over Bluetooth, joins its Wi-Fi and shows what
@@ -78,21 +81,23 @@ The second one needs a Release build for the simulator with `EXPO_PUBLIC_SIMULAT
 walks through the app by the names VoiceOver reads out, so a control without a name fails.
 
 To see whether everything moves smoothly, build with `EXPO_PUBLIC_MEASURE=1` as well. `ONLY=testFrames e2e/run.sh …` then
-notes when the UI thread got to every frame, and `node e2e/frames.mjs <folder>` says how evenly. On a real iPhone,
-_Settings, Copy connection log_ holds the same for the last turns of the dial, next to the steps of the last connections.
+notes when the UI thread got to every frame, and `node e2e/frames.mjs <folder>` says how evenly. `testFramesList` does the
+same with forty recipes, and `testFlicks` counts that thirty hard flicks are thirty recipes.
+
+The pictures for the README come from `ONLY=testPictures`.
 
 ## How it is made
 
-| Folder                | Content                                                                            |
-| --------------------- | ---------------------------------------------------------------------------------- |
-| `src/app`             | The pages (Expo Router)                                                            |
-| `src/ui`              | The dials, rows, glass buttons, the drawing of the camera                          |
-| `src/look`            | The preview: one shader for all recipes, on the graphics chip                      |
-| `src/core`            | Everything without a screen: how looks mix, files on the phone, the order of pages |
-| `src/camera`          | The way to the camera, the real one and the simulated one                          |
-| `src/i18n`            | Every text, German and English                                                     |
-| `modules/camera-link` | Bluetooth and the camera's photos, through the Swift package the Mac app uses      |
-| `modules/dial-touch`  | What a finger feels on the dials, which of two it turns, and the soft edges        |
+| Folder                | Content                                                                       |
+| --------------------- | ----------------------------------------------------------------------------- |
+| `src/app`             | The pages (Expo Router)                                                       |
+| `src/ui`              | The dial, the scale, rows, glass buttons, the drawing of the camera           |
+| `src/look`            | The preview: one shader for all recipes, on the graphics chip                 |
+| `src/core`            | Everything without a screen: where a flick ends, what a scale finds, files    |
+| `src/camera`          | The way to the camera, the real one and the simulated one                     |
+| `src/i18n`            | Every text, German and English                                                |
+| `modules/camera-link` | Bluetooth and the camera's photos, through the Swift package the Mac app uses |
+| `modules/dial-touch`  | What a finger feels on the dial and on a scale, and the soft edges of lists   |
 
 Recipes, formats and the safety of a transfer come from [`packages`](../../packages), unchanged. Why the app is built this
 way is in [decision 3](../../docs/adr/0003-the-phone-app.md).

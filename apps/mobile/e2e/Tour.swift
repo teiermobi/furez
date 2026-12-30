@@ -1340,4 +1340,36 @@ final class Tour: XCTestCase {
     find(say("Rezepte", "Recipes")).tap()
     settle(1.4)
   }
+
+  /// The pictures for the README, in one go.
+  func testPictures() {
+    begin()
+    drag(middle, -240, 0, .default)
+    settle(3)
+    shot("bild-rezepte")
+    turnView()
+    settle(1)
+    shot("bild-liste")
+    row(say("Weiches Portrait", "Soft Portrait")).tap()
+    XCTAssertTrue(nameField.waitForExistence(timeout: 8))
+    settle()
+    for _ in 0..<2 {
+      turnScene(left: false)
+      settle(1)
+    }
+    settle(2)
+    shot("bild-bearbeiten")
+    find(say("Zurück", "Back")).tap()
+    settle()
+
+    simulate()
+    find(say("Fotos", "Photos")).tap()
+    settle()
+    pair()
+    find(say("Fotos", "Photos")).tap()
+    find(say("Verbinden", "Connect")).tap()
+    XCTAssertTrue(picture(1074).waitForExistence(timeout: 20))
+    settle(12)
+    shot("bild-fotos")
+  }
 }
