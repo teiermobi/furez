@@ -1,10 +1,17 @@
 import { router, useIsFocused } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  FadeIn,
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { clampIndex } from '../../core/dial';
 import { placeOf } from '../../core/slots';
-import { PHOTO_IDS } from '../../core/stores';
+import { PHOTO_IDS, type ViewId } from '../../core/stores';
 import { LookPhoto } from '../../look/LookPhoto';
 import { showLooks, useLooks } from '../../look/looks';
 import { getReady } from '../../look/photos';
@@ -17,13 +24,17 @@ import { GLASS_EDGE, useEdges } from '../../ui/Head';
 import { FurezMark } from '../../ui/Icon';
 import { recipePhotoSize } from '../../ui/layout';
 import { Button } from '../../ui/Press';
+import { RecipeList } from '../../ui/RecipeList';
 import { SceneSign } from '../../ui/SceneSign';
 import { COLOR, FADE_MS, MARGIN, ON_PHOTO, TARGET } from '../../ui/theme';
 import { Txt } from '../../ui/Txt';
 import { useHint } from '../../ui/useHint';
+import { ViewSwitch } from '../../ui/ViewSwitch';
 
 /** The other pages get their photos once this one has come to rest. */
 const GET_READY_MS = 1200;
+/** One view goes out, the other comes in. */
+const CHANGE_MS = 340;
 
 const importRecipe = (): void => {
   router.push('/add');
@@ -31,18 +42,18 @@ const importRecipe = (): void => {
 const newRecipe = (): void => {
   router.push(`/recipe/${begin().id}`);
 };
-const showAll = (): void => {
-  router.push('/recipes');
-};
 
-/** The recipes, on the film dial of the camera: the photo shows what the name at the mark does. */
+/**
+ * The recipes, in two views of the same place: on the film dial of the camera, where the photo shows what the name at
+ * the mark does, or all of them in a list. Head, switch and bar stay where they are, only what lies between them changes.
+ */
 export default function Recipes() {
   const t = useStrings();
   const { head, foot } = useEdges();
   const window = useWindowDimensions();
   const size = useMemo(() => ({ width: window.width, height: window.height }), [window.width, window.height]);
   const recipes = useApp((state) => state.recipes);
-  const { lastRecipe, onCamera, sent } = useApp((state) => state.preferences);
+  const { lastRecipe, onCamera, sent, view } = useApp((state) => state.preferences);
   const notice = useApp((state) => state.notice !== undefined);
 
   const settings = useMemo(() => recipes.map((recipe) => recipe.settings), [recipes]);
@@ -59,15 +70,34 @@ export default function Recipes() {
     showLooks(looks, settings, wanted);
   }, [settings, lastRecipe, wanted, looks]);
 
+  const empty = recipes.length === 0;
+  const inList = view === 'list' && !empty;
+  const part = useSharedValue(inList ? 1 : 0);
+  // It is made while nobody waits for it, and then stays where it was left.
+  const [listThere, setListThere] = useState(inList);
+  if (inList && !listThere) setListThere(true);
+  useEffect(() => {
+    part.value = withTiming(inList ? 1 : 0, {
+      duration: CHANGE_MS,
+      easing: Easing.inOut(Easing.quad),
+      // One view fading into another is no motion.
+      reduceMotion: ReduceMotion.Never,
+    });
+  }, [inList, part]);
+  const listed = useAnimatedStyle(() => ({ opacity: part.value }));
+
   const stage = useStage();
   const step = useSceneStep(stage);
   const focused = useIsFocused();
-  const hint = useHint('swipe', focused && recipes.length > 0);
+  const hint = useHint('swipe', focused && !empty && !inList);
   const swipe = useSceneTurn(stage, size.width, hint.done);
 
   useEffect(() => {
     const later = setTimeout(
-      () => void getReady(PHOTO_IDS, [recipePhotoSize(size), size, THUMB]),
+      () =>
+        void getReady(PHOTO_IDS, [recipePhotoSize(size), size, THUMB]).then(() => {
+          setListThere(true);
+        }),
       GET_READY_MS,
     );
     return () => {
@@ -106,6 +136,15 @@ export default function Recipes() {
     },
     [recipes],
   );
+  // The dial goes there without a sound: nobody has turned it.
+  const openFromList = useCallback(
+    (index: number) => {
+      void prefer({ lastRecipe: recipes[index]?.id ?? null });
+      open(index);
+    },
+    [recipes, open],
+  );
+  const change = useCallback((to: ViewId) => void prefer({ view: to }), []);
   const actions = [
     {
       name: 'scene',
@@ -119,8 +158,14 @@ export default function Recipes() {
   return (
     <View style={styles.page}>
       <LookPhoto looks={looks} size={size} stage={stage} behindNames style={StyleSheet.absoluteFill} />
-      {recipes.length > 0 ? (
-        <Animated.View key="dial" entering={FadeIn.duration(FADE_MS)} style={StyleSheet.absoluteFill}>
+      {!empty ? (
+        <Animated.View
+          key="dial"
+          entering={FadeIn.duration(FADE_MS)}
+          style={StyleSheet.absoluteFill}
+          accessibilityElementsHidden={inList}
+          importantForAccessibility={inList ? 'no-hide-descendants' : 'auto'}
+        >
           {/* Up and down turns the dial, sideways changes the photo behind it. */}
           <Dial
             names={names}
@@ -144,7 +189,6 @@ export default function Recipes() {
               style={[styles.foot, { bottom: foot }]}
               pointerEvents="box-none"
             >
-              {recipes.length > 1 && <GlassButton words={t.home.all} label={t.home.all} onPress={showAll} />}
               <GlassButton
                 words={t.home.edit}
                 label={t.home.edit}
@@ -171,6 +215,28 @@ export default function Recipes() {
           </ScrollView>
         </Animated.View>
       )}
+      {!empty && listThere && (
+        <Animated.View
+          style={[styles.listed, listed]}
+          pointerEvents={inList ? 'auto' : 'none'}
+          accessibilityElementsHidden={!inList}
+          importantForAccessibility={inList ? 'auto' : 'no-hide-descendants'}
+        >
+          <RecipeList
+            recipes={recipes}
+            at={wanted}
+            seen={inList}
+            top={head + TARGET}
+            foot={foot}
+            onOpen={openFromList}
+          />
+        </Animated.View>
+      )}
+      {!empty && !notice && (
+        <Animated.View entering={FadeIn.duration(FADE_MS)} style={[styles.switch, { bottom: foot }]}>
+          <ViewSwitch view={view} part={part} onChange={change} />
+        </Animated.View>
+      )}
       <View style={[styles.head, { top: head }]} pointerEvents="box-none">
         <FurezMark height={26} />
         <View style={styles.space} />
@@ -194,14 +260,9 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   sign: { position: 'absolute', left: MARGIN, right: MARGIN },
-  foot: {
-    position: 'absolute',
-    left: GLASS_EDGE,
-    right: GLASS_EDGE,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 14,
-  },
+  foot: { position: 'absolute', left: GLASS_EDGE },
+  switch: { position: 'absolute', right: GLASS_EDGE },
+  listed: { ...StyleSheet.absoluteFill, backgroundColor: COLOR.black },
   empty: { flexGrow: 1, justifyContent: 'flex-end', paddingHorizontal: MARGIN },
   emptyText: { marginTop: 8, marginBottom: 28 },
 });

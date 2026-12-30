@@ -1,5 +1,5 @@
 import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Platform, StyleSheet, View } from 'react-native';
 import { Icon, type IconName } from './Icon';
 import { Press } from './Press';
@@ -24,7 +24,18 @@ function useGlass(): boolean {
   return HAS_GLASS && !solid;
 }
 
-/** The few controls that float over a photo, in the material of the system's own bars: a sign, or plain words. */
+/** The material of the system's own bars, for the few controls that float over a photo. */
+export function Glass({ children }: { children: ReactNode }) {
+  return useGlass() ? (
+    <GlassView isInteractive colorScheme="dark" tintColor={SHADE} style={styles.whole}>
+      {children}
+    </GlassView>
+  ) : (
+    <View style={[styles.whole, styles.solid]}>{children}</View>
+  );
+}
+
+/** One of them: a sign, or plain words. */
 export function GlassButton({
   icon,
   words,
@@ -37,24 +48,18 @@ export function GlassButton({
   label: string;
   onPress: () => void;
 }) {
-  const glass = useGlass();
   const shape = words === undefined ? styles.round : styles.long;
-  const button = (
-    <Press accessibilityLabel={label} onPress={onPress} hitSlop={6} style={[styles.fill, shape]}>
-      {icon && <Icon name={icon} size={words === undefined ? 22 : 19} color={COLOR.chalk} line={1.8} />}
-      {words !== undefined && (
-        <Txt color={COLOR.chalk} numberOfLines={1} maxFontSizeMultiplier={LARGEST_DIAL_TEXT}>
-          {words}
-        </Txt>
-      )}
-    </Press>
-  );
-  return glass ? (
-    <GlassView isInteractive colorScheme="dark" tintColor={SHADE} style={styles.whole}>
-      {button}
-    </GlassView>
-  ) : (
-    <View style={[styles.whole, styles.solid]}>{button}</View>
+  return (
+    <Glass>
+      <Press accessibilityLabel={label} onPress={onPress} hitSlop={6} style={[styles.fill, shape]}>
+        {icon && <Icon name={icon} size={words === undefined ? 22 : 19} color={COLOR.chalk} line={1.8} />}
+        {words !== undefined && (
+          <Txt color={COLOR.chalk} numberOfLines={1} maxFontSizeMultiplier={LARGEST_DIAL_TEXT}>
+            {words}
+          </Txt>
+        )}
+      </Press>
+    </Glass>
   );
 }
 

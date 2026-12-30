@@ -153,14 +153,20 @@ final class Tour: XCTestCase {
   func testFlicks() {
     beginWithMany()
     func number() -> Int { Int(stands.prefix { $0 != "," }.filter(\.isNumber)) ?? -1 }
-    // The list opens from the dial and leads back to it, standing on the chosen recipe.
-    tapWord(say("Alle Rezepte", "All recipes"))
-    settle(2)
-    shot("alle-viele")
+    // The list stands on the recipe of the dial, and the dial on the one that was opened there.
+    XCTAssertEqual(turnView(), say("Liste", "List"))
+    settle(1.5)
+    shot("liste-viele")
     for _ in 0..<8 where !row("Sample 01").isHittable { app.swipeDown(velocity: .fast) }
     settle()
     row("Sample 01").tap()
-    settle(1.2)
+    XCTAssertTrue(nameField.waitForExistence(timeout: 8))
+    settle()
+    find(say("Zurück", "Back")).tap()
+    settle()
+    XCTAssertTrue(row("Sample 01").isHittable && row("Sample 01").isSelected)
+    XCTAssertEqual(turnView(), say("Foto", "Photo"))
+    settle(0.6)
     XCTAssertEqual(number(), 1)
     var seen = [number()]
     // Between 2000 and 7000 points a second, over a third to two thirds of the screen.
@@ -189,27 +195,108 @@ final class Tour: XCTestCase {
     drag(app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.75)), 0, app.frame.height < 700 ? -252 : -288, .slow, hold: 0.3)
     settle(0.6)
     XCTAssertEqual(number(), before + 3)
-    tapWord(say("Alle Rezepte", "All recipes"))
+    turnView()
+    settle()
+    shot("liste-weiter-unten")
+    XCTAssertTrue(row("Sample \(before + 3)").isHittable && row("Sample \(before + 3)").isSelected)
+    // Scrolled on and with another recipe opened, the way back leads to the very same place.
+    app.swipeUp(velocity: .slow)
     settle(1.5)
-    shot("alle-weiter-unten")
-    XCTAssertTrue(row("Sample \(before + 3)").isHittable)
-  }
-
-  /// Every recipe at once: a tap brings the dial to it.
-  func testAll() {
-    begin()
-    tapWord(say("Alle Rezepte", "All recipes"))
-    settle(1.5)
-    shot("alle")
-    row(say("Klares Schwarz", "Clear Black")).tap()
-    settle(1)
-    XCTAssertTrue(stands.contains(say("Klares Schwarz", "Clear Black")), stands)
-    shot("alle-gewaehlt")
-    tapWord(say("Alle Rezepte", "All recipes"))
+    let last = row("Sample 40")
+    let there = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sample '")).allElementsBoundByIndex
+      .filter(\.isHittable)
+    let some = there[there.count / 2].label.components(separatedBy: ",")[0]
+    let place = row(some).frame.minY
+    row(some).tap()
+    XCTAssertTrue(nameField.waitForExistence(timeout: 8))
     settle()
     find(say("Zurück", "Back")).tap()
     settle()
-    XCTAssertTrue(stands.contains(say("Klares Schwarz", "Clear Black")), stands)
+    XCTAssertEqual(row(some).frame.minY, place, accuracy: 1)
+    XCTAssertTrue(row(some).isSelected)
+    // The last one stands free above the switch.
+    for _ in 0..<8 where !last.isHittable { app.swipeUp(velocity: .fast) }
+    app.swipeUp(velocity: .fast)
+    settle(1.5)
+    shot("liste-ende")
+    XCTAssertLessThan(last.frame.maxY, viewSwitch.frame.minY)
+  }
+
+  /// One button for both views. Its value is what is seen.
+  private var viewSwitch: XCUIElement { app.buttons[say("Ansicht", "View")].firstMatch }
+
+  @discardableResult private func turnView() -> String {
+    viewSwitch.tap()
+    settle(0.6)
+    return "\(viewSwitch.value ?? "")"
+  }
+
+  /// The photo and the list are two views of the same recipes.
+  func testViews() {
+    XCTAssertFalse(viewSwitch.exists, "ohne Rezept gibt es nichts umzuschalten")
+    begin()
+    let (day, portrait, black) = (
+      say("Stadt am Tag", "City by Day"), say("Weiches Portrait", "Soft Portrait"),
+      say("Klares Schwarz", "Clear Black")
+    )
+    let edit = app.buttons[say("Bearbeiten", "Edit")].firstMatch
+    let new = app.buttons[say("Neues Rezept", "New recipe")].firstMatch
+    XCTAssertEqual("\(viewSwitch.value ?? "")", say("Foto", "Photo"))
+    XCTAssertGreaterThanOrEqual(viewSwitch.frame.height, 44)
+    let (switchPlace, newPlace) = (viewSwitch.frame, new.frame)
+    // The same spot leads there and back, over and over.
+    let spot = place(viewSwitch, 0.5, 0.5)
+    for round in 0..<4 {
+      spot.tap()
+      settle(0.6)
+      let listed = round % 2 == 0
+      XCTAssertEqual("\(viewSwitch.value ?? "")", listed ? say("Liste", "List") : say("Foto", "Photo"))
+      XCTAssertEqual(edit.exists, !listed)
+      XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(black), ")).firstMatch.exists, listed)
+      XCTAssertEqual(viewSwitch.frame, switchPlace)
+      XCTAssertEqual(new.frame, newPlace)
+    }
+    settle(1)
+    shot("ansicht-foto")
+    shot("ansicht-dazwischen", after: 0.32) { spot.tap() }
+    settle(1.2)
+    shot("ansicht-liste")
+    XCTAssertTrue(row(day).isSelected)
+    XCTAssertFalse(row(black).isSelected)
+
+    // A tap opens a recipe, back leads to the list, and the photo stands on the same one.
+    row(black).tap()
+    XCTAssertTrue(nameField.waitForExistence(timeout: 8))
+    settle()
+    XCTAssertEqual("\(nameField.value ?? "")", black)
+    find(say("Zurück", "Back")).tap()
+    settle(1)
+    XCTAssertEqual("\(viewSwitch.value ?? "")", say("Liste", "List"))
+    XCTAssertTrue(row(black).isSelected)
+    shot("liste-danach")
+    spot.tap()
+    settle()
+    XCTAssertTrue(stands.contains(black), stands)
+    // And the other way round.
+    drag(middle, 0, 240, .fast)
+    settle()
+    XCTAssertTrue(stands.contains(portrait), stands)
+    spot.tap()
+    settle()
+    XCTAssertTrue(row(portrait).isSelected)
+
+    // The next start knows the view, and the recipe.
+    app.terminate()
+    app.launch()
+    XCTAssertTrue(viewSwitch.waitForExistence(timeout: 15))
+    settle(2)
+    XCTAssertEqual("\(viewSwitch.value ?? "")", say("Liste", "List"))
+    XCTAssertTrue(row(portrait).isSelected)
+    shot("liste-nach-dem-start")
+    spot.tap()
+    settle()
+    XCTAssertTrue(stands.contains(portrait), stands)
+    shot("foto-nach-dem-start")
   }
 
   func testRecipes() {
@@ -487,12 +574,11 @@ final class Tour: XCTestCase {
     shot("rand-hinaus", after: 1) { drag(edge, 260, 0, .default) }
     settle(1)
     shot("draussen")
-    XCTAssertTrue(app.buttons[say("Alle Rezepte", "All recipes")].firstMatch.isHittable)
+    XCTAssertTrue(viewSwitch.isHittable)
   }
 
   func testEdge() {
     begin()
-    let all = app.buttons[say("Alle Rezepte", "All recipes")].firstMatch
     // Once hard as well: then the finger has left before anyone hears much of it.
     var hard = false
     for x in [1.0, 5, 9, 13, 18, 23] {
@@ -502,7 +588,7 @@ final class Tour: XCTestCase {
         drag(app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: y)).withOffset(CGVector(dx: x, dy: 0)), 240, 0,
           hard ? XCUIGestureVelocity(rawValue: 5000) : .default)
         settle(1)
-        let out = all.exists && all.isHittable
+        let out = viewSwitch.exists && viewSwitch.isHittable
         print("RAND x \(x) y \(y) \(hard ? "schnell" : "ruhig"): hinaus \(out)")
         XCTAssertTrue(out, "x \(x) y \(y) hard \(hard)")
         if !out {
@@ -604,6 +690,10 @@ final class Tour: XCTestCase {
     settle(1.2)
     XCTAssertTrue("\(dial.value ?? "")".contains("Harbour Light"), "\(dial.value ?? "")")
     shot("neu-auf-dem-rad")
+    turnView()
+    settle()
+    shot("liste-eins")
+    turnView()
     edit()
     shot("vom-rad-bearbeiten")
     find(say("Zurück", "Back")).tap()
@@ -621,6 +711,12 @@ final class Tour: XCTestCase {
     settle(1.2)
     XCTAssertTrue(stands.contains("Morning Walk"), stands)
     shot("rad-zwei")
+    // Made in the list, a new recipe is there and marked as well.
+    turnView()
+    settle()
+    XCTAssertTrue(row("Morning Walk").isSelected)
+    shot("liste-zwei")
+    turnView()
     drag(middle, 0, -240, .fast)
     settle()
     XCTAssertTrue(stands.contains("Harbour Light"), stands)
@@ -1162,10 +1258,16 @@ final class Tour: XCTestCase {
       for _ in 0..<8 { drag(low, 0, -320, XCUIGestureVelocity(rawValue: 4000)) }
     }
     timed("pull") { drag(low, 0, -330, .slow, hold: 0.2) }
-    let all = place(app.buttons[say("Alle Rezepte", "All recipes")].firstMatch, 0.5, 0.5)
+    let turn = place(viewSwitch, 0.5, 0.5)
     timed("list-opens") {
-      all.tap()
+      turn.tap()
       settle(1.5)
+    }
+    timed("views") {
+      for _ in 0..<6 {
+        turn.tap()
+        settle(0.8)
+      }
     }
     // The same touches where nothing moves: what XCTest itself costs.
     timed("touch-alone") {
