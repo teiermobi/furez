@@ -91,6 +91,16 @@ but the page cannot repair this, because zeros can only be erased. With the whol
 setup from `0x2c000` zeroed, the cards do not start either. Installing and
 removing never erase there.
 
+## Updates without a card
+
+From version 1.2 of the interface on, the apps for [Mac](../../../README.md#on-the-mac) and
+[iPhone](../../../apps/mobile/README.md) can send the camera a new `FUREZ.BIN` over USB or
+Bluetooth. The interface collects it and shows a page like the one of this card;
+only MENU/OK there writes, and only the interface itself, at `0x60000`. The first
+install, and a version with a new start block, still need the card. How it works
+is in [decision 4](../../../docs/adr/0004-updates-without-a-card.md). It has run in the emulator, not on
+a camera yet.
+
 ## Install a program of your own
 
 The installer and the start in the flash do not depend on the interface. They
