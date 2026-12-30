@@ -6,12 +6,14 @@ export const REASON_CODES: BackupReasons = {
   trial: 'trial',
   manual: 'manual',
   restore: 'restore',
+  update: 'update',
   write: (label) => `write:${label}`,
 };
 
 export function reasonText(code: string, t: Strings): string {
   if (code.startsWith('write:')) return t.backups.write(code.slice('write:'.length));
-  if (code === 'trial' || code === 'manual' || code === 'restore') return t.backups[code];
+  if (code === 'trial' || code === 'manual' || code === 'restore' || code === 'update')
+    return t.backups[code];
   return code;
 }
 

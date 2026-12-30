@@ -14,7 +14,16 @@ export type CameraPage =
   | 'ready';
 
 export type Work =
-  'search' | 'connect' | 'trial' | 'compare' | 'read' | 'recover' | 'backup' | 'transfer' | 'restore';
+  | 'search'
+  | 'connect'
+  | 'trial'
+  | 'compare'
+  | 'read'
+  | 'recover'
+  | 'backup'
+  | 'transfer'
+  | 'restore'
+  | 'update';
 
 export interface FlowInput {
   available: boolean;
