@@ -8,3 +8,6 @@ export * from './simulated-bluetooth';
 export * from './memory';
 export * from './seed';
 export * from './shots';
+export * from './collection-service';
+export * from './download';
+export * from './simulated-collection';
