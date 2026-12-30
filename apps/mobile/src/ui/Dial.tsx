@@ -5,7 +5,6 @@ import {
   useCompetingGestures,
   usePanGesture,
   useTapGesture,
-  type PanGesture,
 } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
@@ -18,7 +17,8 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { prepareTicks, tick } from '../../modules/dial-touch';
-import { clampIndex, DETENT, follow, restingName, type Grip } from '../core/dial';
+import { clampIndex, DECIDED, DETENT, follow, restingName, upright, type Grip } from '../core/dial';
+import type { Sideways } from '../look/stage';
 import { Mark } from './Press';
 import { COLOR, FONT, LARGEST_DIAL_TEXT, MARGIN, ON_PHOTO, useAccent } from './theme';
 import { Txt } from './Txt';
@@ -51,8 +51,6 @@ const FULL_SIZE_LETTERS = 17;
 const AROUND = 5;
 /** More ticks than one in so many ms are a rattle. */
 const TICK_PAUSE = 70;
-/** A finger has a direction once it has gone so far (points). */
-const DECIDED = 8;
 /** After so long (ms) without a movement a finger stands still. */
 const STILL_MS = 80;
 /** The spring takes a flick over at its own speed, up to where it would swing beyond the name. */
@@ -86,7 +84,7 @@ export function Dial({
   /** The mark stands in the middle of it. */
   height: number;
   /** What a finger does here to the sides. */
-  beside: PanGesture;
+  beside: Sideways;
   onCome: (index: number) => void;
   onOpen: (index: number) => void;
   /** What VoiceOver offers beside turning. */
@@ -113,50 +111,68 @@ export function Dial({
     scheduleOnRN(onCome, to);
   };
 
-  const began = useSharedValue(0);
+  const began = useSharedValue({ x: 0, y: 0, time: 0 });
+  const turns = useSharedValue(true);
   const moved = useSharedValue(0);
   const grip = useSharedValue<Grip>({ from: 0, at: 0, finger: 0, pulls: false });
-  const pulled = (translationY: number, velocityY: number): void => {
+  const pulled = (down: number, speed: number) => {
     'worklet';
     const finger = {
-      finger: -translationY / spacing,
-      lasted: Date.now() - began.value,
-      namesPerSecond: -velocityY / spacing,
+      finger: -down / spacing,
+      lasted: Date.now() - began.value.time,
+      namesPerSecond: -speed / spacing,
     };
     const next = follow(grip.value, position.value, finger, count);
     grip.value = next.grip;
     position.value = next.at;
+    return finger;
   };
   const pan = usePanGesture({
-    activeOffsetY: [-DECIDED, DECIDED],
-    failOffsetX: [-DECIDED - 4, DECIDED + 4],
-    onBegin: () => {
+    // One gesture for both ways: two that wait for each other lose the hardest flicks. All of it counts from where the
+    // finger came down, as its own way begins anew once it is recognised.
+    minDistance: DECIDED,
+    onBegin: ({ absoluteX, absoluteY }) => {
       'worklet';
-      began.value = Date.now();
+      began.value = { x: absoluteX, y: absoluteY, time: Date.now() };
       scheduleOnRN(prepareTicks);
     },
-    onActivate: ({ translationY }) => {
+    onActivate: ({ absoluteX, absoluteY }) => {
       'worklet';
+      const across = absoluteX - began.value.x;
+      const down = absoluteY - began.value.y;
+      turns.value = upright(across, down);
+      if (!turns.value) {
+        beside.grab(across);
+        return;
+      }
+      moved.value = Date.now();
       cancelAnimation(position);
       grip.value = {
         from: clampIndex(Math.round(aim.value), count),
         at: position.value,
-        finger: -translationY / spacing,
+        finger: -down / spacing,
         pulls: false,
       };
     },
-    onUpdate: ({ translationY, velocityY }) => {
+    onUpdate: ({ absoluteX, absoluteY, velocityY }) => {
       'worklet';
+      if (!turns.value) {
+        beside.pull(absoluteX - began.value.x);
+        return;
+      }
       moved.value = Date.now();
-      pulled(translationY, velocityY);
+      pulled(absoluteY - began.value.y, velocityY);
     },
-    onDeactivate: ({ translationY, velocityY }) => {
+    onDeactivate: ({ absoluteX, absoluteY, velocityX, velocityY }) => {
       'worklet';
+      if (!turns.value) {
+        beside.letGo(absoluteX - began.value.x, Date.now() - began.value.time, velocityX);
+        return;
+      }
       // A finger that stands still tells nothing, and the system keeps the speed from before.
       const speed = Date.now() - moved.value > STILL_MS ? 0 : velocityY;
-      pulled(translationY, speed);
-      const namesPerSecond = -speed / spacing;
-      go(restingName(grip.value, position.value, namesPerSecond, count), namesPerSecond);
+      const finger = pulled(absoluteY - began.value.y, speed);
+      go(restingName(grip.value, position.value, finger, count), finger.namesPerSecond);
     },
   });
   const tap = useTapGesture({
@@ -169,7 +185,7 @@ export function Dial({
       else go(index);
     },
   });
-  const gesture = useCompetingGestures(pan, tap, beside);
+  const gesture = useCompetingGestures(pan, tap);
 
   const ticked = useSharedValue(0);
   const [middle, setMiddle] = useState(at);

@@ -168,7 +168,8 @@ final class Tour: XCTestCase {
       let speed = XCUIGestureVelocity(rawValue: CGFloat([2000, 3500, 5000, 7000][flick % 4]))
       let far = Double(app.frame.height) * [0.3, 0.45, 0.6][flick % 3]
       let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.76))
-      drag(from, 0, -far, speed)
+      // A thumb goes a little to the side.
+      drag(from, far * [0, 0.25, -0.25, 0, 0.35][flick % 5], -far, speed)
       settle(0.5)
       seen.append(number())
     }
@@ -492,17 +493,46 @@ final class Tour: XCTestCase {
   func testEdge() {
     begin()
     let all = app.buttons[say("Alle Rezepte", "All recipes")].firstMatch
+    // Once hard as well: then the finger has left before anyone hears much of it.
+    var hard = false
     for x in [1.0, 5, 9, 13, 18, 23] {
       for y in [0.25, 0.7] {
         openRecipe()
         let before = scene
-        drag(app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: y)).withOffset(CGVector(dx: x, dy: 0)), 240, 0, .default)
+        drag(app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: y)).withOffset(CGVector(dx: x, dy: 0)), 240, 0,
+          hard ? XCUIGestureVelocity(rawValue: 5000) : .default)
         settle(1)
         let out = all.exists && all.isHittable
-        print("RAND x \(x) y \(y): hinaus \(out)\(out ? "" : ", Motiv gewechselt \(scene != before)")")
-        if !out { find(say("Zurück", "Back")).tap(); settle() }
+        print("RAND x \(x) y \(y) \(hard ? "schnell" : "ruhig"): hinaus \(out)")
+        XCTAssertTrue(out, "x \(x) y \(y) hard \(hard)")
+        if !out {
+          XCTAssertEqual(scene, before)
+          find(say("Zurück", "Back")).tap()
+          settle()
+        }
+        hard.toggle()
       }
+      hard.toggle()
     }
+  }
+
+  /// One swipe to the side is one photo, however hard and slanted it was.
+  func testSideways() {
+    begin()
+    openRecipe()
+    var seen = [scene]
+    for flick in 0..<14 {
+      let speed = XCUIGestureVelocity(rawValue: CGFloat([1500, 3000, 5000, 7000][flick % 4]))
+      let far = Double(app.frame.width) * [0.3, 0.5][flick % 2]
+      let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.14))
+      drag(from, -far, far * [0, 0.25, 0.4][flick % 3], speed)
+      settle(1)
+      seen.append(scene)
+    }
+    print("MOTIVE \(seen)")
+    XCTAssertEqual(Set(seen).count, 7)
+    XCTAssertEqual(Array(seen[0..<7]), Array(seen[7..<14]))
+    XCTAssertEqual(seen[0], seen[14])
   }
 
   /// Every setting of a recipe changes with two taps: one on it, one on what it shall be.

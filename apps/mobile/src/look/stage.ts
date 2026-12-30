@@ -11,6 +11,7 @@ import {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { prepareTicks, tick } from '../../modules/dial-touch';
+import { DECIDED, speedAtEnd, upright } from '../core/dial';
 import { landing, wrap } from '../core/scenes';
 import { PHOTO_IDS, type PhotoId } from '../core/stores';
 import { prefer, useApp } from '../state/library';
@@ -141,24 +142,26 @@ export function useDotsTap(
   });
 }
 
+/** A finger that goes to the side, for whoever reads it. `across` counts from where it came down. */
+export interface Sideways {
+  grab: (across: number) => void;
+  pull: (across: number) => void;
+  letGo: (across: number, lasted: number, speed: number) => void;
+}
+
 /**
  * Sideways to the next scene. Nothing moves sideways: how far the finger has gone is how much of the next photo shines
- * through. The first few points decide between this and whatever goes up and down on the same page.
+ * through.
  */
-export function useSceneSwipe(stage: Stage, width: number, onSwipe: () => void, enabled = true) {
+export function useSceneTurn(stage: Stage, width: number, onSwipe: () => void): Sideways {
   const { ids, centre, turn, told } = stage;
   const count = ids.length;
   const goOver = useGoOver(stage);
   const from = useSharedValue(0);
   const grabbedAt = useSharedValue(0);
   const felt = useSharedValue(0);
-  return usePanGesture({
-    enabled,
-    activeOffsetX: [-10, 10],
-    failOffsetY: [-12, 12],
-    // The edge belongs to the way back.
-    hitSlop: { left: -EDGE },
-    onActivate: (event) => {
+  return {
+    grab: (across) => {
       'worklet';
       cancelAnimation(turn);
       // Caught on its way to a neighbour, the neighbour is the new middle.
@@ -169,26 +172,57 @@ export function useSceneSwipe(stage: Stage, width: number, onSwipe: () => void, 
       }
       from.value = turn.value;
       felt.value = 0;
-      grabbedAt.value = event.translationX;
+      grabbedAt.value = across;
       cancelAnimation(told);
       told.value = withTiming(1, { duration: SHOW_MS, reduceMotion: ReduceMotion.Never });
       scheduleOnRN(prepareTicks);
       scheduleOnRN(onSwipe);
     },
-    onUpdate: (event) => {
+    pull: (across) => {
       'worklet';
-      const gone = (event.translationX - grabbedAt.value) / (width * REACH);
+      const gone = (across - grabbedAt.value) / (width * REACH);
       turn.value = Math.min(1, Math.max(-1, from.value - gone));
       const over = Math.round(turn.value);
       if (over === felt.value) return;
       felt.value = over;
       scheduleOnRN(tick);
     },
-    onDeactivate: (event) => {
+    letGo: (across, lasted, speed) => {
       'worklet';
-      const to = landing(turn.value, -event.velocityX / (width * REACH));
+      const to = landing(turn.value, -speedAtEnd(across, lasted, speed) / (width * REACH));
       if (to !== felt.value && to !== 0) scheduleOnRN(tick);
       goOver(to, 160 + 300 * Math.abs(to - turn.value));
+    },
+  };
+}
+
+/** The same as a gesture of its own, where nothing goes up and down. */
+export function useSceneSwipe(stage: Stage, width: number, onSwipe: () => void, enabled: boolean) {
+  const { grab, pull, letGo } = useSceneTurn(stage, width, onSwipe);
+  const began = useSharedValue({ x: 0, y: 0, time: 0 });
+  const mine = useSharedValue(false);
+  return usePanGesture({
+    enabled,
+    minDistance: DECIDED,
+    // The edge belongs to the way back.
+    hitSlop: { left: -EDGE },
+    onBegin: ({ absoluteX, absoluteY }) => {
+      'worklet';
+      began.value = { x: absoluteX, y: absoluteY, time: Date.now() };
+    },
+    onActivate: ({ absoluteX, absoluteY }) => {
+      'worklet';
+      const across = absoluteX - began.value.x;
+      mine.value = !upright(across, absoluteY - began.value.y);
+      if (mine.value) grab(across);
+    },
+    onUpdate: ({ absoluteX }) => {
+      'worklet';
+      if (mine.value) pull(absoluteX - began.value.x);
+    },
+    onDeactivate: ({ absoluteX, velocityX }) => {
+      'worklet';
+      if (mine.value) letGo(absoluteX - began.value.x, Date.now() - began.value.time, velocityX);
     },
   });
 }

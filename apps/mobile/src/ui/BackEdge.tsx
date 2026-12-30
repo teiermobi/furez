@@ -21,19 +21,30 @@ export function Edge({ gesture, top }: { gesture: PanGesture; top: number }) {
 
 /** The system's own way back begins only at the very edge. A finger is wider than that. */
 export function BackEdge({ onBack, top }: { onBack: () => void; top: number }) {
+  const from = useSharedValue(0);
   const gone = useSharedValue(false);
+  // From where the finger came down: a hard flick can be over with the first report.
+  const goes = (x: number): void => {
+    'worklet';
+    if (gone.value || x - from.value < FAR_ENOUGH) return;
+    gone.value = true;
+    scheduleOnRN(onBack);
+  };
   const gesture = usePanGesture({
     activeOffsetX: LATER,
     failOffsetY: [-24, 24],
-    onActivate: () => {
+    onBegin: ({ absoluteX }) => {
       'worklet';
+      from.value = absoluteX;
       gone.value = false;
     },
-    onUpdate: ({ translationX }) => {
+    onActivate: ({ absoluteX }) => {
       'worklet';
-      if (gone.value || translationX < FAR_ENOUGH) return;
-      gone.value = true;
-      scheduleOnRN(onBack);
+      goes(absoluteX);
+    },
+    onUpdate: ({ absoluteX }) => {
+      'worklet';
+      goes(absoluteX);
     },
   });
   return <Edge gesture={gesture} top={top} />;

@@ -4,6 +4,7 @@ import { usePanGesture, type PanGesture } from 'react-native-gesture-handler';
 import { Easing, ReduceMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import type { RowId } from '../core/describe';
+import { speedAtEnd } from '../core/dial';
 
 /** All settings go out, the one comes in. */
 const CHANGE_MS = 420;
@@ -72,18 +73,24 @@ export function useOneSetting(): OneSetting {
     };
   }, [on, close]);
 
+  const began = useSharedValue({ x: 0, time: 0 });
   const back = usePanGesture({
     enabled: on,
     activeOffsetX: 8,
     failOffsetY: [-24, 24],
+    onBegin: ({ absoluteX }) => {
+      'worklet';
+      began.value = { x: absoluteX, time: Date.now() };
+    },
     onUpdate: ({ translationX }) => {
       'worklet';
       part.value = 1 - Math.min(1, Math.max(0, translationX / (width * REACH)));
     },
-    onDeactivate: ({ translationX, velocityX }) => {
+    onDeactivate: ({ absoluteX, velocityX }) => {
       'worklet';
-      const leaves =
-        velocityX > FAST_ENOUGH || (translationX > width * REACH * FAR_ENOUGH && velocityX > -100);
+      const way = absoluteX - began.value.x;
+      const speed = speedAtEnd(way, Date.now() - began.value.time, velocityX);
+      const leaves = speed > FAST_ENOUGH || (way > width * REACH * FAR_ENOUGH && speed > -100);
       if (leaves) scheduleOnRN(gone);
       go(leaves ? 0 : 1);
     },

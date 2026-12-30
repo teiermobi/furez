@@ -8,7 +8,7 @@ import { PHOTO_IDS } from '../../core/stores';
 import { LookPhoto } from '../../look/LookPhoto';
 import { showLooks, useLooks } from '../../look/looks';
 import { getReady } from '../../look/photos';
-import { useSceneStep, useSceneSwipe, useStage } from '../../look/stage';
+import { useSceneStep, useSceneTurn, useStage } from '../../look/stage';
 import { THUMB } from '../../look/thumbs';
 import { addStarters, begin, prefer, useApp, useStrings } from '../../state/library';
 import { Dial, type DialName } from '../../ui/Dial';
@@ -63,7 +63,7 @@ export default function Recipes() {
   const step = useSceneStep(stage);
   const focused = useIsFocused();
   const hint = useHint('swipe', focused && recipes.length > 0);
-  const swipe = useSceneSwipe(stage, size.width, hint.done);
+  const swipe = useSceneTurn(stage, size.width, hint.done);
 
   useEffect(() => {
     const later = setTimeout(

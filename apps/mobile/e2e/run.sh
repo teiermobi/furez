@@ -27,7 +27,7 @@ walk() {
     shots="$out/$(echo "$device" | tr ' ' '-')-$language"
     mkdir -p "$shots"
     : >"$shots/log.txt"
-    for part in ${ONLY:-testRecipes testDial testFlicks testAll testRecipe testTwoTaps testNew testAdd testFile testOwnPhoto testSettings testCamera testPhotos testPhotosAway testPhotosBreak testPhotosGone testNoBluetooth}; do
+    for part in ${ONLY:-testRecipes testDial testFlicks testAll testRecipe testEdge testSideways testTwoTaps testNew testAdd testFile testOwnPhoto testSettings testCamera testPhotos testPhotosAway testPhotosBreak testPhotosGone testNoBluetooth}; do
       # Every part begins with the recipes the app brings along.
       xcrun simctl uninstall "$id" io.github.teiermobi.furez || true
       xcrun simctl install "$id" "$app"
@@ -41,7 +41,17 @@ walk() {
         testFlicks | testFramesList) file=many ;;
         *) file= ;;
       esac
-      [ -z "$file" ] || (sleep 20 && xcrun simctl openurl "$id" "file://$out/$file.fujirecipe") &
+      # The file comes in from outside once the app is there, however long a busy Mac takes for that.
+      [ -z "$file" ] || (
+        tries=0
+        until xcrun simctl spawn "$id" launchctl list | grep -q 'UIKitApplication:io.github.teiermobi.furez\['; do
+          tries=$((tries + 1))
+          [ "$tries" -lt 90 ] || exit 0
+          sleep 1
+        done
+        sleep 5
+        xcrun simctl openurl "$id" "file://$out/$file.fujirecipe"
+      ) &
       TEST_RUNNER_SHOTS=$shots TEST_RUNNER_LANGUAGE=$language xcodebuild test-without-building \
         -project "$out/Tour.xcodeproj" -scheme Tour -destination "platform=iOS Simulator,id=$id" \
         -derivedDataPath "$out/dd" -resultBundlePath "$shots/$part.xcresult" \

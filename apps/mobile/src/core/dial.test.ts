@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { follow, held, restingName, withinEnds, type Grip } from './dial';
+import { follow, held, restingName, speedAtEnd, upright, withinEnds, type Grip } from './dial';
 
 const SPACING = 96;
 const COUNT = 30;
@@ -7,14 +7,14 @@ const COUNT = 30;
 /** A finger as the page sees it: `path` says how far it has gone (points, up is on) after so many ms. */
 function rest(path: (ms: number) => number, lasts: number, from = 10): number {
   let grip: Grip = { from, at: from, finger: 0, pulls: false };
-  let [at, last, namesPerSecond] = [from, 0, 0];
+  let [at, finger, last, namesPerSecond] = [from, 0, 0, 0];
   for (let ms = 8; ms <= lasts; ms += 8) {
-    const finger = path(ms) / SPACING;
+    finger = path(ms) / SPACING;
     namesPerSecond = ((finger - last) / 8) * 1000;
     last = finger;
     ({ grip, at } = follow(grip, at, { finger, lasted: ms, namesPerSecond }, COUNT));
   }
-  return restingName(grip, at, namesPerSecond, COUNT);
+  return restingName(grip, at, { finger, namesPerSecond }, COUNT);
 }
 const straight = (length: number, lasts: number) => (ms: number) => (length * ms) / lasts;
 
@@ -50,7 +50,43 @@ describe('the film dial', () => {
     expect(rest(straight(300, 100), 100, COUNT - 1)).toBe(COUNT - 1);
     expect(rest(straight(-900, 3000), 3000, 1)).toBe(0);
     expect(withinEnds(-1, 5)).toBeCloseTo(-0.3);
-    expect(restingName({ from: 0, at: 0, finger: 0, pulls: false }, 0.5, 9, 1)).toBe(0);
+    expect(
+      restingName({ from: 0, at: 0, finger: 0, pulls: false }, 0.5, { finger: 1, namesPerSecond: 9 }, 1),
+    ).toBe(0);
+  });
+
+  it('counts a flick that is over with its first report', () => {
+    // Recognised after 200 points, and the finger has left already: the dial has not moved yet.
+    for (const finger of [200 / SPACING, -200 / SPACING]) {
+      const grip: Grip = { from: 10, at: 10, finger, pulls: false };
+      expect(restingName(grip, 10, { finger, namesPerSecond: 0 }, COUNT)).toBe(10 + Math.sign(finger));
+    }
+  });
+
+  it('counts the next flick also while the dial is still on its way', () => {
+    // On its way from 4 to 5 when the finger comes down again.
+    const grip: Grip = { from: 5, at: 4.2, finger: 0.3, pulls: false };
+    const finger = { finger: 0.8, lasted: 60, namesPerSecond: 12 };
+    const { at } = follow(grip, 4.2, finger, COUNT);
+    expect(at).toBeLessThan(5);
+    expect(restingName(grip, at, finger, COUNT)).toBe(6);
+    expect(restingName(grip, 4.2, { finger: -0.8, namesPerSecond: -12 }, COUNT)).toBe(4);
+  });
+
+  it('takes a slanted flick for one that goes up or down, and leaves the rest to the photo', () => {
+    expect(upright(0, -9)).toBe(true);
+    expect(upright(40, -120)).toBe(true);
+    expect(upright(-50, 50)).toBe(true);
+    expect(upright(60, 20)).toBe(false);
+    expect(upright(-9, 0)).toBe(false);
+  });
+
+  it('knows how fast a finger was that was only seen once', () => {
+    expect(speedAtEnd(200, 40, 0)).toBe(5000);
+    expect(speedAtEnd(-200, 40, -7000)).toBe(-7000);
+    // Whoever moves back at the end, or takes their time, is as fast as the system says.
+    expect(speedAtEnd(80, 200, -300)).toBe(-300);
+    expect(speedAtEnd(200, 900, 0)).toBe(0);
   });
 
   it('never lets a flick run past the next name', () => {
