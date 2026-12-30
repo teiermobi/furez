@@ -653,6 +653,8 @@ class Resolver:
             return self.unused(need)
         if need.role in ("part start", "part end"):
             return self.part(need)
+        if need.role in ("window", "window end"):
+            return self.window(need)
         if self.ours.in_code(need.value) and need.role not in ("boundary", "table"):
             return self.code(need.value, whole=need.role not in ("call", "loaded"))
         if need.value in (
@@ -1322,6 +1324,25 @@ class Resolver:
             found = boundary if boundary.value is not None else found
         return found
 
+    def window(self, need: Need) -> Found:
+        """One end of 64 KB (`>> 16 == 0x674`): the same templates and the same pages have to be between both there."""
+        found = self.boundary(need.value)
+        first = need.value if need.role == "window" else need.at
+        ends = self.boundary(first).value, self.boundary(first + 0x10000).value
+        if None in ends or not found.handled:
+            return found
+        wrong = {
+            one.address
+            for _, one, two, _ in self.page_pairs
+            if (first <= one.address < first + 0x10000)
+            != (ends[0] <= two.address < ends[1])
+        }
+        if wrong:
+            some = ", ".join(f"{one:#x}" for one in sorted(wrong)[:4])
+            note = f"{len(wrong)} pages of the menu are on the other side ({some})"
+            return found._replace(state="changed", note=note)
+        return found
+
     # Numbers
 
     def find_text(self, need: Need) -> Found:
@@ -1345,7 +1366,15 @@ class Resolver:
             )
             return whole._replace(value=whole.last if whole.handled else None, last=0)
         found = self.numbers_in_a_row(need, self.image)
-        if found.state != "gone" or need.role in ("compared", "named", "range"):
+        if need.role == "digits" and found.value and (found.value - need.value) % 8:
+            note = "the interface reads the last three bits of the number, and they are others there"
+            return found._replace(state="changed", note=note)
+        if found.state != "gone" or need.role in (
+            "compared",
+            "named",
+            "range",
+            "digits",
+        ):
             return found
         return found._replace(state="missing", value=None)
 
@@ -1610,6 +1639,24 @@ class Resolver:
             if kind in self.types and self.type_votes[kind][self.types[kind]] >= 20:
                 return kind
         return None
+
+    def find_page_form(self, need: Need) -> Found:
+        """The kind of a page of the menu, or the number behind its setting: from the pages that both have."""
+        votes: collections.Counter[int] = collections.Counter()
+        pairs = {one.address: two.address for _, one, two, _ in self.page_pairs}
+        for address, there in {**self.anchors, **pairs}.items():
+            if (
+                self.ours.holds(address, menus.PAGE)
+                and self.ours.word(address + need.at) == need.value
+                and menus.page_at(self.ours, address)
+                and menus.page_at(self.other, there)
+            ):
+                votes[self.other.word(there + need.at)] += 1
+        best = most(votes)
+        if not best or best[1] * 2 <= best[2]:
+            return Found("missing", note="no page of the menu that both have shows it")
+        ways = [f"{best[1]} of {best[2]} pages"] + ["several pages"] * (best[1] > 1)
+        return Found(self.state(need.value, best[0], ways), best[0], tuple(ways))
 
     def find_item(self, need: Need) -> Found:
         """A row of the menu; with `at` it has to be on that page."""

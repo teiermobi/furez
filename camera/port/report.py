@@ -16,6 +16,7 @@ ORDER = (
     "menu lists",
     "simple menu",
     "value pages",
+    "text entry",
     "wheels",
     "words",
     "photo screen",
@@ -59,6 +60,11 @@ ROLES = {
     "replaced": "ours takes its place",
     "compared": "looked for",
     "range": "looked for",
+    "digits": "looked for, and its last digit is read",
+    "base": "beginning of a row",
+    "beside": "worked out from the one beside it",
+    "window": "beginning of a group of 64 KB",
+    "window end": "end of a group of 64 KB",
     "named": "gets a word",
 }
 KINDS = {
@@ -66,6 +72,7 @@ KINDS = {
     "image": "picture",
     "item": "menu row",
     "page": "number of a menu page",
+    "page form": "form of a menu page",
     "start code": "start-up code",
 }
 CODE = ("entry", "call", "target", "continue", "loaded")
@@ -200,7 +207,7 @@ def advice(place: dict[str, Any]) -> str:
             return "find another call or instruction there that does the same, or leave this hook out in the sources."
         if role in CODE:
             return "compare both functions. Decide for the address if the hook still gets what it expects; else change the hook."
-        if role == "boundary":
+        if role in ("boundary", "window", "window end"):
             return "look at the templates on both sides of it, and choose the value that separates them."
         if state == "missing":
             return "find out what the interface needs it for, and look for the code there that does the same."
@@ -210,8 +217,12 @@ def advice(place: dict[str, Any]) -> str:
     if kind == "image":
         if role == "replaced":
             return "choose a picture there that is never shown."
-        if role in ("compared", "named", "range"):
+        if role == "digits" and place["note"].startswith("the interface reads"):
+            return "change the sources: work the number out from the first picture instead of its last bits."
+        if role in ("compared", "named", "range", "digits"):
             return "look for a picture there that means the same; `none` if the camera does not have it."
+        if role == "base" and "do not follow" in place["note"]:
+            return "change the sources there: they count on from this picture."
         return "choose a picture there that shows the same."
     if kind == "text":
         return "look for a text there with the same meaning" + (

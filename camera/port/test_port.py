@@ -10,6 +10,7 @@ import json
 import os
 import pathlib
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -165,7 +166,13 @@ class ToyCase(unittest.TestCase):
     def assert_true(self, other: toy.Toy, result: Result) -> None:
         """Nothing that the tool calls handled is wrong."""
         for place in result.data["places"]:
-            if place["state"] in HANDLED:
+            if place["state"] in HANDLED and place["role"] in ("window", "window end"):
+                value, there = int(place["value"], 16), int(place["to"], 16)
+                for name in (name for name in self.at if name.startswith("element")):
+                    self.assertEqual(
+                        self.at[name] < value, self.there[name] < there, name
+                    )
+            elif place["state"] in HANDLED:
                 want = self.truth(other, place)
                 found = None if place["state"] == "gone" else int(place["to"], 16)
                 self.assertEqual(
@@ -317,6 +324,27 @@ class CompareTests(ToyCase):
         }
         self.assertEqual(states, {0x30: "moved", 0x32: "gone", 0x21: "changed"})
 
+    def test_pictures_that_belong_together(self) -> None:
+        """Another one between them, or in front of those whose last bits the interface reads."""
+        for at, value, role, note in (
+            (0x26, 0x25, "range", "do not follow"),
+            (0x3C, 0x3B, "base", "do not follow"),
+            (0x03, 0x11, "digits", "last three bits"),
+        ):
+            with self.subTest(role=role):
+                other = self.toy.copy()
+                other.insert("image", at)
+                place = self.check(other).of("image", value, role)
+                self.assertEqual(place["state"], "changed")
+                self.assertIn(note, place["note"])
+
+    def test_the_form_of_a_page(self) -> None:
+        other = self.toy.copy()
+        for page in other.pages.values():
+            page["kind"] += 2 * (page["kind"] == 5)
+        place = self.check(other).of("page form", 5)
+        self.assertEqual((place["state"], place["to"]), ("moved", "0x7"))
+
     def test_a_template_changed(self) -> None:
         other = self.toy.copy()
         for things in other.parts.values():
@@ -324,7 +352,8 @@ class CompareTests(ToyCase):
                 kind, *rest, y = things["element8"]
                 things["element8"] = (kind, *rest, y + 40)
         result = self.check(other)
-        self.assertEqual(result.data["summary"]["open_rules"], 1)
+        # the one for some of them and the one for all
+        self.assertEqual(result.data["summary"]["open_rules"], 2)
         self.assertIn("y: 1 (28 is 68)", result.report)
 
     def test_the_start_up_code(self) -> None:
@@ -433,6 +462,7 @@ class TranslateTests(ToyCase):
             (need.file, need.line, need.kind, need.value)
             for need in needs.collect(directory).needs
             if not need.file.startswith("install/")
+            and "all that is drawn" not in need.use
         ]
 
     def test_the_same_firmware_gives_the_same_sources(self) -> None:
@@ -454,6 +484,19 @@ class TranslateTests(ToyCase):
         toy.interface(written, other, self.there)
         self.assertEqual(self.numbers(sources), self.numbers(written))
         self.assertIn('b"toy-2"', (sources / "build.py").read_text())
+        # `a >> 16 == 0x130` cannot stay: the templates do not begin at a multiple of 64 KB there
+        drawing = (sources / "draw.c").read_text()
+        first, size = re.search(r"\(a - (0x\w+) < (0x\w+)\) return 0", drawing).groups()
+        for name in (name for name in self.at if name.startswith("element")):
+            self.assertIn(self.there[name] - int(first, 16), range(int(size, 16)), name)
+
+    def test_a_number_beside_another_one(self) -> None:
+        """`e->image--`: nothing is written there that could be replaced."""
+        other = self.toy.copy()
+        other.insert("text", 0x2A, "FOG")
+        status, said, _ = self.translate(self.check(other))
+        self.assertNotEqual(status, 0)
+        self.assertIn("text 0x29 does not follow", said)
 
     def test_words_follow_their_numbers(self) -> None:
         other = self.toy.copy()
@@ -470,6 +513,7 @@ class TranslateTests(ToyCase):
         self.assertEqual(
             words["text"], [{"first": "0x15", "names": ["twenty", "twenty-one"]}]
         )
+        self.assertEqual(words["english_hints"], {"0x35": "a hint"})
         self.assertEqual(words["functions"], [["0x3b", "0x33", "a function"]])
         self.assertEqual(words["german_hints"], {})
 
@@ -492,6 +536,25 @@ class TranslateTests(ToyCase):
         status, said, _ = self.translate(result)
         self.assertNotEqual(status, 0)
         self.assertIn("sources changed", said)
+
+
+class SourceTests(ToyCase):
+    def test_what_is_not_understood_is_said(self) -> None:
+        """A number without a meaning, `b & 7` of nothing, and a list of names.json that is new."""
+        for name, old, new, unclear in (
+            ("draw.c", "return 2;", "return 0x1a7;", "0x1a7 in"),
+            ("draw.c", "if (b - 0x11 < 6) return", "return", "b & 7 in"),
+            ("names.json", '"english_hints"', '"french_hints"', "french_hints"),
+        ):
+            with self.subTest(what=unclear):
+                path = self.directory / "interface" / name
+                text = path.read_text()
+                self.assertIn(old, text)
+                path.write_text(text.replace(old, new))
+                self.addCleanup(path.write_text, text)
+                found = needs.collect(self.directory / "interface").unclear
+                self.assertTrue(any(unclear in what for *_, what in found), found)
+                path.write_text(text)
 
 
 class InterfaceTests(unittest.TestCase):

@@ -39,6 +39,7 @@ FEATURES = {
     "images.py": "icons",
     "info.h": "information display",
     "interface.ld": "memory",
+    "keyboard.h": "text entry",
     "list.h": "menu lists",
     "menu.c": "menu",
     "menu.json": "simple menu",
@@ -102,13 +103,14 @@ NUMBERS = {
     "image": [
         r"\bb\s*(?:[<>=!]=|<|>|-|=)\s*@",
         r"\b@\s*\+\s*b\b",
+        r"& 0xffffff\) - @",
         r"\bsymbol\s*(?:==|-)\s*@",
         r"\brate\s*(?:>=|-)\s*@",
         r"\bsize\s*-\s*@",
         r"image & 0xffffff\)\s*==\s*@",
         r"name\(NAMES_\w+,\s*@",
         r"value_name\(@",
-        r"->image\s*=\s*@\s*\+",
+        r"->image\s*=\s*@\s*\+(?![^}]{0,250}\bread_text\()",
         r"\(b >= 0x\w+ \? @ :",
         r"\(b >= 0x\w+ \? 0x\w+ : @",
         r"\| \(\w+ \? @ :",
@@ -125,6 +127,7 @@ NUMBERS = {
         r"_text\s*=\s*@",
         r"\?\s*@\s*:\s*busy_text",
         r"->image\s*[!=]=\s*@",
+        r"->image\s*=\s*@\s*\+(?=[^}]{0,250}\bread_text\()",
     ],
     "count of texts": [
         r"(?:->image|\btext_id|\bid)\s*(?:<|>=|-)\s*@",
@@ -136,6 +139,7 @@ NUMBERS = {
         r"_LABEL @",
     ],
     "count of images": [r"\b[bi]\s*(?:<|>=)\s*@"],
+    "page form": [r"->kind\s*[=!]=\s*@", r"->more\[0\]\s*[=!]=\s*@"],
     "screen": [r"\bSCENE_\w+ @", r"\bscene\s*==\s*@", r"\bSCENE\s*==\s*@"],
     "setting": [r"\b(?:read_setting|write_setting|SETTING)\(@", r"_SETTING @"],
     "item": [r"_(?:CATEGORY|ITEM) @", r"\{@,\s*(?:&menu_pages|PAGE|\w+_PAGE)"],
@@ -151,13 +155,18 @@ NUMBERS = {
     ],
     "element type": [r"\btype\s*(?:[=!]=|=)\s*@", r"\bt\s*[=!]=\s*@"],
 }
-SHORT = ("key", "element type")  # these are written as one or two digits
+SHORT = ("key", "element type", "page form")  # these are written as one or two digits
 # What the variable `t` is, by the last place that gives it a value
 MEANING = re.compile(
     r"(?P<type>\bt = \(?e->type|\bint t = \(e->type|\bint t,)|(?P<key>\bt = ev\b|\bu32 t\)|\bt = queue)|(?P<other>\b(?:u32|int|char\*|u16\*|u8\*|s32|s64) t\b)"
 )
 # From here on a number is not a text of the firmware, and not an image.
 FEWEST_TEXTS, FEWEST_IMAGES = 0x1300, 0x1200
+ARROWS = range(0x2190, 0x2200)  # letters
+FOLLOWING = 4  # numbers that have to follow a base such as `0x95d + i` if the sources do not say how many
+WORDS = ("menu", "tile", "info", "text")  # names.json: lists of names from a number on
+HINTS = ("german_hints", "english_hints")
+OTHER_WORDS = ("functions", "german", "german_text")
 
 
 class Need(NamedTuple):
@@ -262,6 +271,8 @@ class Collector:
         self.constants: dict[str, int] = {}  # addresses by the name of their #define
         self.homes: dict[str, str] = {}  # the file in which a function is defined
         self.groups: list[Group] = []
+        self.seen: set[tuple[str, int]] = set()  # numbers that are done, by their place
+        self.digits: set[tuple[str, int]] = set()  # ranges whose last bits are read
 
     def run(self) -> "Collector":
         paths = [
@@ -343,6 +354,8 @@ class Collector:
                 continue
             if "base_char" in code[max(0, found.start() - 12) : found.start()]:
                 continue
+            if code[: found.start()].endswith("* "):  # the factor of a checksum
+                continue
             steps = [number(step) for step in re.findall(HEX, rest)]
             end = found.end()
             # base + a structure's offset is one address; a size that is taken away again is not part of it
@@ -355,11 +368,13 @@ class Collector:
             bound = re.search(
                 r"\w+ (?:<|>|<=|>=) (?:\([\w!]+ \? (?:0x\w+ : )?)?$", before
             )
+            window = re.search(r"[\w)] - $", before)
+            limit = re.match(rf"\s*<\s*({HEX})", code[end:]) if window else None
             role = (
                 "unused"
                 if self.only_for_the_emulator(code, found.start())
                 else "boundary"
-                if bound
+                if bound or limit
                 else "sum"
                 if steps
                 else ""
@@ -374,18 +389,39 @@ class Collector:
                 role,
                 base if steps else 0,
             )
-            if window := re.search(r"\(u32\)\(u64\)e - $", code[: found.start()]):
-                limit = re.match(rf"\s*<\s*({HEX})", code[end:])
-                if window and limit:
-                    self.add(
-                        source,
-                        end + limit.start(1),
-                        end + limit.end(1),
-                        "address",
-                        base + number(limit[1]),
-                        role="length",
-                        at=base,
-                    )
+            if limit:
+                self.seen.add((source.name, end + limit.start(1)))
+                self.add(
+                    source,
+                    end + limit.start(1),
+                    end + limit.end(1),
+                    "address",
+                    base + number(limit[1]),
+                    role="length",
+                    at=base,
+                )
+        # the upper half of an address: 64 KB of templates or of pages
+        for found in re.finditer(r">> 16 == (0x[0-9a-f]{3,4})\b", code):
+            base = number(found[1]) << 16
+            self.seen.add((source.name, found.start(1)))
+            self.add(
+                source,
+                found.start(),
+                found.end(),
+                "address",
+                base,
+                base + 0x10000,
+                "window",
+            )
+            self.add(
+                source,
+                found.end(),
+                found.end(),
+                "address",
+                base + 0x10000,
+                role="window end",
+                at=base,
+            )
         # a named base plus a number: a field of that structure
         for found in re.finditer(r"\b([A-Z_]{5,}) \+ (\d+|0x[0-9a-fA-F]+)\b", code):
             base = self.constants.get(found[1], 0)
@@ -421,6 +457,15 @@ class Collector:
             feature = self.feature(source, found.start())
             for start, stop in {(first, end), (second or first, other_end or end)}:
                 self.groups.append(Group(start, stop, source.name, line, feature))
+        for found in re.finditer(
+            rf"(?:\ba|\(u32\)\(u64\)e) (?:- ({HEX}) < ({HEX})|>> 16 == ({HEX}))",
+            source.code,
+        ):
+            start = number(found[1]) if found[1] else number(found[3]) << 16
+            size = number(found[2]) if found[2] else 0x10000
+            line, _ = source.place(found.start())
+            feature = self.feature(source, found.start())
+            self.groups.append(Group(start, start + size, source.name, line, feature))
 
     def add(
         self,
@@ -490,7 +535,9 @@ class Collector:
                 ):
                     spots[found.start(2)] = found.end(2), kind
                     break
-        ranges = self.ranges(code)
+        self.tables(source)
+        self.steps(source, spots)
+        spans = self.spans(source, spots, sources)
         for start, (end, kind) in sorted(spots.items()):
             written = code[start:end]
             value = number(written)
@@ -524,13 +571,18 @@ class Collector:
                 and re.search(r"[=!]=\s*$", code[max(0, start - 4) : start])
                 else ""
             )
-            first, last = ranges.get(start, (0, 0)) if kind == "image" else (0, 0)
-            if last == value:
-                self.add(source, start, end, kind, value, role="range end", at=first)
+            first, last, how = (
+                spans.get(start, (0, 0, ""))
+                if kind in ("image", "text")
+                else (0, 0, "")
+            )
+            if how == "range end":
+                self.add(source, start, end, kind, value, role=how, at=first)
+            elif kind == "page form":
+                more = "more" in code[max(0, start - 12) : start]
+                self.add(source, start, end, kind, value, at=0xC if more else 4)
             else:
-                self.add(
-                    source, start, end, kind, value, last, "range" if last else role
-                )
+                self.add(source, start, end, kind, value, last, how or role)
         self.leftover(source, spots)
 
     @staticmethod
@@ -548,16 +600,143 @@ class Collector:
     def above_the_texts(value: int) -> str:
         return "count of texts" if value == 0x1379 else "free text"
 
-    @staticmethod
-    def ranges(code: str) -> dict[int, tuple[int, int]]:
-        """`b >= X && b <= Y`: the first and the last number by the places of both."""
-        found = {}
+    def tables(self, source: Source) -> None:
+        """Rows that begin with the number of an image and end with a count (keyboard.h)."""
+        for found in re.finditer(
+            r"struct \{([^}]*)\} \w+\[\w*\] = \{(.*?)\};", source.code, re.S
+        ):
+            fields = re.findall(r"\b(\w+)\s*[,;]", found[1])
+            if not fields or (fields[0], fields[-1]) != ("image", "count"):
+                continue
+            for row in re.finditer(rf"\{{({HEX}),.*?(\d+)\}}", found[2]):
+                start, end = (found.start(2) + at for at in row.span(1))
+                value, count = number(row[1]), number(row[2])
+                last = value + count - 1 if count > 1 else 0
+                role = "range" if last else "compared"
+                self.add(source, start, end, "image", value, last, role)
+                self.seen.add((source.name, start))
+
+    def steps(self, source: Source, spots: dict[int, tuple[int, str]]) -> None:
+        """`e->image--` behind `e->image == 0x4ba`: the number beside it is needed too, and nothing else names it."""
+        code = source.code
+        for found in re.finditer(r"\be->image(--|\+\+);", code):
+            tests = [
+                at for at in spots if found.start() - 400 < at < found.start()
+                and code[:at].endswith("e->image == ")
+            ]  # fmt: skip
+            if not tests:
+                self.not_clear(source, found.start(), found[0])
+                continue
+            end, kind = spots[max(tests)]
+            value = number(code[max(tests) : end]) + (1 if found[1] == "++" else -1)
+            self.add(source, found.start(), found.start(), kind, value, role="beside")
+
+    def spans(
+        self,
+        source: Source,
+        spots: dict[int, tuple[int, str]],
+        sources: list[Source],
+    ) -> dict[int, tuple[int, int, str]]:
+        """Numbers that stand for several: by the place of each its first and its last one, and its role.
+
+        `b >= X && b <= Y` and `b - X < N` are ranges. `b - X` and `X + b` are bases: what is added or taken away has to
+        lead to the same there. Where a range is read by its last three bits (`b & 7`), these have to stay.
+        """
+        code = source.code
+        found: dict[int, tuple[int, int, str]] = {}
+        whole = []
         for match in re.finditer(rf"\bb >= ({HEX}) && b <= ({HEX})\b", code):
-            found[match.start(1)] = found[match.start(2)] = (
-                number(match[1]),
-                number(match[2]),
+            first, last = number(match[1]), number(match[2])
+            found[match.start(1)] = first, last, "range"
+            found[match.start(2)] = first, last, "range end"
+            whole.append((first, last))
+        whole += [
+            (number(match[1]), number(match[2]))
+            for match in re.finditer(rf"\bb > ({HEX}) && b <= ({HEX})\b", code)
+        ]
+        for match in re.finditer(rf"[b)] - ({HEX}) ([<>]) ({HEX}|\d+)\b", code):
+            first = number(match[1])
+            last = first + number(match[3]) - (match[2] == "<")
+            if match.start(1) in spots:
+                found[match.start(1)] = first, last, "range"
+                whole.append((first, last))
+        self.last_bits(source, sources, found)
+        for match in re.finditer(
+            rf"\b({HEX}) \+ (?:\(\w+\) ?)?\w+(?: - ({HEX}))?", code
+        ):
+            if match.start(1) in spots:
+                first = number(match[1])
+                size = FOLLOWING - 1
+                if match[2]:  # another name for what the range before it holds
+                    base = number(match[2])
+                    size = next((end - base for one, end in whole if one == base), size)
+                found.setdefault(match.start(1), (first, first + size, "base"))
+        for match in re.finditer(rf"\b(?:b|symbol|label|rate|size) - ({HEX})\b", code):
+            first = number(match[1])
+            if match.start(1) not in spots or any(
+                one <= first <= last for one, last in whole
+            ):
+                continue
+            last = next((end for one, end in whole if 0 < one - first <= 16), None)
+            found.setdefault(
+                match.start(1), (first, last or first + FOLLOWING - 1, "base")
             )
         return found
+
+    def last_bits(
+        self,
+        source: Source,
+        sources: list[Source],
+        found: dict[int, tuple[int, int, str]],
+    ) -> None:
+        """`b & 7`: which range is meant stands before it, or in a #define that is used there."""
+        code = source.code
+        macros = {}  # name: the file and the place of the number
+        for one in sources:
+            for match in re.finditer(
+                rf"#define (\w+)\(e\) .*& 0xffffff\) - ({HEX}) <", one.code
+            ):
+                macros[match[1]] = one.name, match.start(2)
+        used = "|".join(rf"\b{name}\(" for name in macros) or "(?!)"
+        test = re.compile(
+            rf"(?P<macro>{used})|\bb - ({HEX}) [<>]|\bb (>> 4 == {HEX})\b"
+        )
+        halves = {
+            match.start(1): False
+            for match in re.finditer(rf"\bb (>> 4 == {HEX})", code)
+        }
+        for match in re.finditer(r"\b(?:b|e->image) & 7\b", code):
+            tests = list(
+                test.finditer(code, max(0, match.start() - 500), match.start())
+            )
+            if not tests:
+                self.not_clear(source, match.start(), match[0])
+            elif name := tests[-1]["macro"]:
+                file, at = macros[name[:-1]]
+                self.digits.add((file, at))
+            elif tests[-1][3]:
+                halves[tests[-1].start(3)] = True
+            else:
+                self.digits.add((source.name, tests[-1].start(2)))
+        for at, (first, last, _) in found.items():
+            if (source.name, at) in self.digits:
+                found[at] = first, last, "digits"
+        for start, digits in halves.items():
+            end = re.compile(rf">> 4 == {HEX}").match(code, start).end()
+            first = 16 * number(code[start + 8 : end])
+            self.seen.add((source.name, start + 8))
+            if digits:  # the numbers 1 to 7
+                self.add(source, start, end, "image", first + 1, first + 7, "digits")
+            else:
+                self.add(source, start, end, "image", first, first + 15, "range")
+
+    def not_clear(self, source: Source, at: int, what: str) -> None:
+        line, _ = source.place(at)
+        self.unclear.append((
+            source.name,
+            line,
+            f"{what} in {source.line(line).strip()[:80]}",
+        ))
 
     def leftover(self, source: Source, spots: dict[int, tuple[int, str]]) -> None:
         """Numbers of two to four digits that no pattern knows. Letters, bits and sizes are known by their form."""
@@ -570,6 +749,8 @@ class Collector:
                 continue
             if (
                 found.start() in spots
+                or (source.name, found.start()) in self.seen
+                or value in ARROWS
                 or is_mask(value)
                 or value & (value - 1) == 0
                 or value % 0x100 == 0
@@ -582,12 +763,7 @@ class Collector:
                 continue
             if "log_key" in source.code[max(0, found.start() - 30) : found.start()]:
                 continue
-            line, _ = source.place(found.start())
-            self.unclear.append((
-                source.name,
-                line,
-                f"{found[0]} in {source.line(line).strip()[:80]}",
-            ))
+            self.not_clear(source, found.start(), found[0])
 
     # Python
 
@@ -990,7 +1166,9 @@ class Collector:
                 )
             )
 
-        for key in ("menu", "tile", "info", "text"):  # in the order of the file
+        for key in words.keys() - {*WORDS, *HINTS, *OTHER_WORDS}:
+            self.unclear.append(("names.json", 1, f"{key}: what its numbers are"))
+        for key in WORDS:  # in the order of the file
             for row in words[key]:
                 finder.take(row["first"])
                 for place, name in enumerate(row["names"]):
@@ -1011,8 +1189,9 @@ class Collector:
                 f"function {name}",
                 at=int(image, 16),
             )
-        for text_number, hint in words["german_hints"].items():
-            put("text", int(text_number, 16), text_number, f"hint: {hint[:40]}")
+        for key in HINTS:
+            for text_number, hint in words.get(key, {}).items():
+                put("text", int(text_number, 16), text_number, f"hint: {hint[:40]}")
         self.german: dict[str, str] = words["german_text"]
 
     def menu(self) -> None:

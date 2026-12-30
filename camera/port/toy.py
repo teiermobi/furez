@@ -204,9 +204,10 @@ class Toy:
             "photo": {
                 "number": 2,
                 "kind": 0,
-                "rows": [(10, None), (11, "size"), (12, None), (13, None)],
+                "rows": [(10, None), (11, "size"), (12, None), (13, "zoom")],
             },
             "size": {"number": 3, "kind": 5, "rows": [(20, None), (21, None)]},
+            "zoom": {"number": 6, "kind": 5, "rows": [(22, None), (23, None)]},
             "setup": {
                 "number": 4,
                 "kind": 0,
@@ -578,8 +579,21 @@ def interface(directory: pathlib.Path, toy: Toy, at: dict[str, int]) -> None:
               if (e->type == 15 || e->type == 13) return *(u32*)(STATE + 8);
               if (b == 0x19 || b >= 0x1a && b <= 0x1e) return read_setting(0x11);
               if (what == 0x2d) e->image = TEXT(0x2e);
+              if (e->image == 0x2a) e->image--;
+              if (b - 0x11 < 6) return b & 7;
+              if (b - 0x24 < 3) return image(e, 0x3b + b - 0x24);
+              if (a >> 16 == {OVERLAY >> 16:#x}) return 0;  // all that is drawn
+              if ((u32)(u64)e - {at["element20"]:#x} < {at["element30"] - at["element20"]:#x}) return 1;
+              if (i->page->kind == 5) return 2;
               return *(u32*)({at["state4"]:#x}UL + 0x10);
             }}
+            """,
+        "keyboard.h": """
+            static const struct {
+              u32 image;
+              u16 first;
+              u8 count;
+            } KEYS[] = {{0x25, 'a', 3}, {0x29, '{', 1}};
             """,
         "names.json": json.dumps(
             {
@@ -591,6 +605,7 @@ def interface(directory: pathlib.Path, toy: Toy, at: dict[str, int]) -> None:
                 "german": {},
                 "german_text": {"Wort Nummer 7": "Sieben"},
                 "german_hints": {"0x33": "ein Hinweis"},
+                "english_hints": {"0x35": "a hint"},
             },
             indent=1,
         ),

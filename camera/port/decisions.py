@@ -44,7 +44,7 @@ def can_be_none(place: dict[str, Any]) -> bool:
     ):  # the installer is for one firmware only and never built for another one
         return True
     if place["kind"] in ("text", "image"):
-        return place["role"] in ("compared", "named", "range", "range end")
+        return place["role"] in ("compared", "named", "range", "range end", "digits")
     return place["kind"] == "item"
 
 

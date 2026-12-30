@@ -151,6 +151,8 @@ class Translation:
     def written(self, need: Need, old: str) -> str:
         """The number there, in the form in which ours is written."""
         value = self.answers.of(need)
+        if old.startswith(">>"):
+            return self.window(need, old, value)
         parts = [needs.number(part.strip()) for part in old.split("+")]
         ours = need.value - need.at if need.role in ("field", "length") else need.value
         upper = parts[0] & ~0xFFFF if old.startswith("0xff00") else 0
@@ -175,6 +177,20 @@ class Translation:
         )
         return digits + (suffix[0] if suffix else "")
 
+    def window(self, need: Need, old: str, first: int | None) -> str:
+        """`>> 16 == 0x674` stands for all that begins like that, which is no such round number there."""
+        if need.kind == "image":  # as many as here: they follow each other
+            count = need.last - need.value + 1
+            return old if first == need.value else f"- {first:#x} < {count}"
+        end = self.answers.of(
+            need._replace(value=need.last, last=0, at=need.value, role="window end")
+        )
+        if (first, end) == (need.value, need.last):
+            return old
+        if first is None or end is None or end <= first:
+            raise Refused(f"{need.file}:{need.line}: {old} has no two ends there")
+        return f"- {first:#x} < {end - first:#x}"
+
     def base(self, need: Need) -> int:
         if (there := self.bases.get(need.at)) is None:
             raise Refused(
@@ -184,12 +200,16 @@ class Translation:
 
     def same_as_written(self, need: Need, wanted: list[Need]) -> None:
         """A number that is worked out from one that is written, such as FIRST + 3: it has to move by the same."""
+        if need.role == "window end":
+            return  # it goes with the first one
         near = [
             one
             for one in wanted
-            if one.length and one.kind == need.kind and one.value <= need.value
+            if one.length
+            and one.kind == need.kind
+            and (one.value <= need.value or need.role == "beside")
         ]
-        base = max(near, key=lambda one: one.value, default=None)
+        base = min(near, key=lambda one: abs(one.value - need.value), default=None)
         if base is None or self.moves(base) != self.moves(need):
             raise Refused(
                 f"{need.file}:{need.line}: {need.kind} {need.value:#x} does not follow the number it is worked out from"
@@ -204,7 +224,7 @@ class Translation:
         there = {
             (need.kind, need.value, need.at): self.answers.of(need) for need in wanted
         }
-        for key in ("menu", "tile", "info", "text"):
+        for key in needs.WORDS:
             kind = "text" if key == "text" else "image"
             words[key] = [
                 row for one in words[key] for row in self.ranges(one, kind, there)
@@ -216,13 +236,17 @@ class Translation:
             if NOWHERE not in (symbol, number):
                 functions.append([f"{symbol:#x}", f"{number:#x}", name])
         words["functions"] = functions
-        hints = {
-            there["text", int(text, 16), 0]: hint
-            for text, hint in words["german_hints"].items()
-        }
-        words["german_hints"] = {
-            f"{number:#x}": hint for number, hint in hints.items() if number != NOWHERE
-        }
+        for key in needs.HINTS:
+            hints = {
+                there["text", int(text, 16), 0]: hint
+                for text, hint in words.get(key, {}).items()
+            }
+            if key in words:
+                words[key] = {
+                    f"{number:#x}": hint
+                    for number, hint in hints.items()
+                    if number != NOWHERE
+                }
         return words
 
     @staticmethod
