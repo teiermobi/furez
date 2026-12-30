@@ -1,0 +1,139 @@
+# FUREZ on the camera
+
+Everything the interface shows on the X-E5 with firmware 1.12, version 1.1.10. How it is built, and what has been tried on
+a real camera, is described in [`camera/x-e5`](../camera/x-e5/README.md).
+
+<p align="center">
+  <img src="images/camera/transitions.gif" width="720" alt="From the live view into the menu, through the lists and the quick menu and back; every page fades softly into the next">
+</p>
+
+Pages and the selection fade into each other within a fifth of a second. Only a long list rolls, by one row, and nothing
+slides in from the side.
+
+## At a glance
+
+| Part                        | What is there                                                                                                        |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| [Start page](#menus)        | The categories as large line icons: four in the simple menu, seven in the full one                                   |
+| [Simple menu](#menus)       | Recipe, Focus, Photo and Setup, with the settings of daily use                                                       |
+| [Full menu](#the-full-menu) | All settings of the camera: more than 100 pages and 190 lists of values in the same design                           |
+| [C1 to C7](#c1-to-c7)       | A list with your names; edit, save, reset, copy, erase and rename                                                    |
+| [Quick menu](#quick-menu)   | 16, 12, 8 or 4 fields, for photos and movies, and the pages where you choose them                                    |
+| [Live view](#live-view)     | Exposure in one bar, focus frames, face, eye and subject detection, warnings, zoom factor, grid, level and histogram |
+| [Viewfinder](#live-view)    | The same design in its own proportions, and both also with the camera held upright                                   |
+| [Film dial](#film-dial)     | Large names in place of the wheel, with the names of your recipes for FS1 to FS3                                     |
+| [Playback](#playback)       | The exposure data at the same places as in the live view, information pages and histogram                            |
+| [Movies](#movies)           | Format and remaining time in one line, a red dot and a fine red frame while recording                                |
+| [Typing](#typing)           | One page for names, copyright, file and folder names, network keys and addresses                                     |
+| [While it works](#the-rest) | Storing a photo and cleaning the sensor, with one large word                                                         |
+| [Start and end](#the-rest)  | A splash screen when switched on, a short goodbye when switched off                                                  |
+| [Accent colour](#the-rest)  | Gold, red, orange, green, blue or white                                                                              |
+| [Languages](#languages)     | English and German; other languages keep Fujifilm's words in the new design                                          |
+
+## Menus
+
+MENU opens the start page. Left and right choose a category, and it lights up in the accent colour.
+
+<img src="images/menus.png" width="100%" alt="The four lists Recipe, Focus, Photo and Setup of the simple menu">
+
+- FS1 to FS3 come first, so changing the recipe on the film dial takes a few key presses.
+- An arrow marks each row that leads deeper, and settings that are not available right now are dimmed.
+- Down at the last row goes on to the next category.
+- "All settings" in Setup opens the full menu, "Simple menu" there leads back. The camera keeps your choice.
+
+## The full menu
+
+<img src="images/release/full-menu.png" width="100%" alt="The start page with all seven categories, and the first page of Image">
+
+Nothing is taken away. Image, Focus, Photo, Flash, Movie, Setup and Network hold everything that Fujifilm's menu holds,
+and the pages behind them follow the same design, apart from the
+[few named below](#what-keeps-fujifilms-look).
+
+<img src="images/camera/pages.png" width="100%" alt="The lists Focus, Photo, Flash, Movie, Audio, Setup, Screen, Power and Network">
+
+The larger pages have been redrawn as well: white balance over the live picture, autofocus tracking, interval shooting,
+bracketing, microphone level, and the lists of "My menu" for photos and movies.
+
+<img src="images/camera/pages-2.png" width="100%" alt="White balance, focus and exposure bracketing, autofocus tracking, the elements of the live view and the function buttons">
+
+## C1 to C7
+
+<img src="images/camera/custom.png" width="100%" alt="The list with the names of C1 to C7, the menu of C1, its new name being typed, and choosing the fields of the quick menu">
+
+Each place shows its sign and its name in one line, also while you edit its settings. An empty place asks whether to
+create it.
+
+## Quick menu
+
+Names and values without tiles. With 16, 12, 8 or 4 fields it looks the same, and so do the pages where you choose what
+is in it. In movie mode it has fields of its own.
+
+## Live view
+
+<img src="images/camera.png" width="100%" alt="The start page, and the live view with eye detection and self-timer">
+
+- **One bar below the picture:** shutter speed, aperture, ISO and an exposure scale. The
+  shutter speed and the needle of the scale have the accent colour.
+- **One row above it:** the recipe or film, image quality and battery.
+- **What changes the next picture** stands in a row below: teleconverter, self-timer, drive mode, flash and locks.
+- **Focus:** fine frames with rounded corners, warm white while searching, green when sharp and red when not. Faces, eyes
+  and subjects get the same frames and a sign beside the ISO value.
+- **Zoom factor:** 3x to 12x for the focus check, 1.4x or 2x for the teleconverter.
+- **Warnings** about the card, the lens or the temperature appear as text below the battery.
+- **Held upright,** the same elements are arranged for that position.
+- **More when you want it:** the information display, grid, level and histogram follow the same style. DISP goes through
+  them as usual.
+
+<img src="images/release/zoom.png" width="100%" alt="The live view with the 1.4x teleconverter, and the focus check at 3x">
+
+## Film dial
+
+<img src="images/release/names.png" width="100%" alt="Recipe names in the Recipe list, on the film dial and in the live view">
+
+Turning the dial shows the films and recipes as a plain list over the picture. The names of FS1 to FS3 come from the
+[FUREZ apps](../README.md); without them the camera shows the film.
+
+## Playback
+
+<img src="images/camera/playback.png" width="100%" alt="A photo with its exposure data, and the information pages">
+
+## Movies
+
+<img src="images/camera/movie.png" width="100%" alt="The Movie list, and the live view while recording">
+
+Before recording, the format and the remaining time stand beside the battery. While recording, a red dot with the elapsed
+time takes their place, and a fine red frame surrounds the picture.
+
+## Typing
+
+Wherever the camera asks for text, the same page appears: the typed text on top, plain letters below, and the character to
+change in the accent colour. It serves the names of C1 to C7 and of lenses, author and copyright, file and folder names,
+Bluetooth, Wi-Fi and network addresses.
+
+## The rest
+
+<img src="images/release/storing.png" width="100%" alt="The focus frame, and the pages for storing and for cleaning the sensor">
+
+<img src="images/release/accents.png" width="100%" alt="The start page in gold, red, orange, green, blue and white">
+
+<img src="images/release/start-end.png" width="100%" alt="The splash screen, and the goodbye when the camera is switched off">
+
+## Languages
+
+Menus, hints and questions are complete in English and German, with shorter and clearer names than Fujifilm's in many
+places. In every other language the camera shows Fujifilm's own words in the new design. Letters that the typeface Geist
+does not have, such as Chinese or Arabic, come from the camera's own font.
+
+## What keeps Fujifilm's look
+
+- the pages for choosing a Wi-Fi access point
+- the tone curve, the grid for the white balance shift and the frame while you place the focus area
+- the list of all movie settings, and a few signs in the quick menu of the movie mode
+- the colours of the histogram
+
+## What FUREZ does not touch
+
+Exposure, autofocus, image processing, movie recording and every value you can set are the firmware's. FUREZ only changes
+how they are shown and in which order you reach them.
+
+<sub>Pictures from the emulator, with CC0 photos as the live picture and in playback.</sub>

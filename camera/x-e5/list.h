@@ -15,14 +15,14 @@ typedef struct {
   u8 mark, off, span;
 } Row;  // n, w: elements of the firmware; w2: second part of the value (FHD + 29.97p); span: a distance range
 // (1 = from w to w2, 2 = from w on)
-static Row rows[11];
+static ROOMY Row rows[11];
 static int selected = -1, painted = 1, selection, row_count, choices,
            leads_on;  // leads_on: the firmware shows an arrow beside the selected row
-static int deeper;    // choice window: another page lies behind the selected choice
 static u32 own_row;   // label of the selected row if it is one of ours (simple.h)
 static int leaf,
     main_list;  // page on which nothing leads deeper: rows without arrows; choices: a list of choices, not of settings
 static int current = -1;  // row of the value that is set now
+static int names_late;    // empty names so far: those of paired devices are drawn after the mark of the selected row
 static int has_values;    // a list of settings: some rows show a value
 static int row_of(int y) {
   int i = (y - 36) / 48;
@@ -32,7 +32,7 @@ static void list_clear(void) {
   u8* p = (u8*)rows;
   for (u32 i = 0; i < sizeof(rows); i++) p[i] = 0;
   selected = current = -1;
-  painted = choices = leads_on = leaf = own_row = 0;
+  painted = choices = leads_on = leaf = own_row = names_late = 0;
 }
 // Plain string: in the element, or as a pointer in place of the text number (for example "WC  0 MG  0")
 static const u8* plain_string(El* e) {
@@ -40,7 +40,7 @@ static const u8* plain_string(El* e) {
 }
 // Text of an element in our capitalization (0 = no text)
 static u32 read_text(El* e) {
-  static u16 z[68];
+  static ROOMY u16 z[68];
   int t = 0;
   const u8* a = plain_string(e);
   if (a) {
@@ -85,11 +85,16 @@ static int is_blank(El* e) {
   while (*t == ' ' || *t == 0xe120) t++;
   return !*t;
 }
+// Name of a paired device; a device without one has a row and a question of its own all the same
+static u32 device_name(El* e) { return is_blank(e) ? store_text(german() ? "Ohne Namen" : "No name") : read_text(e); }
 static void add_name(El* e, int y) {
-  if (is_blank(e)) return;
+  if (is_blank(e)) {
+    if (!e->a10) names_late = 1;
+    if (!e->a10 || !names_late) return;
+  }
   Row* z = &rows[row_of(y)];
   z->n = e;
-  z->name = read_text(e);
+  z->name = device_name(e);
   if (z->name && !text_width(slot_text(z->name), S_ROW, 0)) z->name = 0;  // letters that Geist lacks
   z->off = locked(rgb(e));
   if (rgb(e) == 0) selected = row_of(y);
@@ -125,6 +130,26 @@ static int append(u16* t, int k, const u16* s) {
   t[k] = 0;
   return k;
 }
+// Footer: what the keys do, in words like "OK  Set". The firmware sets it in fields 180 wide, each word before the sign
+// of its key
+static El* foot(El* e, int x) {
+  static El* words[4];
+  const int i = x / 180 & 3, at = x == 273 ? 0 : i;  // without a first field the second one stands at the margin
+  if (!e->op) return 0;
+  if (e->type == 15) words[i] = e;
+  if (e->w == 176) return box(e, 0, FINDER ? 454 : 434, 640, 46, 0, 100);
+  const u32 id = e->type == 13 && words[i] ? value_name(e->image & 0xffffff) : 0;
+  if (!id) return 0;
+  u16* t = slot_text(id);
+  int k = 0;
+  while (t[k]) k++;
+  append(t, append(t, k, u"  "), slot_text(read_text(words[i])));
+  return text_element(e, id,
+                      !at       ? EDGE
+                      : at == 1 ? 320
+                                : RIGHT,
+                      FINDER ? 456 : 448, 22, MUTED, at == 1 ? 2 : at != 0, 0);
+}
 static u32 range_text(u32 from, u32 until) {
   u32 id = until ? slot() : store_text(german() ? "ab " : "from ");
   u16* t = slot_text(id);
@@ -140,18 +165,30 @@ static int is_off(u32 id) {
   while (*w && *t == (u8)*w) w++, t++;
   return !*w && !*t;
 }
+// The firmware's table of the open page: 1 = another page lies behind the row with this text, 2 = the same in a list of
+// choices (kind 10) where others are only a value, -1 = the page behind it is empty: also only a value (MF assist)
+static int leads(u32 text) {
+  const Page* p = PAGE(OPEN_PAGE);
+  int found = 0, all = 1;
+  if (p && text)
+    for (const Item* i = p->items; i->item != END_OF_LIST; i++) {
+      const Name* n = &p->names[i - p->items];
+      if (!i->page) all &= p->kind != 10;
+      else if (n->label == text || n->inner_label == text) found = i->page->items || i->page->more[0] != 7 ? 1 : -1;
+    }
+  return found > 0 ? 2 - all : found;
+}
 static void paint_row(Row* z, int y, int bright, int lit) {  // bright: the selected row, lit: drawn in its colours
   El* m = z->n ? z->n : z->w;
   u32 c = lit ? BRIGHT : z->off ? DIM : NORMAL, cw = lit ? GOLD : z->off ? DIM : VALUE;
   int xr = RIGHT;
+  u32 what = z->n ? z->n->image : 0;
+  int on = leads(what);
   if (!z->w || is_blank(z->w)) {
-    u32 what = z->n ? z->n->image : 0;
-    // "On" of the FS dials and both AF modes lead deeper; "Off" and the digital microprism (0xa55) never do
-    int on = what == 0x1362 || what == 0x11d0 || what == 0x11d1;
     int end = is_off(z->name) || what == 0xa54 || what == 0xa55 || (bright && !leads_on && !main_list && !has_values);
-    if (on && bright) deeper = 1;
     int color_row = what == ACCENT_LABEL;
-    if ((!choices && !leaf && !end && !color_row) || on) draw(icon_element(m, ICON_NEXT, RIGHT - 22, y + 4, 28, cw));
+    if (!color_row && (on > 0 || (!on && !choices && !leaf && !end)))
+      draw(icon_element(m, ICON_NEXT, RIGHT - 22, y + 4, 28, cw));
     if (!color_row) xr -= 40;
     u32 film = choices ? 0 : color_row ? store_text(ACCENTS[accent_number].names[!german()]) : dial_film(what);
     if (film) xr -= fit_text(m, film, xr, y + 5, S_VALUE, 280, cw, 1, 0) + 24;
@@ -173,10 +210,10 @@ static void paint_row(Row* z, int y, int bright, int lit) {  // bright: the sele
         }
       }
     }
-    if (z->w->image == 0x1364 || (z->span && z->n && z->n->image == 0xb48)) {
+    if (on == 2 && !choices) {
       draw(icon_element(m, ICON_NEXT, RIGHT - 22, y + 4, 28, cw));
       xr -= 34;
-    }  // FS recipe On, AF range of its own: a page lies behind it
+    }  // a choice with a page of its own, for example face detection
     if (id && text_width(slot_text(id), S_VALUE, 0)) xr -= fit_text(m, id, xr, y + 5, S_VALUE, 280, cw, 1, 0) + 24;
     else {
       El* k = copy(z->w);
@@ -187,6 +224,7 @@ static void paint_row(Row* z, int y, int bright, int lit) {  // bright: the sele
       if (b) k->y = y + 18 - *(u16*)(u64)(0x68d2ca + 16 * b) / 2;
       k = align_right(k, RIGHT, b ? 90 : 240);
       El* i = as_icon(k);
+      if (i && b == 0x193) place(i, RIGHT - 25, y + 4);  // Bluetooth, in a field of 150
       draw(i ? i : k);
       xr -= b ? 70 : 180;
     }
@@ -223,6 +261,15 @@ static int row_y(int i) {
   return q < 0 || q >= VISIBLE ? -1 : TOP + q * PITCH;
 }
 static void dot(El* m, int x, int y, int d, u32 c) { draw(image(m, IMAGE_DOT, x, y, (d * 8 + 4) / 9, d, c)); }
+static int just_left = -1;  // row that the mark has just left
+// Gold dot at the value that is set now; in front of the black that takes away the mark there
+static void value_dot(El* m, int i) {
+  int y = i == selected ? -1 : row_y(i);
+  if (y < 0) return;
+  fresh = i == just_left;
+  dot(m, LEFT - 19, y + 13, 9, GOLD);
+  fresh = 0;
+}
 static void page_title(El*, u32), page_dots(El*);
 static void paint_list(u32 page) {
   static Selection row, top;
@@ -249,7 +296,7 @@ static void paint_list(u32 page) {
   has_values = 0;
   for (int i = 0; i < n; i++)
     if (rows[r[i]].w) has_values = 1;  // settings have a place for a value, choices have none
-  leaf = w >= 0 && !leads_on && !main_list && !has_values;
+  leaf = w >= 0 && !leads_on && !main_list && (!has_values || names_late);
   for (int i = 0; i < n; i++) ranges |= rows[r[i]].span;
   if (ranges) leaf = 1;
   El* m = rows[r[0]].n;
@@ -288,8 +335,8 @@ static void paint_list(u32 page) {
     draw(box(m, LEFT - 17, TOP + (w - from) * PITCH + 4, 4, 27, GOLD, 100));
     fresh = 0;
   }
-  int q = current >= 0 && current != selected ? row_y(current) : -1;
-  if (q >= 0) dot(m, LEFT - 19, q + 13, 9, GOLD);
+  just_left = before >= 0 && before < n && top_before < 0 ? r[before] : -1;
+  if (current >= 0) value_dot(m, current);
   if (n > VISIBLE) {
     int h = VISIBLE * PITCH - 26, g = h * VISIBLE / n;
     draw(box(m, 633, TOP + 4, 2, h, DIM, 55));
