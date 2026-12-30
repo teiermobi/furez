@@ -1,7 +1,6 @@
 import { router, useIsFocused } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { clampIndex } from '../../core/dial';
 import { placeOf } from '../../core/slots';
@@ -10,6 +9,7 @@ import { LookPhoto } from '../../look/LookPhoto';
 import { showLooks, useLooks } from '../../look/looks';
 import { getReady } from '../../look/photos';
 import { useSceneStep, useSceneSwipe, useStage } from '../../look/stage';
+import { THUMB } from '../../look/thumbs';
 import { addStarters, begin, prefer, useApp, useStrings } from '../../state/library';
 import { Dial, type DialName } from '../../ui/Dial';
 import { GlassButton } from '../../ui/Glass';
@@ -31,6 +31,9 @@ const importRecipe = (): void => {
 const newRecipe = (): void => {
   router.push(`/recipe/${begin().id}`);
 };
+const showAll = (): void => {
+  router.push('/recipes');
+};
 
 /** The recipes, on the film dial of the camera: the photo shows what the name at the mark does. */
 export default function Recipes() {
@@ -48,7 +51,7 @@ export default function Recipes() {
     recipes.length,
   );
   const looks = useLooks(settings, wanted);
-  // The dial reports where it came to rest. Only a change from elsewhere moves it: a new recipe, or one that is gone.
+  // The dial says where it goes. Only a change from elsewhere moves it: a new recipe, or one that is gone.
   const shown = useRef({ settings, last: lastRecipe });
   useEffect(() => {
     if (shown.current.settings === settings && shown.current.last === lastRecipe) return;
@@ -63,7 +66,10 @@ export default function Recipes() {
   const swipe = useSceneSwipe(stage, size.width, hint.done);
 
   useEffect(() => {
-    const later = setTimeout(() => void getReady(PHOTO_IDS, [recipePhotoSize(size), size]), GET_READY_MS);
+    const later = setTimeout(
+      () => void getReady(PHOTO_IDS, [recipePhotoSize(size), size, THUMB]),
+      GET_READY_MS,
+    );
     return () => {
       clearTimeout(later);
     };
@@ -79,6 +85,7 @@ export default function Recipes() {
           name: recipe.name,
           prefix: place?.slot,
           faded: place?.changed,
+          film,
           detail: place?.changed ? `${film}, ${t.home.changedSince}` : film,
         };
       }),
@@ -115,21 +122,18 @@ export default function Recipes() {
       {recipes.length > 0 ? (
         <Animated.View key="dial" entering={FadeIn.duration(FADE_MS)} style={StyleSheet.absoluteFill}>
           {/* Up and down turns the dial, sideways changes the photo behind it. */}
-          <GestureDetector gesture={swipe}>
-            <View style={StyleSheet.absoluteFill} collapsable={false}>
-              <Dial
-                names={names}
-                position={looks.position}
-                at={wanted}
-                height={size.height}
-                label={t.home.dial}
-                hint={t.home.dialHint}
-                actions={actions}
-                onRest={come}
-                onOpen={open}
-              />
-            </View>
-          </GestureDetector>
+          <Dial
+            names={names}
+            position={looks.position}
+            at={wanted}
+            height={size.height}
+            beside={swipe}
+            label={t.home.dial}
+            hint={t.home.dialHint}
+            actions={actions}
+            onCome={come}
+            onOpen={open}
+          />
           <View style={[styles.sign, { top: head + TARGET + 14 }]} pointerEvents="none">
             <SceneSign stage={stage} hint={hint.shown ? t.recipe.swipe : undefined} />
           </View>
@@ -140,6 +144,7 @@ export default function Recipes() {
               style={[styles.foot, { bottom: foot }]}
               pointerEvents="box-none"
             >
+              <GlassButton words={t.home.all} label={t.home.all} onPress={showAll} />
               <GlassButton
                 words={t.home.edit}
                 label={t.home.edit}
@@ -189,7 +194,14 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   sign: { position: 'absolute', left: MARGIN, right: MARGIN },
-  foot: { position: 'absolute', left: GLASS_EDGE, right: GLASS_EDGE, alignItems: 'center' },
+  foot: {
+    position: 'absolute',
+    left: GLASS_EDGE,
+    right: GLASS_EDGE,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 14,
+  },
   empty: { flexGrow: 1, justifyContent: 'flex-end', paddingHorizontal: MARGIN },
   emptyText: { marginTop: 8, marginBottom: 28 },
 });

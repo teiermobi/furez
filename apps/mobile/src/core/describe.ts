@@ -17,7 +17,6 @@ export type RowId =
   | 'colorChrome'
   | 'colorChromeBlue'
   | 'whiteBalance'
-  | 'kelvin'
   | 'shift'
   | 'highlight'
   | 'shadow'
@@ -94,11 +93,11 @@ export function rowsOf(settings: RecipeSettings, t: Strings): Row[] {
     row(
       'whiteBalance',
       'whiteBalance.mode',
-      byKelvin ? t.values.byKelvin : t.values.whiteBalance[settings.whiteBalance.mode],
+      // By a temperature, the temperature says it all.
+      byKelvin
+        ? kelvin(settings.whiteBalance.kelvin ?? FIRST_KELVIN, t)
+        : t.values.whiteBalance[settings.whiteBalance.mode],
     ),
-    ...(byKelvin
-      ? [row('kelvin', 'whiteBalance.kelvin', kelvin(settings.whiteBalance.kelvin ?? FIRST_KELVIN, t))]
-      : []),
     { id: 'shift', label: t.values.shiftName, value: shift(settings.whiteBalance, t) },
     ...(priority ? [] : [level('highlight'), level('shadow')]),
     ...(colour ? [level('color')] : []),
@@ -127,8 +126,6 @@ export function neutral(row: RowId, { whiteBalance }: RecipeSettings): Partial<R
       return { dynamicRange: plain.dynamicRange, dynamicRangePriority: plain.dynamicRangePriority };
     case 'whiteBalance':
       return { whiteBalance: { ...whiteBalance, mode: plain.whiteBalance.mode } };
-    case 'kelvin':
-      return { whiteBalance: { ...whiteBalance, kelvin: FIRST_KELVIN } };
     case 'shift':
       return { whiteBalance: { ...whiteBalance, shiftRed: 0, shiftBlue: 0 } };
     case 'tint':

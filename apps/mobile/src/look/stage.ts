@@ -118,14 +118,23 @@ function useGoOver({ ids, centre, turn, told, come }: Stage) {
 
 const TAP_MS = 520;
 
-/** A tap beside the middle of the dots, as on every row of dots of the system. */
-export function useDotsTap(stage: Stage, width: number, { from, to }: { from: number; to: number }) {
+/** A tap beside the middle of the dots, as on every row of dots of the system. What it does elsewhere the page knows. */
+export function useDotsTap(
+  stage: Stage,
+  width: number,
+  { from, to }: { from: number; to: number },
+  elsewhere: () => void,
+) {
   const { turn, told } = stage;
   const goOver = useGoOver(stage);
   return useTapGesture({
     onActivate: ({ x, y }) => {
       'worklet';
-      if (y < from || y > to || Math.abs(x - width / 2) > DOTS_REACH || turn.value !== 0) return;
+      if (y < from || y > to || Math.abs(x - width / 2) > DOTS_REACH) {
+        scheduleOnRN(elsewhere);
+        return;
+      }
+      if (turn.value !== 0) return;
       told.value = withTiming(1, { duration: SHOW_MS, reduceMotion: ReduceMotion.Never });
       scheduleOnRN(tick);
       goOver(x < width / 2 ? -1 : 1, TAP_MS);

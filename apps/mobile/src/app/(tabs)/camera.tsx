@@ -180,7 +180,12 @@ function Page({ page }: { page: CameraPage }) {
             connected ? (
               <>
                 <Button label={c.putBack} disabled={work !== undefined} onPress={() => void recover()} />
-                <Button quiet label={c.leave} disabled={work !== undefined} onPress={() => void leave()} />
+                <Button
+                  kind="quiet"
+                  label={c.leave}
+                  disabled={work !== undefined}
+                  onPress={() => void leave()}
+                />
               </>
             ) : (
               <Button
@@ -228,7 +233,7 @@ function Page({ page }: { page: CameraPage }) {
         <Screen
           title={c.offTitle}
           picture={<CameraDrawing part="switch" waiting />}
-          foot={powerCycle && <Button quiet label={c.simulatedCycle} onPress={powerCycle} />}
+          foot={powerCycle && <Button kind="quiet" label={c.simulatedCycle} onPress={powerCycle} />}
         >
           <Text>{c.offText}</Text>
           <WorkingLine text={c.offWaiting} />
@@ -245,7 +250,9 @@ function Page({ page }: { page: CameraPage }) {
             work === undefined && (
               <>
                 <Button label={c.compare} onPress={() => void compare()} />
-                {error !== undefined && <Button quiet label={c.trialAgain} onPress={() => void tryOut()} />}
+                {error !== undefined && (
+                  <Button kind="quiet" label={c.trialAgain} onPress={() => void tryOut()} />
+                )}
               </>
             )
           }
@@ -378,7 +385,7 @@ function Guide({ seen, notes, stored }: { seen: ReactNode; notes: ReactNode; sto
                 />
               )}
               <Button
-                quiet
+                kind="quiet"
                 label={paired ? c.pairAgain : (busyText(work, t) ?? c.paired)}
                 disabled={work !== undefined}
                 onPress={() => {

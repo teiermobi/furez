@@ -27,6 +27,7 @@ const DRAWINGS = {
   back: [24, 'M14.4 5.2L7.6 12L14.4 18.8'],
   close: [24, 'M6 6L18 18M18 6L6 18'],
   plus: [24, 'M12 5L12 19M5 12L19 12'],
+  minus: [24, 'M5 12L19 12'],
   more: [24, 'M5.5 12L5.51 12M12 12L12.01 12M18.5 12L18.51 12'],
   undo: [24, 'M8.5 5L4.5 9L8.5 13M4.5 9L14 9C17.04 9 19.5 11.46 19.5 14.5C19.5 17.54 17.04 20 14 20L9.5 20'],
 } as const satisfies Record<string, readonly [number, string]>;

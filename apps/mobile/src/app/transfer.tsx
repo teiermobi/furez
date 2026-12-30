@@ -64,7 +64,7 @@ function Transfer({ slot, recipe }: { slot: string; recipe: Recipe }) {
   const foot = running ? undefined : failure !== undefined ? (
     <>
       <Button label={t.common.again} onPress={() => void look()} />
-      <Button quiet label={t.common.back} onPress={goBack} />
+      <Button kind="quiet" label={t.common.back} onPress={goBack} />
     </>
   ) : nothingToDo ? (
     <Button label={t.common.done} onPress={goBack} />

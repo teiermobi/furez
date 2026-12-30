@@ -80,7 +80,7 @@ function Closed() {
         <>
           <Button label={p.connect} disabled={busy} onPress={() => void openPhotos()} />
           {problem === 'NETWORK_DENIED' && (
-            <Button quiet label={p.settings} onPress={() => void Linking.openSettings()} />
+            <Button kind="quiet" label={p.settings} onPress={() => void Linking.openSettings()} />
           )}
         </>
       }
@@ -97,7 +97,7 @@ function Closed() {
 
 function Stop() {
   const t = useStrings();
-  return <Button quiet label={t.common.cancel} onPress={() => void closePhotos()} />;
+  return <Button kind="quiet" label={t.common.cancel} onPress={() => void closePhotos()} />;
 }
 
 function Confirm() {

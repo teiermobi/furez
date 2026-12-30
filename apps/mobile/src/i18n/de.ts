@@ -5,6 +5,7 @@ import {
   FILM_NAMES,
   SETTING_NAMES,
   WHITE_BALANCE_NAMES,
+  type FilmSimulation,
 } from '@frs/domain';
 
 /** Every text of the app in German. English in en.ts has the same shape; a test holds the two together. */
@@ -25,11 +26,12 @@ export const de = {
     edit: 'Bearbeiten',
     emptyTitle: 'Deine Filmrezepte',
     emptyText:
-      'Hier drehst du sie wie am Filmwählrad der Kamera. Das Foto zeigt sofort, was jedes davon macht.',
+      'Ein Wisch, ein Rezept, wie am Filmwählrad der Kamera. Das Foto zeigt sofort, was jedes davon macht.',
     examples: 'Mit drei Beispielen beginnen',
     deleted: (name: string) => `„${name}“ gelöscht`,
     dial: 'Rezeptrad',
     dialHint: 'Nach oben oder unten wischen wechselt das Rezept, doppeltippen öffnet es.',
+    all: 'Alle Rezepte',
     nextScene: 'Nächstes Motiv',
     changedSince: 'seit dem Übertragen geändert',
     of: (at: number, count: number) => `${at} von ${count}`,
@@ -61,6 +63,8 @@ export const de = {
     notesHint: 'Licht, Objektiv, Motiv …',
     unset: 'Offen',
     restore: 'Zurück zum Stand beim Öffnen',
+    less: (setting: string) => `${setting}: weniger`,
+    more: (setting: string) => `${setting}: mehr`,
     saved: (name: string) => `„${name}“ geändert`,
     toCamera: 'Auf die Kamera',
     duplicate: 'Duplizieren',
@@ -72,9 +76,16 @@ export const de = {
   },
   values: {
     films: FILM_NAMES,
+    /** Where all of them stand in two columns. */
+    shortFilms: { eternaBleachBypass: 'Bleach Bypass' } as Partial<Record<FilmSimulation, string>>,
     effects: EFFECT_NAMES,
     grainSizes: { small: 'Klein', large: 'Groß' },
-    whiteBalance: WHITE_BALANCE_NAMES,
+    // Short enough for one of two columns.
+    whiteBalance: {
+      ...WHITE_BALANCE_NAMES,
+      autoWhitePriority: 'Auto Weiß',
+      autoAmbiencePriority: 'Auto Stimmung',
+    },
     dynamicRange: DYNAMIC_RANGE_NAMES,
     priority: DR_PRIORITY_NAMES,
     settings: {
