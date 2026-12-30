@@ -82,6 +82,8 @@ export function PhotoRow({
 const styles = StyleSheet.create({
   row: {
     minHeight: ROW,
+    // Only felt when large letters fill the row.
+    paddingVertical: 7,
     flexDirection: 'row',
     alignItems: 'center',
     paddingLeft: MARGIN - 3,
