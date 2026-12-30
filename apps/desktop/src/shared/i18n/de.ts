@@ -43,7 +43,7 @@ export const de = {
     recipes: 'Rezepte',
     camera: 'Kamera',
     library: { name: 'Meine Rezepte', line: 'Ansehen, ändern, anlegen' },
-    collection: { name: 'Sammlung', line: 'Rezepte von FUREZ zum Übernehmen' },
+    collection: { name: 'Sammlung', line: 'Rezepte von FUREZ' },
     studio: { name: 'Rezept aus Fotos', line: 'Aus Fotos, deren Look du magst, entsteht ein Rezept' },
     transfer: {
       name: 'Rezepte übertragen',

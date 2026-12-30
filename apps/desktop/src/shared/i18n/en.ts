@@ -34,7 +34,7 @@ export const en: Strings = {
     recipes: 'Recipes',
     camera: 'Camera',
     library: { name: 'My recipes', line: 'View, change, create' },
-    collection: { name: 'Collection', line: 'Recipes from FUREZ to add to yours' },
+    collection: { name: 'Collection', line: 'Recipes from FUREZ' },
     studio: { name: 'Recipe from photos', line: 'Turns photos whose look you like into a recipe' },
     transfer: {
       name: 'Transfer recipes',

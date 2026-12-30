@@ -128,7 +128,7 @@ function Place({
         {news && (
           <>
             <span aria-hidden className="size-1.5 rounded-full bg-accent" />
-            <span className="sr-only">{collection.news}</span>
+            <span className="sr-only">, {collection.news}</span>
           </>
         )}
       </span>
