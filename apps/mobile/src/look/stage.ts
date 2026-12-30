@@ -14,6 +14,7 @@ import { prepareTicks, tick } from '../../modules/dial-touch';
 import { landing, wrap } from '../core/scenes';
 import { PHOTO_IDS, type PhotoId } from '../core/stores';
 import { prefer, useApp } from '../state/library';
+import { EDGE } from '../ui/BackEdge';
 
 /** The scenes behind one page, and which of them is seen. The dial and every recipe share the chosen one. */
 export interface Stage {
@@ -74,8 +75,6 @@ export function useStage(open = false): Stage {
 
 /** The finger goes this part of the width for a whole scene. */
 const REACH = 0.8;
-/** The edge belongs to the way back. */
-const EDGE = 24;
 const SHOW_MS = 160;
 const TELL_MS = 1400;
 const HUSH_MS = 500;
@@ -157,6 +156,7 @@ export function useSceneSwipe(stage: Stage, width: number, onSwipe: () => void, 
     enabled,
     activeOffsetX: [-10, 10],
     failOffsetY: [-12, 12],
+    // The edge belongs to the way back.
     hitSlop: { left: -EDGE },
     onActivate: (event) => {
       'worklet';

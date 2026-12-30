@@ -69,7 +69,7 @@ export const Overview = memo(function Overview({
               <Txt
                 allowFontScaling={false}
                 numberOfLines={1}
-                color={COLOR.chalk}
+                color={film.touched ? COLOR.chalk : COLOR.faint}
                 style={[
                   styles.film,
                   {

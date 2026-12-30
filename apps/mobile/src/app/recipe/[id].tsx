@@ -15,7 +15,6 @@ import {
   type ViewInstance,
   type ViewStyle,
 } from 'react-native';
-import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   FadeIn,
   FadeOut,
@@ -43,6 +42,7 @@ import {
   useRecipe,
   useStrings,
 } from '../../state/library';
+import { BackEdge, Edge } from '../../ui/BackEdge';
 import { Head, HeadIcon, useEdges } from '../../ui/Head';
 import { BUTTON, recipeLayout, singleLayout } from '../../ui/layout';
 import { Overview } from '../../ui/Overview';
@@ -51,7 +51,7 @@ import { chooseOwn, ScenePhoto } from '../../ui/ScenePhoto';
 import { goBack } from '../../ui/Screen';
 import { Setting, type Hands } from '../../ui/Setting';
 import { Sheet } from '../../ui/Sheet';
-import { COLOR, FADE_MS, LARGEST_DIAL_TEXT, LARGEST_TEXT, MARGIN, TARGET } from '../../ui/theme';
+import { COLOR, FADE_MS, LARGEST_DIAL_TEXT, LARGEST_TEXT, MARGIN } from '../../ui/theme';
 import { Title, type TitleInstance } from '../../ui/Title';
 import { useOneSetting } from '../../ui/useOneSetting';
 
@@ -348,11 +348,7 @@ function Editor({ recipe }: { recipe: Recipe }) {
         </Part>
       </Quiet>
 
-      {on && (
-        <GestureDetector gesture={one.back}>
-          <View style={[styles.edge, { top: head + TARGET }]} collapsable={false} />
-        </GestureDetector>
-      )}
+      {on ? <Edge gesture={one.back} top={head} /> : <BackEdge onBack={goBack} top={head} />}
 
       {writing && (
         <Pressable
@@ -467,6 +463,5 @@ const styles = StyleSheet.create({
     experimental_backgroundImage:
       'linear-gradient(rgba(0,0,0,0) 0%, rgba(0,0,0,0.14) 25%, rgba(0,0,0,0.4) 52%, rgba(0,0,0,0.7) 80%, rgba(0,0,0,0.8) 100%)',
   },
-  edge: { position: 'absolute', left: 0, bottom: 0, width: 24 },
   button: { position: 'absolute', left: MARGIN, right: MARGIN, height: BUTTON },
 });

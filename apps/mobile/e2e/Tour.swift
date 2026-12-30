@@ -100,6 +100,8 @@ final class Tour: XCTestCase {
     // The mark of the start still lies over the page for a moment, and takes the tap.
     settle(1.5)
     first.tap()
+    settle()
+    if first.exists && first.isHittable { first.tap() }
     _ = dial
     settle()
   }
@@ -137,14 +139,19 @@ final class Tour: XCTestCase {
     XCTAssertEqual("\(nameField.value ?? "")", names[2])
   }
 
-  /// Thirty hard flicks are thirty names. run.sh opens a file with enough recipes from outside.
-  func testFlicks() {
+  /// run.sh opens a file with forty recipes from outside.
+  private func beginWithMany() {
     let accept = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", say("Alle ", "Add all "))).firstMatch
     XCTAssertTrue(accept.waitForExistence(timeout: 60), "fehlt: Übernehmen")
     settle()
     accept.tap()
     _ = dial
     settle(2)
+  }
+
+  /// Thirty hard flicks are thirty names.
+  func testFlicks() {
+    beginWithMany()
     func number() -> Int { Int(stands.prefix { $0 != "," }.filter(\.isNumber)) ?? -1 }
     // The list opens from the dial and leads back to it, standing on the chosen recipe.
     tapWord(say("Alle Rezepte", "All recipes"))
@@ -348,7 +355,7 @@ final class Tour: XCTestCase {
     settle(0.5)
     XCTAssertEqual(number(shadows), "+3")
     // Hard and far beyond the end: the last stop, and nothing runs on.
-    let light = scene
+    let sky = scene
     drag(onScale(shadows, 0.5), 400, 0, .fast)
     settle(0.3)
     XCTAssertEqual(number(shadows), "+4")
@@ -356,7 +363,7 @@ final class Tour: XCTestCase {
     shot("zahl-am-ende")
     // The photo behind it does not mind the scale.
     settle(0.5)
-    XCTAssertEqual(scene, light)
+    XCTAssertEqual(scene, sky)
     onScale(shadows, 4.0 / 12).tap()
     settle(0.4)
     XCTAssertEqual(number(shadows), "0")
@@ -1107,6 +1114,36 @@ final class Tour: XCTestCase {
         find(say("Rezepte", "Recipes")).tap()
         settle(0.6)
       }
+    }
+    settle(1)
+    XCUIDevice.shared.press(.home)
+    settle(3)
+  }
+
+  /// A long row, on the dial and as a list: once while its pictures are being made, and once when they are there.
+  func testFramesList() {
+    beginWithMany()
+    settle(3)
+    let (low, high) = (
+      app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.76)),
+      app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.25))
+    )
+    timed("flicks") {
+      for _ in 0..<8 { drag(low, 0, -320, XCUIGestureVelocity(rawValue: 4000)) }
+    }
+    timed("pull") { drag(low, 0, -330, .slow, hold: 0.2) }
+    let all = place(app.buttons[say("Alle Rezepte", "All recipes")].firstMatch, 0.5, 0.5)
+    timed("list-opens") {
+      all.tap()
+      settle(1.5)
+    }
+    timed("list-first") {
+      for _ in 0..<4 { drag(high, 0, 330, .fast) }
+      for _ in 0..<5 { drag(low, 0, -330, .fast) }
+    }
+    timed("list-again") {
+      for _ in 0..<4 { drag(high, 0, 330, .fast) }
+      for _ in 0..<5 { drag(low, 0, -330, .fast) }
     }
     settle(1)
     XCUIDevice.shared.press(.home)

@@ -7,6 +7,7 @@ import { placeOf } from '../core/slots';
 import { PHOTO_IDS, type PhotoId } from '../core/stores';
 import { THUMB, useThumb } from '../look/thumbs';
 import { prefer, useApp, useStrings } from '../state/library';
+import { BackEdge } from '../ui/BackEdge';
 import { Head, HeadIcon, useEdges } from '../ui/Head';
 import { Press } from '../ui/Press';
 import { goBack } from '../ui/Screen';
@@ -27,7 +28,7 @@ const SCENES = PHOTO_IDS.filter((id) => id !== 'own');
 /** Every recipe at once, to find one. The dial then stands on it. */
 export default function AllRecipes() {
   const t = useStrings();
-  const { foot } = useEdges(true);
+  const { head, foot } = useEdges(true);
   const { fontScale } = useWindowDimensions();
   const recipes = useApp((state) => state.recipes);
   const [start] = useState(() => {
@@ -65,6 +66,7 @@ export default function AllRecipes() {
           indicatorStyle="white"
         />
       </SoftEdges>
+      <BackEdge onBack={goBack} top={head} />
     </View>
   );
 }

@@ -144,7 +144,7 @@ export default function Recipes() {
               style={[styles.foot, { bottom: foot }]}
               pointerEvents="box-none"
             >
-              <GlassButton words={t.home.all} label={t.home.all} onPress={showAll} />
+              {recipes.length > 1 && <GlassButton words={t.home.all} label={t.home.all} onPress={showAll} />}
               <GlassButton
                 words={t.home.edit}
                 label={t.home.edit}

@@ -38,7 +38,7 @@ walk() {
       fi
       case $part in
         testFile) file=morning-walk ;;
-        testFlicks) file=many ;;
+        testFlicks | testFramesList) file=many ;;
         *) file= ;;
       esac
       [ -z "$file" ] || (sleep 20 && xcrun simctl openurl "$id" "file://$out/$file.fujirecipe") &
@@ -51,9 +51,11 @@ walk() {
       }
       [ "$part" != testFilm ] || kill -INT "$film"
       cat "$shots/part.txt" >>"$shots/log.txt"
-      if [ "$part" = testFrames ]; then
-        cp "$(xcrun simctl get_app_container "$id" io.github.teiermobi.furez data)/Documents/frames.json" "$shots"
-      fi
+      case $part in
+        testFrames*)
+          cp "$(xcrun simctl get_app_container "$id" io.github.teiermobi.furez data)/Documents/frames.json" "$shots"
+          ;;
+      esac
     done
   done
 }
