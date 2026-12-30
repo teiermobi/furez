@@ -14,8 +14,10 @@ import {
   planRawRestore,
   planSlotWrite,
   readFsSlots,
+  readUpdateAnswer,
   unexpectedDifferences,
   verifySlot,
+  withoutUpdateAnswer,
   type Clock,
   type FsMap,
   type FsSlot,
@@ -29,6 +31,7 @@ import {
   type SlotWrite,
 } from '@frs/domain';
 import { cameraError, type CameraError } from './errors';
+import type { UpdateLink, UpdateReading } from './update-service';
 import type {
   BackupStore,
   BackupSummary,
@@ -56,6 +59,9 @@ export function inCardReaderMode(usbMode: CameraStatus['usbMode']): boolean {
 }
 
 const SERIAL_VISIBLE_CHARACTERS = 4;
+/** Parts of an update over the cable: the most that fits into a settings file. */
+const LARGEST_PART = 64 * 1024;
+const LEAST_PART = 4 * 1024;
 
 export type Support = { ok: true } | { ok: false; reason: string };
 
@@ -154,10 +160,16 @@ export interface CameraServiceDeps {
  * when anything differs. A journal entry covers the time between first write and confirmed read-back.
  */
 export class CameraService {
-  constructor(private readonly deps: CameraServiceDeps) {}
+  private readonly camera: CameraPort;
+  /** Bodies whose settings were stored before an update since the app was started. */
+  private readonly secured = new Set<string>();
+
+  constructor(private readonly deps: CameraServiceDeps) {
+    this.camera = withoutAnswers(deps.camera);
+  }
 
   async overview(): Promise<Result<CameraOverview | undefined, CameraError>> {
-    const status = await this.deps.camera.status();
+    const status = await this.camera.status();
     if (!status.ok) return status;
     if (!status.value) return ok(undefined);
     return ok(await this.describe(status.value));
@@ -166,7 +178,7 @@ export class CameraService {
   async readCustomSlots(): Promise<Result<CustomSlot[], CameraError>> {
     const overview = await this.requireSupport('readSlots');
     if (!overview.ok) return overview;
-    const slots = await this.deps.camera.readSlots();
+    const slots = await this.camera.readSlots();
     if (!slots.ok) return slots;
     return ok(slots.value.map(toCustomSlot));
   }
@@ -174,7 +186,7 @@ export class CameraService {
   async readFsSlots(): Promise<Result<FsSlot[], CameraError>> {
     const overview = await this.requireSupport('readFs');
     if (!overview.ok) return overview;
-    const file = await this.deps.camera.readSettingsFile();
+    const file = await this.camera.readSettingsFile();
     if (!file.ok) return file;
     const check = checkFsFile(this.deps.fsMap, file.value);
     if (!check.ok)
@@ -191,7 +203,7 @@ export class CameraService {
   async prepareCustomWrite(index: number, recipe: Recipe): Promise<Result<CustomWritePlan, CameraError>> {
     const overview = await this.requireSupport('writeSlots');
     if (!overview.ok) return overview;
-    const slots = await this.deps.camera.readSlots();
+    const slots = await this.camera.readSlots();
     if (!slots.ok) return slots;
     const current = slots.value.find((slot) => slot.index === index);
     if (!current) return err(cameraError('SLOTS_UNAVAILABLE', `C${index} konnte nicht gelesen werden.`));
@@ -220,7 +232,7 @@ export class CameraService {
     if (!overview.ok) return overview;
     const label = this.deps.fsMap.slots[slotIndex];
     if (label === undefined) return err(cameraError('INVALID_PARAMS', `FS${slotIndex + 1} gibt es nicht.`));
-    const file = await this.deps.camera.readSettingsFile();
+    const file = await this.camera.readSettingsFile();
     if (!file.ok) return file;
     const check = checkFsFile(this.deps.fsMap, file.value);
     if (!check.ok)
@@ -299,7 +311,7 @@ export class CameraService {
     if (!safety.ok) return safety;
     const operation = this.operation('restore', backup.createdAt, safety.value.id, overview.value.identity);
     await this.deps.journal.begin(operation);
-    const restored = await this.deps.camera.restoreSettingsFile(backup.settingsFile);
+    const restored = await this.camera.restoreSettingsFile(backup.settingsFile);
     if (!restored.ok) return restored;
     const differences = unexpectedDifferences(this.deps.fsMap, backup.settingsFile, restored.value.after);
     if (differences.length > 0) {
@@ -325,7 +337,7 @@ export class CameraService {
     if (!operation) return err(cameraError('BACKUP_NOT_FOUND', 'Dieser Vorgang ist bereits abgeschlossen.'));
     const backup = await this.deps.backups.load(operation.backupId);
     if (!backup) return err(cameraError('BACKUP_NOT_FOUND', 'Das Backup zu diesem Vorgang fehlt.'));
-    const status = await this.deps.camera.status();
+    const status = await this.camera.status();
     if (!status.ok) return status;
     if (!status.value) return err(cameraError('NO_CAMERA', 'Keine Kamera verbunden.'));
     const identity = await this.identity(status.value);
@@ -348,6 +360,57 @@ export class CameraService {
     await this.deps.journal.finish(operationId);
   }
 
+  /**
+   * The way for a new FUREZ. What is sent is made so that no camera takes it for settings, and the settings as they are
+   * now are stored before the first file goes out.
+   */
+  async forUpdate<T>(
+    work: (link: UpdateLink) => Promise<Result<T, CameraError>>,
+  ): Promise<Result<T, CameraError>> {
+    const overview = await this.requireSupport('restore');
+    if (!overview.ok) return overview;
+    const { identity, unverifiedFirmware, status } = overview.value;
+    // FUREZ is made for this firmware alone, whatever the settings of the app allow for recipes.
+    if (unverifiedFirmware)
+      return err(
+        cameraError(
+          'UNVERIFIED_FIRMWARE',
+          `Die Firmware ${status.firmware} ist für das Schreiben noch nicht geprüft.`,
+        ),
+      );
+    if ((await this.deps.journal.pending()).length > 0)
+      return err(
+        cameraError('OPERATION_PENDING', 'Ein unterbrochener Vorgang wartet auf eine Entscheidung.'),
+      );
+    if (!this.secured.has(identity.serialHash)) {
+      const backup = await this.takeBackup(identity, 'Vor dem Aktualisieren von FUREZ');
+      if (!backup.ok) return backup;
+      this.secured.add(identity.serialHash);
+    }
+    return work({
+      largest: LARGEST_PART,
+      least: LEAST_PART,
+      read: () => this.readForUpdate(),
+      offer: (file) => this.camera.offerSettingsFile(file),
+    });
+  }
+
+  private async readForUpdate(): Promise<Result<UpdateReading, CameraError>> {
+    // The answer is only here: everything else in this class reads past it.
+    const file = await this.deps.camera.readSettingsFile();
+    if (!file.ok) return file;
+    const check = checkFsFile(this.deps.fsMap, file.value);
+    if (!check.ok)
+      return err(
+        cameraError(
+          'INVALID_SETTINGS_FILE',
+          'Die Einstellungsdatei hat ein unbekanntes Format.',
+          check.detail,
+        ),
+      );
+    return ok({ file: withoutUpdateAnswer(file.value), answer: readUpdateAnswer(file.value) });
+  }
+
   private async executeCustomWrite(plan: CustomWritePlan): Promise<Result<WriteOutcome, CameraError>> {
     const ready = await this.readyToWrite(plan);
     if (!ready.ok) return ready;
@@ -365,7 +428,7 @@ export class CameraService {
     const operation = this.operation('customSlot', plan.label, backup.value.id, ready.value);
     await this.deps.journal.begin(operation);
 
-    const written = await this.deps.camera.writeSlot(
+    const written = await this.camera.writeSlot(
       plan.index,
       plan.writes,
       plan.nameChanges ? plan.cameraName : undefined,
@@ -395,7 +458,7 @@ export class CameraService {
   ): Promise<Result<never, CameraError>> {
     let current = after;
     if (!current) {
-      const slots = await this.deps.camera.readSlots();
+      const slots = await this.camera.readSlots();
       current = slots.ok ? slots.value.find((slot) => slot.index === before.index) : undefined;
     }
     const restored = await this.writeBack(
@@ -428,7 +491,7 @@ export class CameraService {
     const writes = planRawRestore(current.values, original.values);
     const name = (original.name ?? '') === (current.name ?? '') ? undefined : (original.name ?? '');
     if (writes.length === 0 && name === undefined) return ok(current);
-    const written = await this.deps.camera.writeSlot(original.index, writes, name);
+    const written = await this.camera.writeSlot(original.index, writes, name);
     if (!written.ok) return written;
     const left = planRawRestore(written.value.after.values, original.values).filter(
       (write) => written.value.after.values[write.code] !== write.value,
@@ -465,7 +528,7 @@ export class CameraService {
     const patched = patchFsSlot(this.deps.fsMap, backup.value.settingsFile, plan.slotIndex, plan.target, {
       name: plan.cameraName,
     }).file;
-    const restored = await this.deps.camera.restoreSettingsFile(patched);
+    const restored = await this.camera.restoreSettingsFile(patched);
     if (!restored.ok) {
       if (restored.error.kind === 'DISCONNECTED' || restored.error.kind === 'NO_CAMERA') return restored;
       return this.rollBackFile(operation, backup.value, restored.error.message);
@@ -509,7 +572,7 @@ export class CameraService {
   }
 
   private async restoreFile(backup: CameraBackup): Promise<Result<true, CameraError>> {
-    const restored = await this.deps.camera.restoreSettingsFile(backup.settingsFile);
+    const restored = await this.camera.restoreSettingsFile(backup.settingsFile);
     if (!restored.ok) return restored;
     const differences = unexpectedDifferences(this.deps.fsMap, backup.settingsFile, restored.value.after);
     if (differences.length > 0) {
@@ -528,7 +591,7 @@ export class CameraService {
     const index = Number(label.replace(/^C/, ''));
     const original = backup.slots.find((slot) => slot.index === index);
     if (!original) return this.restoreFile(backup);
-    const slots = await this.deps.camera.readSlots();
+    const slots = await this.camera.readSlots();
     if (!slots.ok) return slots;
     const current = slots.value.find((slot) => slot.index === index) ?? { index, values: {}, refused: {} };
     const restored = await this.writeBack(original, current);
@@ -558,7 +621,7 @@ export class CameraService {
     identity: CameraIdentity,
     reason: string,
   ): Promise<Result<CameraBackup, CameraError>> {
-    const file = await this.deps.camera.readSettingsFile();
+    const file = await this.camera.readSettingsFile();
     if (!file.ok) {
       return err(
         cameraError(
@@ -568,7 +631,7 @@ export class CameraService {
         ),
       );
     }
-    const slots = await this.deps.camera.readSlots();
+    const slots = await this.camera.readSlots();
     if (!slots.ok) {
       return err(
         cameraError(
@@ -619,7 +682,7 @@ export class CameraService {
 
   /** Connected, right USB mode, known model, and what `need` asks for. Reading never changes the camera. */
   private async requireSupport(need: Need): Promise<Result<CameraOverview, CameraError>> {
-    const status = await this.deps.camera.status();
+    const status = await this.camera.status();
     if (!status.ok) return status;
     const camera = status.value;
     if (!camera) return err(cameraError('NO_CAMERA', 'Keine Kamera verbunden.'));
@@ -719,6 +782,26 @@ export class CameraService {
 export function lensName(lens: string | null | undefined): string | null {
   const name = lens?.trim() ?? '';
   return /^[\x20-\x7E]{1,48}$/.test(name) && !name.includes(',') && !/\d{4}/.test(name) ? name : null;
+}
+
+/** Settings as the camera has them, without what it says about an update: nothing kept, compared or sent holds that. */
+function withoutAnswers(camera: CameraPort): CameraPort {
+  return {
+    status: () => camera.status(),
+    readSlots: () => camera.readSlots(),
+    writeSlot: (index, writes, name) => camera.writeSlot(index, writes, name),
+    offerSettingsFile: (file) => camera.offerSettingsFile(file),
+    readSettingsFile: async () => {
+      const file = await camera.readSettingsFile();
+      return file.ok ? ok(withoutUpdateAnswer(file.value)) : file;
+    },
+    restoreSettingsFile: async (file) => {
+      const report = await camera.restoreSettingsFile(withoutUpdateAnswer(file));
+      if (!report.ok) return report;
+      const { before, after } = report.value;
+      return ok({ before: withoutUpdateAnswer(before), after: withoutUpdateAnswer(after) });
+    },
+  };
 }
 
 /** "1.12.0", "Ver1.12", "01.12" (as over Bluetooth) → "1.12". */

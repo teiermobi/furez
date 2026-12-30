@@ -58,6 +58,11 @@ export interface CameraPort {
   ): Promise<Result<SlotWriteReport, CameraError>>;
   readSettingsFile(): Promise<Result<Uint8Array, CameraError>>;
   restoreSettingsFile(file: Uint8Array): Promise<Result<RestoreReport, CameraError>>;
+  /**
+   * Hands over a file that only looks like settings (a part of an update). The camera refuses it as settings, and that
+   * is no failure: whether the part was kept stands in the next settings file.
+   */
+  offerSettingsFile(file: Uint8Array): Promise<Result<true, CameraError>>;
 }
 
 /** One file on the camera's card, as `media.list` of fuji-bridge reports it. */
@@ -194,6 +199,8 @@ export interface BluetoothPort {
   disconnect(): Promise<void>;
   backup(): Promise<Result<BluetoothBackup, CameraError>>;
   restore(wire: Uint8Array): Promise<Result<true, CameraError>>;
+  /** As `offerSettingsFile` over the cable. `progress` tells which share of it is on the camera, from 0 to 1. */
+  offer(wire: Uint8Array, progress?: (share: number) => void): Promise<Result<true, CameraError>>;
 }
 
 /** zlib, level 6, as the camera packs its settings file. */

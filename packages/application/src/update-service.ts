@@ -1,0 +1,200 @@
+import {
+  arrivedBytes,
+  err,
+  hasArrived,
+  nextPart,
+  ok,
+  readInterfaceFile,
+  rotatingSum,
+  updatePart,
+  updateQuestion,
+  type Result,
+  type UpdateAnswer,
+  type UpdateObstacle,
+} from '@frs/domain';
+import { cameraError, type CameraError } from './errors';
+
+/** A settings file without the answer that lay in it. */
+export interface UpdateReading {
+  file: Uint8Array;
+  answer: UpdateAnswer | undefined;
+}
+
+/** The way to the camera that is open now, over the cable or over Bluetooth. Its service stores a backup first. */
+export interface UpdateLink {
+  /** Bytes of a part: with these it starts, and it never gets below those. */
+  readonly largest: number;
+  readonly least: number;
+  read(): Promise<Result<UpdateReading, CameraError>>;
+  offer(file: Uint8Array, progress: (share: number) => void): Promise<Result<true, CameraError>>;
+}
+
+export type UpdateWay = <T>(
+  work: (link: UpdateLink) => Promise<Result<T, CameraError>>,
+) => Promise<Result<T, CameraError>>;
+
+export interface UpdateProgress {
+  /** Bytes on the camera, those on their way among them. */
+  sent: number;
+  total: number;
+}
+
+export interface UpdateServiceDeps {
+  through: UpdateWay;
+  progress: (progress: UpdateProgress) => void;
+}
+
+/** So many parts in a row may get lost, each half the size of the one before. */
+const LOSSES = 4;
+/** The camera found every part right and the whole wrong: that can happen once. */
+const DAMAGES = 1;
+/** A question that broke off is asked again. */
+const QUESTIONS = 3;
+
+/**
+ * Brings a new FUREZ to a camera whose FUREZ can take one (camera/x-e5/receive.c). Nothing here writes into the
+ * camera's memory: the camera collects the parts, and then a page on its screen asks the photographer. What the camera
+ * says about a transfer counts for nothing, since it refuses every part as settings; only its next settings file tells
+ * what has arrived.
+ */
+export class UpdateService {
+  private stopped = false;
+
+  constructor(private readonly deps: UpdateServiceDeps) {}
+
+  /** Which FUREZ runs on the camera, and how far an update is. A page that was put off there opens again. */
+  ask(): Promise<Result<UpdateAnswer, CameraError>> {
+    return this.deps.through(async (link) => {
+      const asked = await question(link);
+      return asked.ok ? ok(asked.value.answer) : asked;
+    });
+  }
+
+  /** The same without a question: undefined when the camera was switched off since the last one. */
+  look(): Promise<Result<UpdateAnswer | undefined, CameraError>> {
+    return this.deps.through(async (link) => {
+      const reading = await link.read();
+      return reading.ok ? ok(reading.value.answer) : reading;
+    });
+  }
+
+  /** Ends `send` after the part that is on its way. What has arrived stays on the camera until it is switched off. */
+  stop(): void {
+    this.stopped = true;
+  }
+
+  /** Sends what the camera does not have yet. Done when its page is open, or was already answered. */
+  send(update: Uint8Array): Promise<Result<UpdateAnswer, CameraError>> {
+    this.stopped = false;
+    if (!readInterfaceFile(update)?.forFlash)
+      return Promise.resolve(err(cameraError('UPDATE_FILE', 'Diese Datei ist kein FUREZ für die Kamera.')));
+    return this.deps.through((link) => this.deliver(link, update));
+  }
+
+  private async deliver(link: UpdateLink, update: Uint8Array): Promise<Result<UpdateAnswer, CameraError>> {
+    const total = update.length;
+    const asked = await question(link);
+    if (!asked.ok) return asked;
+    let { file, answer } = asked.value;
+    let [size, losses, damages] = [link.largest, 0, 0];
+    for (;;) {
+      if (holds(answer, update)) {
+        this.deps.progress({ sent: total, total });
+        return ok(answer);
+      }
+      if (this.stopped)
+        return err(cameraError('UPDATE_STOPPED', 'Angehalten. In der Kamera hat sich nichts geändert.'));
+      const part = nextPart(answer, update, size);
+      if (!part) return err(incomplete(answer, update));
+      const before = arrivedBytes(answer, update);
+      const progress = (share: number): void => {
+        this.deps.progress({ sent: before + Math.round(part.size * share), total });
+      };
+      progress(0);
+      const sent = await link.offer(updatePart(file, update, part), progress);
+      const read = await link.read();
+      if (!read.ok) return read;
+      // Without an answer the camera was switched off in between: then all of it goes there once more.
+      const after = read.value.answer
+        ? ok({ file: read.value.file, answer: read.value.answer })
+        : await question(link);
+      if (!after.ok) return after;
+      ({ file, answer } = after.value);
+      const arrived = arrivedBytes(answer, update);
+      const damaged = answer.obstacles.includes('damaged');
+      const [obstacle] = answer.obstacles;
+      if (obstacle && !(damaged && damages < DAMAGES)) return err(refusal(obstacle));
+      if (damaged) damages += 1;
+      else if (holds(answer, update) || arrived > before) losses = 0;
+      else {
+        losses += 1;
+        // Less than before: the camera was switched off in between, and the part was not too large.
+        if (arrived === before) size = Math.max(link.least, size / 2);
+        if (losses > LOSSES) return err(sent.ok ? incomplete(answer, update) : sent.error);
+      }
+    }
+  }
+}
+
+/** Whether the camera has all of `update` and has opened its page for it, whatever became of it since. */
+function holds(answer: UpdateAnswer, update: Uint8Array): boolean {
+  return answer.state !== 'none' && answer.sum === rotatingSum(update) && hasArrived(answer, update);
+}
+
+async function question(
+  link: UpdateLink,
+): Promise<Result<{ file: Uint8Array; answer: UpdateAnswer }, CameraError>> {
+  for (let asked = 1; ; asked++) {
+    const before = await link.read();
+    if (!before.ok) return before;
+    const sent = await link.offer(updateQuestion(before.value.file), () => undefined);
+    const after = await link.read();
+    if (!after.ok) return after;
+    const { file, answer } = after.value;
+    if (answer) {
+      const [obstacle] = answer.obstacles.filter((entry) => entry !== 'damaged');
+      return obstacle ? err(refusal(obstacle)) : ok({ file, answer });
+    }
+    if (sent.ok)
+      return err(
+        cameraError(
+          'NO_RECEIVER',
+          'Diese Kamera nimmt FUREZ noch nicht ohne Karte an. Dafür braucht sie einmal Version 1.2 über die SD-Karte.',
+        ),
+      );
+    if (asked >= QUESTIONS) return sent;
+  }
+}
+
+function refusal(obstacle: UpdateObstacle): CameraError {
+  switch (obstacle) {
+    case 'notInMemory':
+      return cameraError(
+        'UPDATE_FROM_CARD',
+        'FUREZ läuft auf dieser Kamera von der Karte. Erst wenn es fest eingebaut ist, geht ein Update ohne Karte.',
+      );
+    case 'noRoom':
+      return cameraError(
+        'UPDATE_NO_ROOM',
+        'Bei der Sprache, die an der Kamera eingestellt ist, bleibt kein Platz für das Update. Stell für das Update eine andere ein und schalte die Kamera aus und wieder ein.',
+      );
+    case 'otherStart':
+      return cameraError(
+        'UPDATE_OTHER_START',
+        'Diese Version muss einmal über die SD-Karte eingebaut werden.',
+      );
+    case 'damaged':
+      return cameraError(
+        'UPDATE_DAMAGED',
+        'Die Kamera hat alles bekommen und nimmt es nicht als FUREZ an. Es wurde nichts eingebaut.',
+      );
+  }
+}
+
+function incomplete(answer: UpdateAnswer, update: Uint8Array): CameraError {
+  return cameraError(
+    'UPDATE_INCOMPLETE',
+    'Es kommt nicht alles in der Kamera an. Schalte sie aus und wieder ein und versuch es noch einmal. Es wurde nichts eingebaut.',
+    `${arrivedBytes(answer, update)} of ${update.length} bytes, state ${answer.state}`,
+  );
+}
