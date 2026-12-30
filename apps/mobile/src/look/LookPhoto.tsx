@@ -22,6 +22,7 @@ export function LookPhoto({
   stage,
   plain,
   names,
+  turning,
   style,
   label,
 }: {
@@ -33,6 +34,8 @@ export function LookPhoto({
   plain?: SharedValue<number>;
   /** How far the names on it go, at the mark and beside it (ui/layout.ts). There it steps back as far as they need. */
   names?: readonly (readonly number[])[];
+  /** 1 steps back behind all of them, 0 only behind the one at the mark. */
+  turning?: SharedValue<number>;
   style?: StyleProp<ViewStyle>;
   label?: string;
 }) {
@@ -65,6 +68,7 @@ export function LookPhoto({
             turn={turn}
             plain={plain}
             names={names}
+            turning={turning}
           />
         </Animated.View>
       )}
@@ -83,6 +87,7 @@ function Developed({
   turn,
   plain,
   names,
+  turning,
 }: {
   pictures: Pictures;
   size: Size;
@@ -91,6 +96,7 @@ function Developed({
   turn: SharedValue<number>;
   plain: SharedValue<number> | undefined;
   names: readonly (readonly number[])[] | undefined;
+  turning: SharedValue<number> | undefined;
 }) {
   // All three are in the canvas at any time: the neighbours wait on the graphics chip before a finger asks for them.
   const before = useDerivedValue(() => images[wrap(centre.value - 1, images.length)] ?? null);
@@ -98,12 +104,16 @@ function Developed({
   const after = useDerivedValue(() => images[wrap(centre.value + 1, images.length)] ?? null);
   const uniforms = useDerivedValue(() => {
     const at = centre.value;
+    const three = [at - 1, at, at + 1].map((one) => lights[wrap(one, lights.length)]);
     return {
       look: shown.value,
-      light: names ? [at - 1, at, at + 1].map((one) => lights[wrap(one, lights.length)] ?? 1) : FULL,
+      light: names ? three.map((light) => light?.names ?? 1) : FULL,
+      markLight: names ? three.map((light) => light?.mark ?? 1) : FULL,
       turn: turn.value,
       plain: plain?.value ?? 0,
       names: names ? [width, height, ...reachAt(names, position.value)] : NOBODY,
+      // A page without names has words all over it.
+      turning: names?.length === 0 ? 1 : (turning?.value ?? 0),
     };
   });
   const scene = (image: SharedValue<SkImage | null>) => (

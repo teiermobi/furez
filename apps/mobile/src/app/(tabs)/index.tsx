@@ -69,6 +69,7 @@ export default function Recipes() {
     recipes.length,
   );
   const looks = useLooks(settings, wanted);
+  const turning = useSharedValue(0);
   // The dial says where it goes. Only a change from elsewhere moves it: a new recipe, or one that is gone.
   const shown = useRef({ settings, last: lastRecipe });
   useEffect(() => {
@@ -169,7 +170,14 @@ export default function Recipes() {
 
   return (
     <View style={styles.page}>
-      <LookPhoto looks={looks} size={size} stage={stage} names={ends} style={StyleSheet.absoluteFill} />
+      <LookPhoto
+        looks={looks}
+        size={size}
+        stage={stage}
+        names={ends}
+        turning={turning}
+        style={StyleSheet.absoluteFill}
+      />
       {!empty ? (
         <Animated.View
           key="dial"
@@ -182,6 +190,7 @@ export default function Recipes() {
           <Dial
             names={names}
             position={looks.position}
+            turning={turning}
             at={wanted}
             height={size.height}
             beside={swipe}

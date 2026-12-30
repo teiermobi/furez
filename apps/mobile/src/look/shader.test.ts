@@ -12,7 +12,7 @@ import {
 import type { CanvasKit } from 'canvaskit-wasm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { mixedAt } from '../core/dial';
-import { BRIGHTEST, LARGE_TEXT, SEEN, SMALL_TEXT } from './legible';
+import { BRIGHTEST, LARGE_TEXT, lightFor, SEEN, SMALL_TEXT } from './legible';
 import { LOOK_SHADER } from './shader';
 import { LOOK_SIZE, lookUniforms, rowsOf } from './uniforms';
 
@@ -47,16 +47,28 @@ const DARK = COLOURS.map((colour): Rgb => [
 
 interface Scene {
   light?: Rgb;
+  /** The same around the name at the mark, for a dial at rest. */
+  markLight?: Rgb;
   turn?: number;
   plain?: number;
   photo?: Rgb[];
   /** The picture is a page with names that go so far to the right, at the mark and beside it. */
   names?: [number, number];
+  /** 1 while the dial turns, 0 at rest. */
+  turning?: number;
 }
 
 function draw(
   look: number[],
-  { light = [1, 1, 1], turn = 0, plain = 0, photo = COLOURS, names }: Scene = {},
+  {
+    light = [1, 1, 1],
+    markLight = light,
+    turn = 0,
+    plain = 0,
+    photo = COLOURS,
+    names,
+    turning = 1,
+  }: Scene = {},
 ): Rgb[] {
   const info = {
     width: SIDE,
@@ -78,7 +90,15 @@ function draw(
     throw new Error(error);
   })!;
   const shader = effect.makeShaderWithChildren(
-    [...look, ...light, turn, plain, ...(names ? [SIDE, SIDE, ...names] : [0, 0, 0, 0])],
+    [
+      ...look,
+      ...light,
+      ...markLight,
+      turn,
+      plain,
+      ...(names ? [SIDE, SIDE, ...names] : [0, 0, 0, 0]),
+      turning,
+    ],
     photos,
   );
   const surface = kit.MakeSurface(SIDE, SIDE)!;
@@ -235,22 +255,71 @@ describe('the shader', () => {
     for (const filmSimulation of FILM_SIMULATIONS)
       for (const photo of [white, COLOURS])
         for (const turn of [0, 0.5, 1])
-          // Short names, and the longest there can be.
-          for (const names of [
-            [0.6, 0.46],
-            [0.93, 0.72],
-          ] as [number, number][]) {
-            const look = lookUniforms(recipe({ filmSimulation, highlight: 4, shadow: -2, color: 4 }));
-            const drawn = draw(look, { light, photo, turn, names });
-            const told = `${filmSimulation} ${turn} ${names.join()}`;
-            const [atMark, beside] = names;
-            expect(least(drawn, chalk, 1, atMark, [0.46, 0.54]), told).toBeGreaterThan(LARGE_TEXT);
-            expect(least(drawn, chalk, SEEN[1]!, beside, [0.3, 0.7]), told).toBeGreaterThan(LARGE_TEXT);
-            expect(least(drawn, chalk, SEEN[2]!, beside, [0.24, 0.76]), told).toBeGreaterThan(LARGE_TEXT);
-            expect(least(drawn, gold, 1, 0.3, [0.46, 0.54]), told).toBeGreaterThan(LARGE_TEXT);
-            // The film simulation, small under the name at the mark.
-            expect(least(drawn, chalk, 1, 0.46, [0.52, 0.58]), told).toBeGreaterThan(SMALL_TEXT);
-          }
+          for (const turning of [0, 0.5, 1])
+            // Short names, and the longest there can be.
+            for (const names of [
+              [0.6, 0.46],
+              [0.93, 0.72],
+            ] as [number, number][]) {
+              const look = lookUniforms(recipe({ filmSimulation, highlight: 4, shadow: -2, color: 4 }));
+              const drawn = draw(look, { light, photo, turn, names, turning });
+              const told = `${filmSimulation} ${turn} ${turning} ${names.join()}`;
+              const [atMark, beside] = names;
+              // At rest, while it turns and on the way from one to the other.
+              expect(least(drawn, chalk, 1, atMark, [0.46, 0.54]), told).toBeGreaterThan(LARGE_TEXT);
+              expect(least(drawn, gold, 1, 0.3, [0.46, 0.54]), told).toBeGreaterThan(LARGE_TEXT);
+              // The film simulation, small under the name at the mark.
+              expect(least(drawn, chalk, 1, 0.46, [0.52, 0.58]), told).toBeGreaterThan(SMALL_TEXT);
+              if (turning < 1) continue;
+              expect(least(drawn, chalk, SEEN[1]!, beside, [0.3, 0.7]), told).toBeGreaterThan(LARGE_TEXT);
+              expect(least(drawn, chalk, SEEN[2]!, beside, [0.24, 0.76]), told).toBeGreaterThan(LARGE_TEXT);
+            }
+  });
+
+  it('steps back only around the name at the mark while the dial rests', () => {
+    const look = lookUniforms(recipe({}));
+    // The brightest there can be, measured as such.
+    const photo = COLOURS.map((): Rgb => [1, 1, 1]);
+    const most = lightFor(1);
+    const lit = (names: [number, number], turning: number) =>
+      draw(look, { light: [most, most, most], photo, names, turning }).map(luminance);
+    /** The pixel at a place given in parts of the page. */
+    const at = (drawn: number[], x: number, y: number): number =>
+      drawn[Math.floor(y * SIDE) * SIDE + Math.floor(x * SIDE)]!;
+    const short: [number, number] = [0.5, 0.46];
+    const rests = lit(short, 0);
+    const open = at(rests, 0.98, 0.02);
+    // Two names further there is nothing left of it, nor at the other end of the page.
+    for (const [x, y] of [
+      [0.1, 0.02],
+      [0.1, 0.24],
+      [0.1, 0.84],
+      [0.98, 0.98],
+    ] as const)
+      expect(at(rests, x, y) / open).toBeGreaterThan(0.93);
+    expect(at(rests, 0.1, 0.5) / open).toBeLessThan(0.5);
+    // It goes as far as the name.
+    expect(at(rests, 0.8, 0.5)).toBeGreaterThan(at(lit([0.93, 0.72], 0), 0.8, 0.5));
+    // Nobody sees where it ends: from the mark on it only ever gets brighter, a little at a time.
+    for (const way of [
+      rests.filter((_, index) => Math.floor(index / SIDE) === SIDE / 2),
+      rests.filter((_, index) => index % SIDE === 2 && index / SIDE > SIDE / 2),
+    ])
+      for (const [step, light] of way.entries())
+        if (step > 0) {
+          expect(light / way[step - 1]!).toBeGreaterThan(0.95);
+          expect(light / way[step - 1]!).toBeLessThan(1.5);
+        }
+    // While it turns less light is left behind the other names, and from one to the other nothing jumps.
+    const steps = 10;
+    let before = rests;
+    for (let step = 1; step <= steps; step += 1) {
+      const now = lit(short, step / steps);
+      for (const [index, light] of now.entries())
+        expect(Math.abs(light - before[index]!), `${step} ${index}`).toBeLessThan(0.05);
+      before = now;
+    }
+    expect(at(before, 0.1, 0.24)).toBeLessThan(0.6 * at(rests, 0.1, 0.24));
   });
 
   it('leaves a dark photo its light, and gives it back where no name stands', () => {
@@ -259,7 +328,10 @@ describe('the shader', () => {
     const names: [number, number] = [0.6, 0.46];
     const dark = { light: [BRIGHTEST, BRIGHTEST, BRIGHTEST] as Rgb, photo: grey(0.12) };
     const without = draw(look, dark);
-    expect(furthest(draw(look, { ...dark, names }), (colour) => colour, without)).toBeLessThan(0.02);
+    for (const turning of [0, 0.5, 1])
+      expect(furthest(draw(look, { ...dark, names, turning }), (colour) => colour, without)).toBeLessThan(
+        0.02,
+      );
     const row = draw(look, { light: [0.4, 0.4, 0.4], photo: grey(0.5), names })
       .slice(0, SIDE)
       .map(luminance);

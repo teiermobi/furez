@@ -1,11 +1,25 @@
 /*
  * Names stand on the photo without a box and without a shadow. So the photo steps back where they stand, softly and just
  * as far as the writing needs, and keeps its light everywhere else: the look of a recipe is what the page is about.
+ * While the dial turns that is behind all of the names. At rest only the one at the mark matters.
  */
 
-/** How clearly a name is seen: at the mark, beside it, one further, and then not at all. */
-export const SEEN = [1, 0.78, 0.62, 0];
-export const SEEN_SMALL = [1, 0.78, 0, 0];
+/** How clearly a name is seen while the dial turns: at the mark, beside it, one further, and then not at all. */
+export const SEEN = [1, 0.78, 0.62];
+/** The same at rest: the others are there, and leave the photo alone. */
+export const SEEN_AT_REST = [1, 0.5, 0.24];
+
+/** How clearly a name is seen `away` from the mark, from rest (0) to turning (1). A small phone has room for less. */
+export function seenAt(away: number, turning: number, small: boolean): number {
+  'worklet';
+  const before = Math.floor(away);
+  const at = (names: number): number => {
+    if (small && names > 1) return 0;
+    const rests = SEEN_AT_REST[names] ?? 0;
+    return rests + ((SEEN[names] ?? 0) - rests) * turning;
+  };
+  return at(before) + (at(before + 1) - at(before)) * (away - before);
+}
 
 /** What WCAG asks of large text, and of the small line under the name at the mark. */
 export const LARGE_TEXT = 3;

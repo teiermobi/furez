@@ -16,8 +16,8 @@ import { lookUniforms } from './uniforms';
 
 /** A small photo in a list, in points. */
 export const THUMB: Size = { width: 98, height: 74 };
-/** Light, turn, plain and names of the shader: one photo, developed. */
-const STILL = [1, 1, 1, 0, 0, 0, 0, 0, 0];
+/** What the shader takes beside a look (LOOK_SHADER): one photo, developed. */
+const STILL = [1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0];
 const QUALITY = 88;
 /** More than anyone has recipes. They are a few kilobytes each. */
 const MOST = 300;

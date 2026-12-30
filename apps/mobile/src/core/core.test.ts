@@ -8,7 +8,17 @@ import { de } from '../i18n/de';
 import { en } from '../i18n/en';
 import { languageOf } from '../i18n/strings';
 import { cover } from '../look/cover';
-import { asLetters, BRIGHTEST, brightnessOf, LEFT, lightFor, reachAt } from '../look/legible';
+import {
+  asLetters,
+  BRIGHTEST,
+  brightnessOf,
+  LEFT,
+  lightFor,
+  reachAt,
+  SEEN,
+  SEEN_AT_REST,
+  seenAt,
+} from '../look/legible';
 import { nameEnds } from '../ui/layout';
 import { fromBase64, toBase64 } from './base64';
 import { changeRows, kelvin, moment, neutral, rowsOf, signed, valueText } from './describe';
@@ -138,6 +148,26 @@ describe('names on a photo', () => {
     }
     // Without a recipe the page has words from one side to the other.
     expect(reachAt([], 0)).toEqual([1, 1]);
+  });
+
+  it('shows the others clearly while the dial turns, and quietly at rest', () => {
+    const row = (turning: number, small = false) =>
+      [0, 1, 2, 3, 4].map((away) => seenAt(away, turning, small));
+    expect(row(1)).toEqual([...SEEN, 0, 0]);
+    expect(row(0)).toEqual([...SEEN_AT_REST, 0, 0]);
+    // On the way there, too, the one at the mark stays as it is, and each is quieter than the one before.
+    const [mark, beside, further] = row(0.5) as [number, number, number];
+    expect(mark).toBe(1);
+    expect(beside).toBeCloseTo((SEEN[1]! + SEEN_AT_REST[1]!) / 2);
+    expect(further).toBeLessThan(beside);
+    // A small phone has room for one on each side.
+    for (const turning of [0, 0.5, 1]) expect(row(turning, true)).toEqual([1, row(turning)[1], 0, 0, 0]);
+    // Between two places as well, and nothing jumps.
+    for (const turning of [0, 0.5, 1])
+      for (let away = 0.02; away < 4; away += 0.02)
+        expect(Math.abs(seenAt(away, turning, false) - seenAt(away - 0.02, turning, false))).toBeLessThan(
+          0.02,
+        );
   });
 
   it('gives an accent as much chalk as its letters need, and gold none', () => {

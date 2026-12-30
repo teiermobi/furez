@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import {
   GestureDetector,
@@ -8,17 +8,21 @@ import {
 } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
+  Easing,
   interpolate,
+  ReduceMotion,
   useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
+  withDelay,
   withSpring,
+  withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { prepareTicks, tick } from '../../modules/dial-touch';
 import { clampIndex, DECIDED, DETENT, follow, restingName, upright, type Grip } from '../core/dial';
-import { asLetters, SEEN, SEEN_SMALL } from '../look/legible';
+import { asLetters, seenAt } from '../look/legible';
 import type { Sideways } from '../look/stage';
 import { ASIDE, NAME_ROOM, nameSize } from './layout';
 import { Mark } from './Press';
@@ -46,6 +50,12 @@ const AROUND = 5;
 const TICK_PAUSE = 70;
 /** After so long (ms) without a movement a finger stands still. */
 const STILL_MS = 80;
+/** While the dial turns all names are clear, and for a moment after it: whoever swipes on sees no flicker. */
+const CLEAR_MS = 140;
+const STAYS_MS = 250;
+const QUIET_MS = 520;
+/** This close to a name (in names) the dial has come to rest: the spring goes on where nobody sees it. */
+const THERE = 0.01;
 /** The spring takes a flick over at its own speed, up to where it would swing beyond the name. */
 const TAKES_OVER = Math.sqrt(DETENT.stiffness);
 
@@ -54,16 +64,18 @@ export const lettersOf = ({ name, prefix }: Pick<DialName, 'name' | 'prefix'>): 
   name.length + (prefix === undefined ? 0 : prefix.length + 1);
 
 /** From one name to the next. */
-const spacingOf = (height: number): number => (height < 700 ? 84 : 96);
+const spacingOf = (small: boolean): number => (small ? 84 : 96);
 
 /**
  * The film dial of the camera interface: the names turn behind a mark that stays. One swipe is one recipe, however hard
  * it was, and nothing goes on once the finger has left (core/dial.ts). The photo reads the place from `position`; names
- * and photo move on the UI thread. React hears where the dial goes as soon as that is clear.
+ * and photo move on the UI thread. React hears where the dial goes as soon as that is clear. `turning` goes to 1 while
+ * the dial turns, and back to 0 once it has come to rest.
  */
 export function Dial({
   names,
   position,
+  turning,
   at,
   height,
   beside,
@@ -76,6 +88,8 @@ export function Dial({
   names: readonly DialName[];
   /** Whoever changes the names also puts it on the right one. */
   position: SharedValue<number>;
+  /** Only the dial changes it. */
+  turning: SharedValue<number>;
   /** The name at the mark, or the one it is on its way to. */
   at: number;
   /** The mark stands in the middle of it. */
@@ -90,21 +104,48 @@ export function Dial({
   hint: string;
 }) {
   const count = names.length;
-  const spacing = spacingOf(height);
+  const small = height < 700;
+  const spacing = spacingOf(small);
   const aim = useSharedValue(at);
   useEffect(() => {
     aim.value = at;
   }, [at, aim, names]);
+
+  // Clear or quiet, it goes on from what is seen now. A fade is no motion.
+  const comesToRest = useSharedValue(false);
+  const nowTurns = (): void => {
+    'worklet';
+    comesToRest.value = false;
+    turning.value = withTiming(1, { duration: CLEAR_MS, reduceMotion: ReduceMotion.Never });
+  };
+  useAnimatedReaction(
+    () => comesToRest.value && Math.abs(position.value - aim.value) < THERE,
+    (rests) => {
+      if (!rests) return;
+      comesToRest.value = false;
+      turning.value = withDelay(
+        STAYS_MS,
+        withTiming(0, {
+          duration: QUIET_MS,
+          easing: Easing.inOut(Easing.quad),
+          reduceMotion: ReduceMotion.Never,
+        }),
+        ReduceMotion.Never,
+      );
+    },
+  );
 
   const go = (to: number, namesPerSecond = 0): void => {
     'worklet';
     const way = to - position.value;
     aim.value = to;
     const fastest = TAKES_OVER * Math.abs(way);
+    nowTurns();
     position.value = withSpring(to, {
       ...DETENT,
       velocity: Math.max(-fastest, Math.min(fastest, way * namesPerSecond > 0 ? namesPerSecond : 0)),
     });
+    comesToRest.value = true;
     scheduleOnRN(onCome, to);
   };
 
@@ -145,6 +186,7 @@ export function Dial({
         return;
       }
       moved.value = Date.now();
+      nowTurns();
       cancelAnimation(position);
       grip.value = {
         from: clampIndex(Math.round(aim.value), count),
@@ -204,16 +246,15 @@ export function Dial({
 
   const row = useAnimatedStyle(() => ({ transform: [{ translateY: -position.value * spacing }] }), [spacing]);
 
-  const step = useCallback(
-    (by: number): void => {
-      const to = clampIndex(at + by, count);
-      if (to === at) return;
-      aim.value = to;
-      position.value = withSpring(to, DETENT);
-      onCome(to);
-    },
-    [at, count, aim, position, onCome],
-  );
+  const step = (by: number): void => {
+    const to = clampIndex(at + by, count);
+    if (to === at) return;
+    aim.value = to;
+    nowTurns();
+    position.value = withSpring(to, DETENT);
+    comesToRest.value = true;
+    onCome(to);
+  };
   const said = names[clampIndex(at, count)];
   const first = Math.max(0, middle - AROUND);
   return (
@@ -247,9 +288,10 @@ export function Dial({
               name={name}
               index={first + seat}
               position={position}
+              turning={turning}
               marked={first + seat === middle}
               top={(first + seat) * spacing}
-              seen={height < 700 ? SEEN_SMALL : SEEN}
+              small={small}
             />
           ))}
         </Animated.View>
@@ -265,21 +307,23 @@ const Name = memo(function Name({
   name: { name, prefix, faded, film },
   index,
   position,
+  turning,
   marked,
   top,
-  seen,
+  small,
 }: {
   name: DialName;
   index: number;
   position: SharedValue<number>;
+  turning: SharedValue<number>;
   marked: boolean;
   top: number;
-  seen: readonly number[];
+  small: boolean;
 }) {
   const accent = useAccent();
   const fontSize = nameSize(lettersOf({ name, prefix }));
   const clear = useAnimatedStyle(() => ({
-    opacity: interpolate(Math.abs(index - position.value), [0, 1, 2, 3], [...seen], 'clamp'),
+    opacity: seenAt(Math.abs(index - position.value), turning.value, small),
   }));
   const grown = useAnimatedStyle(() => ({
     transform: [{ scale: interpolate(Math.abs(index - position.value), [0, 1], [1, ASIDE], 'clamp') }],
