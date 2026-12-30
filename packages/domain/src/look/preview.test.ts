@@ -47,6 +47,64 @@ describe('the preview of a recipe', () => {
     ).toBe(0.82);
   });
 
+  it('keeps the darkest places neutral when the shadows are lifted', () => {
+    // Dark leaves: one step of green in 255. Lifted, they must not turn into red, blue or violet blotches.
+    const lifted: Partial<RecipeSettings>[] = [
+      { filmSimulation: 'astia', shadow: -0.5, whiteBalance: { mode: 'auto', shiftRed: 1, shiftBlue: -1 } },
+      {
+        filmSimulation: 'proNegStd',
+        shadow: -1,
+        whiteBalance: { mode: 'autoWhitePriority', shiftRed: 1, shiftBlue: -1 },
+      },
+      { filmSimulation: 'eterna', shadow: -2, whiteBalance: { mode: 'shade', shiftRed: 5, shiftBlue: -5 } },
+      {
+        filmSimulation: 'proNegStd',
+        shadow: -2,
+        whiteBalance: { mode: 'incandescent', shiftRed: -4, shiftBlue: 6 },
+      },
+    ];
+    for (const change of lifted)
+      for (const input of [
+        [0, 0, 0],
+        [0, 1, 0],
+        [2, 1, 0],
+        [0, 1, 3],
+        [3, 4, 2],
+      ]) {
+        const seen = look(change, input.map((step) => step / 255) as unknown as Rgb);
+        expect(spread(seen) * 255, `${change.filmSimulation!} ${String(input)}`).toBeLessThan(16);
+        // They are lifted all the same.
+        expect(Math.min(...seen) * 255).toBeGreaterThan(8);
+      }
+  });
+
+  it('goes evenly from black into the shadows', () => {
+    const settings: Partial<RecipeSettings> = {
+      filmSimulation: 'eterna',
+      shadow: -2,
+      whiteBalance: { mode: 'shade', shiftRed: 3, shiftBlue: -3 },
+    };
+    let before = look(settings, [0, 0, 0]);
+    for (let step = 1; step <= 80; step += 1) {
+      const now = look(settings, [step / 255, step / 255, step / 255]);
+      for (const channel of [0, 1, 2] as const) {
+        const rise = (now[channel] - before[channel]) * 255;
+        expect(rise, `${String(step)}, channel ${String(channel)}`).toBeGreaterThanOrEqual(-0.01);
+        expect(rise).toBeLessThan(4);
+      }
+      before = now;
+    }
+  });
+
+  it('warms and cools everything that is not dark as before', () => {
+    const { whiteBalance } = lookParameters({
+      ...structuredClone(DEFAULT_SETTINGS),
+      whiteBalance: { mode: 'shade', shiftRed: 1, shiftBlue: 0 },
+    });
+    const grey = look({ whiteBalance: { mode: 'shade', shiftRed: 1, shiftBlue: 0 } }, [0.45, 0.45, 0.45]);
+    expect(grey[0] - grey[2]).toBeCloseTo(whiteBalance[0] - whiteBalance[2], 2);
+  });
+
   it('knows how much grain to draw', () => {
     const grain = (strength: 'off' | 'weak' | 'strong', size: 'small' | 'large') =>
       grainOf({ ...structuredClone(DEFAULT_SETTINGS), grain: { strength, size } });

@@ -37,14 +37,24 @@ const COLOURS = coloursOf([7, 31, 101]);
 /** The photos before and after it. */
 const BEFORE = coloursOf([13, 53, 5]);
 const AFTER = coloursOf([91, 3, 29]);
+/** The deepest shadows, where a lifted recipe has the most to do. */
+const DARK = COLOURS.map((colour): Rgb => [
+  Math.round(colour[0] * 12) / 255,
+  Math.round(colour[1] * 12) / 255,
+  Math.round(colour[2] * 12) / 255,
+]);
 
 interface Scene {
   light?: Rgb;
   turn?: number;
   plain?: number;
+  photo?: Rgb[];
 }
 
-function draw(look: number[], { light = [1, 1, 1], turn = 0, plain = 0 }: Scene = {}): Rgb[] {
+function draw(
+  look: number[],
+  { light = [1, 1, 1], turn = 0, plain = 0, photo = COLOURS }: Scene = {},
+): Rgb[] {
   const info = {
     width: SIDE,
     height: SIDE,
@@ -52,7 +62,7 @@ function draw(look: number[], { light = [1, 1, 1], turn = 0, plain = 0 }: Scene 
     alphaType: kit.AlphaType.Unpremul,
     colorSpace: kit.ColorSpace.SRGB,
   };
-  const photos = [BEFORE, COLOURS, AFTER].map((colours) => {
+  const photos = [BEFORE, photo, AFTER].map((colours) => {
     const pixels = new Uint8Array(SIDE * SIDE * 4);
     colours.forEach((colour, index) => {
       pixels.set([...colour.map((channel) => Math.round(channel * 255)), 255], index * 4);
@@ -122,6 +132,18 @@ describe('the shader', () => {
       expect(furthest(draw(lookUniforms(settings)), lookTransform(settings)), filmSimulation).toBeLessThan(
         CLOSE,
       );
+    }
+  });
+
+  it('shows the deepest shadows as the domain works them out', () => {
+    for (const filmSimulation of FILM_SIMULATIONS) {
+      const settings = recipe({
+        filmSimulation,
+        shadow: -2,
+        whiteBalance: { mode: 'shade', shiftRed: 4, shiftBlue: -4 },
+      });
+      const drawn = draw(lookUniforms(settings), { photo: DARK });
+      expect(furthest(drawn, lookTransform(settings), DARK), filmSimulation).toBeLessThan(CLOSE);
     }
   });
 

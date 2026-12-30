@@ -22,7 +22,7 @@ float hash(float2 p) {
 }
 
 float3 develop(float3 c, float4 k0, float4 k1, float4 k2, float4 k3, float4 k4, float4 k5, float4 k6) {
-  c += k1.xyz;
+  c += k1.xyz * min(1.0, dot(c, float3(0.2126, 0.7152, 0.0722)) / 0.25);
 
   float chroma = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
   if (k0.x < 1.0 && chroma > 0.08) {
@@ -47,7 +47,8 @@ float3 develop(float3 c, float4 k0, float4 k1, float4 k2, float4 k3, float4 k4, 
     target = 0.68 + (target - 0.68) * k3.y;
   }
   target = clamp(target, 0.0, 1.0);
-  c *= l > 0.001 ? target / l : 1.0;
+  float scale = l > 0.001 ? min(target / l, 2.5) : 2.5;
+  c = c * scale + (target - l * scale);
 
   float shadows = clamp((0.5 - target) * 2.0, 0.0, 1.0);
   float highlights = clamp((target - 0.5) * 2.0, 0.0, 1.0);
