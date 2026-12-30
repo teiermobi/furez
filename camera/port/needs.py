@@ -662,7 +662,7 @@ class Collector:
                 whole.append((first, last))
         self.last_bits(source, sources, found)
         for match in re.finditer(
-            rf"\b({HEX}) \+ (?:\(\w+\) ?)?\w+(?: - ({HEX}))?", code
+            rf"(?<!\* )\b({HEX}) \+ (?:\(\w+\) ?)?[a-z_]\w*(?: - ({HEX}))?", code
         ):
             if match.start(1) in spots:
                 first = number(match[1])

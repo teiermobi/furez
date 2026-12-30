@@ -9,6 +9,7 @@ drawing templates that use it. One way alone is not enough: such an answer count
 import bisect
 import collections
 import difflib
+import functools
 import itertools
 import pathlib
 import re
@@ -24,6 +25,7 @@ from needs import Collector, Group, Need
 
 ELEMENT = 0x68  # size of the template of an element (x-e5/element.h)
 IMAGE_TYPES, TEXT_TYPES = (13, 14), (15, 80)
+NEAR = 0x4000  # templates further away belong to another group
 FIELDS = {
     "x": 0x1C,
     "y": 0x1E,
@@ -72,6 +74,7 @@ class GroupResult(NamedTuple):
     missing: list[int]
     changed: list[ChangedElement]
     new: list[int]
+    strays: list[int]  # between the limits in one image only
 
 
 class MenuChange(NamedTuple):
@@ -237,6 +240,7 @@ class Resolver:
             self.templates(self.ours, low, high),
             self.templates(self.other, first, last),
         )
+        self.all_templates = rest
         ours = [address for address in rest[0] if address not in self.elements]
         other = [address for address in rest[1] if address not in taken]
         known = longest_rising(sorted(self.elements.items()))
@@ -1130,17 +1134,17 @@ class Resolver:
         value = high - (after - address)
         if value <= low < high:
             value = low + min(address - before, max(1, (high - low) // 2))
-        # What is on the wrong side of it now?
+        # What is on the wrong side of it now? Further away only if it is near there too: else its group has moved.
+        reach = NEAR // ELEMENT if screens else 30
+        first = max(0, at - reach)
         wrong = [
             one
-            for one in places[max(0, at - 30) : at]
-            if leads[one] >= value and address - one < 0x4000
+            for place, one in enumerate(places[first : at + reach], first)
+            if abs(one - address) < NEAR
+            and (one < address) != (leads[one] < value)
+            and (abs(place - at) <= 30 or abs(leads[one] - value) < NEAR)
         ]
-        wrong += [
-            one
-            for one in places[at : at + 30]
-            if leads[one] < value and one - address < 0x4000
-        ]
+        wrong = wrong or (self.wrong_names(address, value) if screens else [])
         if wrong:
             some = ", ".join(f"{one:#x}" for one in wrong[:4])
             return Found(
@@ -1159,6 +1163,35 @@ class Resolver:
             )
         ways = ["what lies before it", "what lies behind it"]
         return Found(self.state(address, value, ways), value, tuple(ways))
+
+    @functools.cached_property
+    def named_templates(self) -> list[tuple[int, int]]:
+        """Templates with a text whose name only one template has, in both images: these belong together for certain."""
+        found = []
+        for side, one in enumerate((self.ours, self.other)):
+            kinds = {self.types.get(kind) if side else kind for kind in TEXT_TYPES}
+            names = collections.defaultdict(list)
+            for address in self.all_templates[side]:
+                name = self.names[side]["text"].get(one.word(address + 8))
+                if name and one.word(address + 0x18) in kinds:
+                    names[name].append(address)
+            found.append({
+                name: rows[0] for name, rows in names.items() if len(rows) == 1
+            })
+        return sorted(
+            (found[0][name], found[1][name])
+            for name in found[0].keys() & found[1].keys()
+        )
+
+    def wrong_names(self, address: int, value: int) -> list[int]:
+        """Of those near this place in both images: which are before it here and behind it there, or the other way?"""
+        return [
+            one
+            for one, there in self.named_templates
+            if abs(one - address) < NEAR
+            and abs(there - value) < NEAR
+            and (one < address) != (there < value)
+        ]
 
     # Memory
 
@@ -1389,6 +1422,12 @@ class Resolver:
         ]
         if all(one.state == "gone" for one in (found, *(one for _, one in others))):
             return found._replace(last=NOWHERE)
+        if found.state == "gone":
+            left = sum(one.state != "gone" for _, one in others)
+            return Found(
+                "missing",
+                note=f"it does not exist there, but {left} of the {len(others)} behind it do",
+            )
         apart = [value for value, one in others if one.value != value + shift]
         if apart:
             return Found(
@@ -1991,7 +2030,14 @@ class Resolver:
         missing = [
             address for address in self.only[0] if group.first <= address < group.end
         ]
-        return GroupResult(last - first, missing, changed, new)
+        strays = [
+            one
+            for one, there in {**self.elements, **dict(self.named_templates)}.items()
+            if start
+            and end
+            and (group.first <= one < group.end) != (start <= there < end)
+        ]
+        return GroupResult(last - first, missing, changed, new, sorted(strays))
 
 
 def resolve(ours: pathlib.Path, other: pathlib.Path, collected: Collector) -> Resolver:

@@ -108,7 +108,9 @@ def rules(resolver: Resolver) -> list[dict[str, Any]]:
             "line": group.line,
             "feature": group.feature,
             "templates": result.count,
-            "differs": bool(result.missing or result.changed or result.new),
+            "differs": bool(
+                result.missing or result.changed or result.new or result.strays
+            ),
             "changed": [
                 {
                     "address": hexadecimal(one.ours),
@@ -119,6 +121,7 @@ def rules(resolver: Resolver) -> list[dict[str, Any]]:
             ],
             "gone": [hexadecimal(one) for one in result.missing],
             "new": [hexadecimal(one) for one in result.new],
+            "strays": [hexadecimal(one) for one in result.strays],
         }
         for group, result in resolver.groups
     ]

@@ -254,17 +254,18 @@ def open_rules(data: dict[str, Any]) -> list[str]:
         ]
     lines += [
         "The firmware draws every element from a template. A rule of the interface is for a group of them and often tests the position.",
-        "Compare each rule with the new positions; `addresses.json` has every single template.",
+        "Compare each rule with the new positions; `addresses.json` has every single template. In or out are those that the rule meets",
+        "in one of both firmwares only, because they have moved past one of its limits.",
         "",
-        "| Rule | Feature | Templates | Changed | Gone | New | Decision |",
-        "| --- | --- | ---: | --- | ---: | ---: | --- |",
+        "| Rule | Feature | Templates | Changed | Gone | New | In or out | Decision |",
+        "| --- | --- | ---: | --- | ---: | ---: | ---: | --- |",
     ]
     for rule in sorted(
         changed, key=lambda rule: (rank(rule["feature"]), rule["file"], rule["line"])
     ):
         lines.append(
             f"| {rule['file']}:{rule['line']} | {rule['feature']} | {rule['templates']} | {shifts(rule)} | {len(rule['gone']) or ''} | "
-            f"{len(rule['new']) or ''} | {cell(rule['reason']) or 'open'} |"
+            f"{len(rule['new']) or ''} | {len(rule['strays']) or ''} | {cell(rule['reason']) or 'open'} |"
         )
     return [*lines, ""]
 

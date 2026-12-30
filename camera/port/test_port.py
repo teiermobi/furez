@@ -340,12 +340,48 @@ class CompareTests(ToyCase):
                 self.assertEqual(place["state"], "changed")
                 self.assertIn(note, place["note"])
 
+    def test_the_first_of_a_row_is_gone(self) -> None:
+        other = self.toy.copy()
+        other.remove("image", 0x3B)
+        place = self.check(other).of("image", 0x3B, "base")
+        self.assertEqual((place["state"], place["to"]), ("missing", None))
+        self.assertIn("2 of the 2 behind it do", place["note"])
+
     def test_the_form_of_a_page(self) -> None:
         other = self.toy.copy()
         for page in other.pages.values():
             page["kind"] += 2 * (page["kind"] == 5)
         place = self.check(other).of("page form", 5)
         self.assertEqual((place["state"], place["to"]), ("moved", "0x7"))
+
+    def test_a_template_on_the_other_side(self) -> None:
+        """Known by the name of its text alone, because the code that uses it changed too."""
+        other = self.toy.copy()
+        templates = other.parts[toy.OVERLAY]
+        moved = templates.pop("element7")
+        templates["element7"] = moved  # behind all the others
+        result = self.check(other)
+        place = result.of("address", self.at["element12"], "boundary")
+        self.assertEqual(place["state"], "changed")
+        rule = next(
+            rule
+            for rule in result.data["rules"]
+            if rule["first"] == f"{self.at['element6']:#x}"
+        )
+        self.assertEqual(rule["strays"], [f"{self.at['element7']:#x}"])
+        image = self.directory / "swapped.ram"
+        other.build(image)
+        self.addCleanup(image.unlink)
+        resolver = resolve.resolve(
+            self.directory / "ours.ram",
+            image,
+            needs.collect(self.directory / "interface"),
+        )
+        del resolver.elements[self.at["element7"]]
+        resolver.element_list.remove(self.at["element7"])
+        found = resolver.boundary(self.at["element12"])
+        self.assertEqual(found.state, "changed", found)
+        self.assertIn(f"{self.at['element7']:#x}", found.note)
 
     def test_a_template_changed(self) -> None:
         other = self.toy.copy()
