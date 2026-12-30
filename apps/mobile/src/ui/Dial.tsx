@@ -48,7 +48,7 @@ const SEEN_SMALL = [1, 0.5, 0, 0];
 /** A name this long still fits at full size. */
 const FULL_SIZE_LETTERS = 17;
 /** So many names on both sides of the mark are there, also while a finger pulls fast. */
-const AROUND = 7;
+const AROUND = 5;
 /** More ticks than one in so many ms are a rattle. */
 const TICK_PAUSE = 70;
 /** A finger has a direction once it has gone so far (points). */
@@ -186,6 +186,8 @@ export function Dial({
     [count],
   );
 
+  const row = useAnimatedStyle(() => ({ transform: [{ translateY: -position.value * spacing }] }), [spacing]);
+
   const step = useCallback(
     (by: number): void => {
       const to = clampIndex(at + by, count);
@@ -221,17 +223,19 @@ export function Dial({
           else actions.find(({ name }) => name === actionName)?.run();
         }}
       >
-        {names.slice(first, middle + AROUND + 1).map((name, seat) => (
-          <Name
-            key={name.key}
-            name={name}
-            index={first + seat}
-            position={position}
-            spacing={spacing}
-            top={height / 2 - LINE / 2}
-            seen={height < 700 ? SEEN_SMALL : SEEN}
-          />
-        ))}
+        {/* One thing moves, however many names there are. */}
+        <Animated.View style={[styles.row, { top: height / 2 - LINE / 2 }, row]} pointerEvents="none">
+          {names.slice(first, middle + AROUND + 1).map((name, seat) => (
+            <Name
+              key={name.key}
+              name={name}
+              index={first + seat}
+              position={position}
+              top={(first + seat) * spacing}
+              seen={height < 700 ? SEEN_SMALL : SEEN}
+            />
+          ))}
+        </Animated.View>
         <View style={[styles.mark, { top: (height - MARK) / 2 }]} pointerEvents="none">
           <Mark height={MARK} />
         </View>
@@ -244,27 +248,21 @@ const Name = memo(function Name({
   name: { name, prefix, faded, film },
   index,
   position,
-  spacing,
   top,
   seen,
 }: {
   name: DialName;
   index: number;
   position: SharedValue<number>;
-  spacing: number;
   top: number;
   seen: readonly number[];
 }) {
   const accent = useAccent();
   const letters = name.length + (prefix === undefined ? 0 : prefix.length + 1);
   const fontSize = Math.max(SMALLEST, Math.min(NAME, (NAME * FULL_SIZE_LETTERS) / letters));
-  const place = useAnimatedStyle(() => {
-    const far = Math.abs(index - position.value);
-    return {
-      opacity: interpolate(far, [0, 1, 2, 3], [...seen], 'clamp'),
-      transform: [{ translateY: (index - position.value) * spacing }],
-    };
-  });
+  const clear = useAnimatedStyle(() => ({
+    opacity: interpolate(Math.abs(index - position.value), [0, 1, 2, 3], [...seen], 'clamp'),
+  }));
   const grown = useAnimatedStyle(() => ({
     transform: [{ scale: interpolate(Math.abs(index - position.value), [0, 1], [1, ASIDE], 'clamp') }],
   }));
@@ -274,7 +272,7 @@ const Name = memo(function Name({
   // Without its own height the line keeps the one of small text and cuts the letters off.
   const size = { fontSize, lineHeight: LINE };
   return (
-    <Animated.View style={[styles.name, { top }, place]} pointerEvents="none">
+    <Animated.View style={[styles.name, { top }, clear]}>
       <Animated.View style={[styles.grows, grown]}>
         <Txt numberOfLines={1} style={[styles.text, size]} maxFontSizeMultiplier={LARGEST_DIAL_TEXT}>
           {prefix !== undefined && (
@@ -300,6 +298,7 @@ const Name = memo(function Name({
 
 const styles = StyleSheet.create({
   mark: { position: 'absolute', left: MARGIN - 3 },
+  row: { position: 'absolute', left: 0, right: 0 },
   name: { position: 'absolute', left: MARGIN + 13, right: MARGIN },
   grows: { transformOrigin: 'left center' },
   text: {

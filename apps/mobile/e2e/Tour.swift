@@ -1137,6 +1137,10 @@ final class Tour: XCTestCase {
       all.tap()
       settle(1.5)
     }
+    // The same touches where nothing moves: what XCTest itself costs.
+    timed("touch-alone") {
+      for _ in 0..<9 { drag(low, 180, 0, .fast) }
+    }
     timed("list-first") {
       for _ in 0..<4 { drag(high, 0, 330, .fast) }
       for _ in 0..<5 { drag(low, 0, -330, .fast) }

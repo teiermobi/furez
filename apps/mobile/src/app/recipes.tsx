@@ -59,7 +59,9 @@ export default function AllRecipes() {
             </Txt>
           }
           initialNumToRender={10}
-          windowSize={7}
+          // A row is light. Whoever has seen it finds it there, however fast the list goes.
+          windowSize={31}
+          maxToRenderPerBatch={4}
           contentContainerStyle={{ paddingTop: UNDER_HEAD, paddingBottom: foot }}
           scrollIndicatorInsets={{ top: UNDER_HEAD, bottom: foot }}
           automaticallyAdjustsScrollIndicatorInsets={false}

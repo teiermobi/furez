@@ -1,6 +1,6 @@
 import { normalizeSettings, sameSettings, type Recipe } from '@frs/domain';
 import { File, Paths } from 'expo-file-system';
-import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { shareAsync } from 'expo-sharing';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
@@ -199,6 +199,13 @@ function Editor({ recipe }: { recipe: Recipe }) {
     if (missing) close();
   }, [missing, close]);
 
+  // While one setting is open, the edge of the screen leads to all of them first.
+  const navigation = useNavigation();
+  const opened = wanted !== undefined;
+  useEffect(() => {
+    if (opened) navigation.setOptions({ gestureEnabled: !on });
+  }, [navigation, opened, on]);
+
   const single = control && singleLayout(layout, control);
   const tall = useSharedValue(layout.overview.photo);
   const reach = single?.photo;
@@ -266,8 +273,6 @@ function Editor({ recipe }: { recipe: Recipe }) {
         else goBack();
       }}
     >
-      {/* Then the edge of the screen leads back to all settings first. */}
-      <Stack.Screen options={{ gestureEnabled: !on }} />
       <ScenePhoto
         looks={looks}
         size={layout.photo}
