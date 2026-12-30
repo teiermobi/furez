@@ -13,7 +13,8 @@ import { add, clock, library, useApp } from './library';
 const service = new CollectionService({
   bundled,
   store: new FolderCollection(new DeviceFolder(`${Paths.document.uri}/app`)),
-  open: process.env.EXPO_PUBLIC_SIMULATED_CAMERA === '1' ? simulatedRepository(bundled) : fetch,
+  // Not the switch for the simulated camera: that one is on real phones as well.
+  open: process.env.EXPO_PUBLIC_SIMULATED_COLLECTION === '1' ? simulatedRepository(bundled) : fetch,
   clock,
 });
 

@@ -3,8 +3,8 @@
 #
 #   e2e/run.sh <FUREZ.app> <folder> [<simulator> ...]
 #
-# The app has to be built for the simulator with EXPO_PUBLIC_SIMULATED_CAMERA=1 (README.md). Every simulator runs in
-# German and in English, all of them at the same time. ONLY=testCamera runs one part.
+# The app has to be built for the simulator with EXPO_PUBLIC_SIMULATED_CAMERA=1 and EXPO_PUBLIC_SIMULATED_COLLECTION=1
+# (README.md). Every simulator runs in German and in English, all of them at the same time. ONLY=testCamera runs one part.
 set -eu
 app=$1
 out=$2

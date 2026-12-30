@@ -79,8 +79,10 @@ npm run check                                   # types, lint, unit tests
 e2e/run.sh <FUREZ.app> <folder> "<simulator>"   # every page in both languages, with pictures
 ```
 
-The second one needs a Release build for the simulator with `EXPO_PUBLIC_SIMULATED_CAMERA=1` in `ios/.xcode.env.local`. It
-walks through the app by the names VoiceOver reads out, so a control without a name fails.
+The second one needs a Release build for the simulator with `EXPO_PUBLIC_SIMULATED_CAMERA=1` and
+`EXPO_PUBLIC_SIMULATED_COLLECTION=1` in `ios/.xcode.env.local`: with the second one the collection asks nobody and finds
+one made-up recipe that is new. It walks through the app by the names VoiceOver reads out, so a control without a name
+fails.
 
 To see whether everything moves smoothly, build with `EXPO_PUBLIC_MEASURE=1` as well. `ONLY=testFrames e2e/run.sh …` then
 notes when the UI thread got to every frame, and `node e2e/frames.mjs <folder>` says how evenly. `testFramesList` does the
