@@ -1,9 +1,9 @@
 # FUREZ on the camera
 
-Everything the interface shows on the X-E5 with firmware 1.12, version 1.1.11. How it is built, and what has been tried on
+Everything the interface shows on the X-E5 with firmware 1.12, version 1.1.12. How it is built, and what has been tried on
 a real camera, is described in [`camera/x-e5`](../camera/x-e5/README.md).
 
-> Version 1.1.11 is in its last tests in the emulator and will then be tried on the camera. The download is still 1.1.8,
+> Version 1.1.12 has passed its tests in the emulator and is about to be tried on the camera. The download is still 1.1.8,
 > which lacks some of the pages shown here.
 
 <p align="center">
@@ -75,16 +75,19 @@ is in it. In movie mode it has fields of its own.
 
 <img src="images/camera.png" width="100%" alt="The start page, and the live view with eye detection and self-timer">
 
-- **One bar below the picture:** shutter speed, aperture, ISO and an exposure scale. The
-  shutter speed and the needle of the scale have the accent colour.
-- **One row above it:** the recipe or film, image quality and battery.
-- **What changes the next picture** stands in a row below: teleconverter, self-timer, drive mode, flash and locks.
+- **The whole picture stays in sight.** Shutter speed, aperture, ISO and an exposure scale stand on a bar of dark glass at
+  the lower edge. The shutter speed and the needle of the scale have the accent colour. With photos in 16:9 and movies,
+  the values stand in the black strip below the picture.
+- **One row at the top:** the recipe or film, image quality and battery.
+- **What changes the next picture** stands in a row below: what the autofocus looks for, teleconverter, self-timer, drive
+  mode, flash and locks. A dynamic range other than the one you set shows as small text below the battery.
 - **Focus:** fine frames with rounded corners, warm white while searching, green when sharp and red when not. Faces, eyes
-  and subjects get the same frames and a sign beside the ISO value.
+  and subjects get the same frames.
+- **Grid:** one fine line from edge to edge, in thirds, in 24 fields or for HD. Choosing one switches it on.
 - **Zoom factor:** 3x to 12x for the focus check, 1.4x or 2x for the teleconverter.
 - **Warnings** about the card, the lens or the temperature appear as text below the battery.
 - **Held upright,** the same elements are arranged for that position.
-- **More when you want it:** the information display, grid, level and histogram follow the same style. DISP goes through
+- **More when you want it:** the information display, level and histogram follow the same style. DISP goes through
   them as usual.
 
 <img src="images/release/zoom.png" width="100%" alt="The live view with the 1.4x teleconverter, and the focus check at 3x">
@@ -115,7 +118,7 @@ Bluetooth, Wi-Fi and network addresses.
 
 ## The rest
 
-<img src="images/release/storing.png" width="100%" alt="The focus frame, and the pages for storing and for cleaning the sensor">
+<img src="images/release/storing.png" width="100%" alt="The pages for storing and for cleaning the sensor">
 
 <img src="images/release/accents.png" width="100%" alt="The start page in gold, red, orange, green, blue and white">
 
