@@ -12,6 +12,7 @@ import pathlib
 import random
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -28,6 +29,7 @@ import build  # noqa: E402
 import check  # noqa: E402
 import needs  # noqa: E402
 import resolve  # noqa: E402
+import room  # noqa: E402
 import toy  # noqa: E402
 import translate  # noqa: E402
 import update  # noqa: E402
@@ -379,6 +381,83 @@ class CompareTests(ToyCase):
             "Word number 40",
             "".join(path.read_text() for path in result.directory.iterdir()),
         )
+
+
+class RoomTests(ToyCase):
+    """What version 1.2 needs. The toy has its places where toy.py says."""
+
+    def room(self, other: toy.Toy) -> tuple[dict[str, Any], Result]:
+        with unittest.mock.patch.object(room, "CHOOSER", self.at["f7"]):
+            result = self.check(other)
+        return result.data["room"], result
+
+    def test_the_three_places(self) -> None:
+        found, result = self.room(self.toy)
+        self.assertEqual(found["here"], found["there"])
+        there = found["there"]
+        end = max(
+            place for name, place in self.at.items() if name.startswith("picture ")
+        )
+        self.assertGreaterEqual(int(there["memory"]["from"], 16), end)
+        self.assertEqual(int(there["memory"]["to"], 16), toy.TEXTS)
+        gap = there["gap"]
+        self.assertEqual(
+            (int(gap["from"], 16), int(gap["to"], 16), gap["size"]),
+            (toy.TYPE + 2 * room.UNIT, toy.TYPE + 11 * room.UNIT, 9 * room.UNIT),
+        )
+        self.assertEqual([row["parts"] for row in there["sets"]], self.toy.sets)
+        self.assertEqual(
+            (there["flash"]["from"], there["flash"]["to"]), ("0x2d000", "0x80000")
+        )
+        self.assertEqual(set(found["result"].values()), {"enough"})
+        self.assertIn("## Room for version 1.2", result.report)
+        self.assertIn("a language is the same there", result.report)
+        self.assertEqual(result.status, 0)
+
+    def test_less_room(self) -> None:
+        other = self.toy.copy()
+        other.sets[1] = 7  # the largest one is smaller
+        other.start[0x7F000] = 0  # the camera keeps something in the last 4 KB
+        other.function("f7")[4] ^= 1 << 16
+        found, result = self.room(other)
+        self.assertEqual(
+            found["result"],
+            {"memory": "enough", "gap": "too small", "flash": "too small"},
+        )
+        self.assertIn("look which set each language has", result.report)
+        self.assertIn("too small", result.report)
+        # it is about the next version, so nothing waits for it
+        self.assertEqual(result.data["summary"]["person"], 0, result.report)
+
+    def test_a_larger_first_part_of_the_flash(self) -> None:
+        other = self.toy.copy()
+        other.partitions[0] = 6
+        other.start[0x60000:0x80000] = bytes(0x20000)
+        flash = self.room(other)[0]["there"]["flash"]
+        self.assertEqual((flash["from"], flash["size"]), ("0x80000", 0x40000))
+        self.assertEqual(
+            [row["from"] for row in flash["blank"][-2:]], ["0x2d000", "0x80000"]
+        )
+
+    def test_who_uses_it(self) -> None:
+        other = self.toy.copy()
+        used, size = toy.TYPE + 3 * room.UNIT + 0x120, toy.TYPE + 0x80000
+        other.function("f40")[6:6] = [toy.lead(used)]
+        other.parts[toy.PROGRAM]["state1"].fields[4:6] = [struct.pack("<Q", size)]
+        gap = self.room(other)[0]["there"]["gap"]
+        self.assertEqual(
+            (list(gap["code"]), list(gap["numbers"])), ([hex(used)], [hex(size)])
+        )
+
+    def test_nothing_is_found(self) -> None:
+        other = self.toy.copy()
+        other.sets, other.partitions = [], [4, 5]
+        found, result = self.room(other)
+        self.assertEqual(
+            found["result"],
+            {"memory": "enough", "gap": "not found", "flash": "not found"},
+        )
+        self.assertIn("| not found | not found |", result.report)
 
 
 class DecisionTests(ToyCase):

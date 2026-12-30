@@ -26,6 +26,7 @@ PROGRAM, MODULE, OVERLAY, PICTURES, TEXTS, FREE = (
     0x300000,
     0x2A0000,
 )
+TYPE = 0x400000  # where the camera reads the type of the menu to
 END = 0x1400000
 TEXT, PICTURE, SMALL = 15, 13, 80  # types of drawing elements
 HIDDEN = 40  # the picture that is never shown; the interface unpacks its data there
@@ -42,8 +43,8 @@ def call(name: str) -> tuple[str, str]:
     return "call", name
 
 
-def lead(name: str, offset: int = 0) -> tuple[str, str, int]:
-    """Two instructions that form an address."""
+def lead(name: str | int, offset: int = 0) -> tuple[str, str | int, int]:
+    """Two instructions that form an address: of something, or a number."""
     return "lead", name, offset
 
 
@@ -108,6 +109,17 @@ class Toy:
         self.start[:0x800] = bytes(source.randrange(256) for _ in range(0x800))
         self.start[0x800:0x2C800] = zlib.compress(b"setup").ljust(0x2C000, b"\xff")
         struct.pack_into("<I", self.start, HOOK, 0xD5033FDF)
+        self.partitions = [
+            4,
+            5,
+            0x29,
+            0,
+            7,
+            3,
+            2,
+            9,
+        ]  # of the flash, in units of 128 KB
+        self.sets = [3, 11, 7, 7, 7, 2, 1]  # of type, also in 128 KB
         self.make_program(source)
         self.make_drawing(source)
         self.make_menu()
@@ -262,6 +274,20 @@ class Toy:
         for kind in self.names:
             self.parts[PROGRAM][f"name of {kind}"] = ("names", kind)
 
+    def flash_tables(self) -> Data:
+        """What goes from the flash into memory: a program part, the sets of type and the texts. Then the partitions."""
+        blocks = [(13, 0xE00000), *((count, TYPE) for count in self.sets)]
+        blocks += [(3, TEXTS)] * 4
+        rows = b""
+        for count, address in blocks:
+            rows += struct.pack("<3Q", 0x3000000 + len(rows) * 0x20000, count, address)
+        first = 0
+        rows += bytes(range(1, 65))
+        for count in self.partitions:
+            rows += struct.pack("<3I", count, first, 0)
+            first += count
+        return Data([rows])
+
     # Changes, as an update brings them
 
     def insert(self, kind: str, at: int, name: str = "") -> None:
@@ -332,7 +358,8 @@ class Toy:
                 name: self.element(*thing[1:]) if thing[0] == "element" else thing
                 for name, thing in things.items()
             }
-            everything |= self.menu_data() if part == PROGRAM else {}
+            if part == PROGRAM:
+                everything |= self.menu_data() | {"flash tables": self.flash_tables()}
             code = {
                 name: self.steps(thing)
                 for name, thing in everything.items()
@@ -469,7 +496,7 @@ class Toy:
     def instructions(step: tuple, at: int, symbols: dict[str, int]) -> list[int]:
         if step[0] == "jump":  # b.eq, a number of instructions ahead
             return [0x54000000 | step[1] << 5]
-        target = symbols[step[1]]
+        target = step[1] if isinstance(step[1], int) else symbols[step[1]]
         if step[0] == "call":
             return [0x94000000 | (target - at) // 4 & 0x3FFFFFF]
         target += step[2]

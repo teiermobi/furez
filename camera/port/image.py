@@ -33,8 +33,9 @@ PACKED = struct.pack("<2I", 0x4000, 4)
 PAGE = 0x1000
 # Parts above this address are pictures for the display hardware.
 MEMORY = 0x10000000
-# Of the flash: the start-up code and the blank room behind it, where install/ puts its parts
-START_SIZE = 0x80000
+# Of the flash: the start-up code and the blank room behind it, where install/ puts its parts. The first part of the flash
+# has 512 or 768 KB (see room.py).
+START_SIZE = 0x100000
 MAGIC = b"FUREZRAM"
 # A word that only this language has
 LANGUAGES = {"en": "SELF-TIMER", "de": "SELBSTAUSL"}

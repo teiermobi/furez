@@ -3,6 +3,7 @@
 import collections
 from typing import Any
 
+import room
 from decisions import OPEN, only_for_the_installer, open_places, still_open
 
 # What has to work first comes first. A feature that is not named here comes behind these.
@@ -90,6 +91,7 @@ def report(data: dict[str, Any]) -> str:
     lines += work_list(data)
     lines += open_rules(data)
     lines += menu(data)
+    lines += room.report(data["room"])
     lines += features(data)
     lines += found(data)
     return "\n".join(lines) + "\n"

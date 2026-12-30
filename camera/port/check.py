@@ -32,6 +32,7 @@ import image  # noqa: E402
 import needs  # noqa: E402
 import report  # noqa: E402
 import resolve  # noqa: E402
+import room  # noqa: E402
 from needs import Need  # noqa: E402
 from resolve import Found, Resolver  # noqa: E402
 
@@ -174,6 +175,15 @@ def walk(resolver: Resolver) -> dict[str, str | None]:
     return found
 
 
+def room_for_the_next(resolver: Resolver) -> dict[str, Any]:
+    """What version 1.2 needs (room.py); nothing waits for it either."""
+    need = Need(
+        "address", room.CHOOSER, "room.py", 0, 0, 0, "type of a language", "room"
+    )
+    state = resolver.answer(need).state
+    return room.compare(resolver.ours, resolver.other, state)
+
+
 def result(
     resolver: Resolver,
     options: argparse.Namespace,
@@ -201,6 +211,7 @@ def result(
         "menu": menu(resolver),
         "idle_words": resolver.idle,
         "walk": walk(resolver),
+        "room": room_for_the_next(resolver),
     }
 
 
