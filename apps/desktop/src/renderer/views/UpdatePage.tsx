@@ -370,7 +370,7 @@ function OnTheCamera({
                       : t.update.lookAgain}
                 </Button>
               )}
-              {(moment === 'confirm' || moment === 'later') && (
+              {(moment === 'confirm' || moment === 'failed' || moment === 'later') && (
                 <Button tone={moment === 'later' ? 'primary' : 'plain'} onClick={onAgain}>
                   {t.update.again}
                 </Button>

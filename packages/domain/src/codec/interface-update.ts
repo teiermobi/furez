@@ -85,9 +85,12 @@ export function withoutUpdateAnswer(file: Uint8Array): Uint8Array {
   );
 }
 
-/** Asks the camera to answer in its next backup. A page that was put off there opens again. */
-export function updateQuestion(settings: Uint8Array): Uint8Array {
-  return dressed(settings, new Uint8Array(0), { at: 0, size: 0 });
+/**
+ * Asks the camera to answer in its next backup. A page that was put off there opens again; with `about` only if it is
+ * the one for that file.
+ */
+export function updateQuestion(settings: Uint8Array, about: Uint8Array = new Uint8Array(0)): Uint8Array {
+  return dressed(settings, about, { at: 0, size: 0 });
 }
 
 /** One part of FUREZ.BIN in the clothes of `settings`, a file the camera has just sent. */
