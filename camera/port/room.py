@@ -11,7 +11,7 @@ All three places are found from the tables of the firmware itself:
 - the partition table lies right behind it and says where the first part of the flash ends.
 
 Every language uses one of the sets of type, and all of them go to the same address. So the memory behind a small set is
-free only as long as nobody chooses a language with a large one.
+free only as long as nobody chooses a language with a large one, such as Japanese.
 
 Nothing here proves that a place is free: a camera may write there through an address that it works out or into a blank
 part of its flash. What the program says about each place is counted; whether it is used only a camera can tell.
@@ -31,13 +31,20 @@ UNIT, PAGE = 0x20000, 0x1000
 ROW = struct.Struct("<3Q")
 # As planned on 30 December 2026. When 1.2 is finished, these have to follow its build.py.
 CORE = 0x6400  # what stays between the pictures and the texts
-UNPACKED, PIECE = (
-    0x100000,
-    0x20000,
-)  # reserved for the unpacked program, and its packed copy
+UNPACKED = 0x100000  # reserved for the unpacked program
+PIECE = 0x20000  # and for its packed copy
 FILE = 0x20000  # FUREZ.BIN in the flash
 NEEDED = {"memory": CORE, "gap": UNPACKED + PIECE, "flash": FILE}
-# On the X-E5 1.12 the set for all languages with Latin, Greek or Cyrillic letters is the sixth, and this function chooses it.
+# Whose type each set is on the X-E5 1.12, seen in the emulator; this function chooses it.
+SETS = (
+    "Arabic, Persian and Hebrew",
+    "Traditional Chinese",
+    "Simplified Chinese",
+    "Japanese",
+    "Korean",
+    "all languages with Latin, Greek or Cyrillic letters",
+    "Thai",
+)
 LATIN = 5
 CHOOSER = 0x1450878
 MOST = 6  # addresses that the report names
@@ -277,33 +284,36 @@ def report(data: dict[str, Any]) -> list[str]:
         for name in NEEDED
     ]
     lines.append("")
-    if there["sets"]:
-        ends = ", ".join(
-            f"{number}: `{row['to']}`" for number, row in enumerate(there["sets"])
-        )
-        lines += [
-            f"The camera reads the type of the menu to `{there['sets'][0]['from']}`, and each language has one of {len(there['sets'])} sets. They "
-            f"end at {ends}. The memory behind it is free only with set {LATIN}, which is for Latin, Greek and Cyrillic letters.",
-            choosing(data["chooser"]),
-        ]
+    if there["gap"]:
+        lines += type_of_languages(there, data["chooser"])
     whole = NEEDED["memory"] + NEEDED["gap"]
     if there["memory"] and there["memory"]["size"] >= whole:
         lines.append(
-            f"All of version 1.2 ({kilobytes(whole)}) would fit between the pictures and the texts there, whatever the language."
+            f"- All of version 1.2 ({kilobytes(whole)}) would fit between the pictures and the texts there, whatever the language."
         )
     for name in ("memory", "gap"):
         if one := there[name]:
-            lines += mentioned(NAMES[name], one)
+            lines += [f"- {line}" for line in mentioned(NAMES[name], one)]
     return [*lines, ""]
 
 
-def choosing(state: str) -> str:
-    if state in ("same", "moved"):
-        return "The function that chooses the set for a language is the same there."
-    return (
-        f"The function that chooses the set for a language (`{CHOOSER:#x}` here) was not found "
-        "unchanged there: look which set each language has."
-    )
+def type_of_languages(found: dict[str, Any], chooser: str) -> list[str]:
+    """Which languages write over the gap."""
+    start, sets = int(found["gap"]["from"], 16), found["sets"]
+    large = [number for number, row in enumerate(sets) if int(row["to"], 16) > start]
+    lines = [
+        f"- The camera reads the type of the menu to `{sets[0]['from']}`, one of {len(sets)} sets for each language, and the place behind it "
+        f"begins where set {LATIN} ends. **A language with a larger set writes over it:** {', '.join(map(str, large))}."
+    ]
+    if chooser in ("same", "moved") and len(sets) == len(SETS):
+        lines.append(
+            f"- The function that chooses the set is the same there. So these are {'; '.join(SETS[number] for number in large)}."
+        )
+    else:
+        lines.append(
+            f"- The function that chooses the set (`{CHOOSER:#x}` here) was not found unchanged there: look which set each language has."
+        )
+    return lines
 
 
 def mentioned(name: str, one: dict[str, Any]) -> list[str]:

@@ -447,7 +447,10 @@ class RoomTests(ToyCase):
         )
         self.assertEqual(set(found["result"].values()), {"enough"})
         self.assertIn("## Room for version 1.2", result.report)
-        self.assertIn("a language is the same there", result.report)
+        self.assertIn(
+            "So these are Arabic, Persian and Hebrew; Traditional Chinese;",
+            result.report,
+        )
         self.assertEqual(result.status, 0)
 
     def test_less_room(self) -> None:
