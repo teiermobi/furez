@@ -45,7 +45,7 @@ export function recipeLayout(
 ): { photo: Size; title: number; top: number; button: number; instrument: InstrumentSize } {
   const small = window.height < SMALL;
   const photo = recipePhotoSize(window);
-  const title = photo.height - (small ? 76 : 88);
+  const title = photo.height - (small ? 76 : 102);
   const top = title + TITLE;
   const button = window.height - foot - BUTTON;
   return {
@@ -68,8 +68,8 @@ export function recipeLayout(
         }
       : {
           height: button - top - 10,
-          chosen: 106,
-          lifted: 44,
+          chosen: 120,
+          lifted: 58,
           spacing: 50,
           beyond: 40,
           band: 64,
