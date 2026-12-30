@@ -28,7 +28,7 @@ Fujifilm's.
 ## On the camera
 
 <p align="center">
-  <img src="docs/images/camera/transitions.gif" width="720" alt="From the live view into the menu, through the lists and the quick menu and back; every page fades softly into the next">
+  <img src="docs/images/camera/transitions.gif" width="720" alt="From the live view into the menu, through the lists and the quick menu and back; the selection follows each key at once, and the pages fade into each other">
 </p>
 
 - **Four categories instead of page after page:** Recipe, Focus, Photo and
@@ -40,7 +40,8 @@ Fujifilm's.
   of your recipes in place of their film.
 - **C1 to C7, the quick menu and typing:** a list with your names, 16, 12, 8 or 4
   fields without tiles, and one calm page for every text you enter.
-- **Soft transitions:** pages and the selection fade into each other, nothing slides.
+- **Quick and soft:** the selection follows each key at once, and pages fade into
+  each other. Nothing slides.
 - **Your accent colour:** gold, red, orange, green, blue or white.
 - **Installed or from a card:** try it from an SD card without changing the
   camera, or install it so that the camera starts with it.
@@ -71,7 +72,10 @@ step-by-step instructions in English and German. Please read
   cable, without one or from a card reader. The app never deletes or changes
   anything on the card.
 - **The interface:** the app prepares the card and guides you through installing
-  or updating it on the camera.
+  or updating it on the camera. From version 1.2 of the interface on, which is
+  not released yet, a new version also goes to the camera over the cable or
+  Bluetooth. This has run in the emulator and with a simulated camera, not on a
+  real one yet.
 - **Without a cable:** pair the camera once, and from then on the app finds it by
   itself. Recipes go over Bluetooth, photos over the camera's own Wi-Fi, which the
   app wakes by Bluetooth. Both work on a real X-E5; a RAW of 50 MB takes about
@@ -107,6 +111,8 @@ developer certificate.
   works with a real iPhone and a real X-E5: connecting, reading and transferring.
 - **Photos without a cable:** see what is on the card, save pictures to Photos or share them with other apps, as JPEG or
   RAW. This works with a real iPhone and a real X-E5: a RAW file of 48.6 MB arrived in 7.8 seconds.
+- **A new interface for the camera, without a card:** over Bluetooth, once version 1.2 of the interface is on it. Not
+  tried on a real camera yet.
 
 How to build it and put it on your own iPhone is described [here](apps/mobile/README.md).
 

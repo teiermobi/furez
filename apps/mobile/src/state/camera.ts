@@ -7,9 +7,10 @@ import type {
   BluetoothStep,
   CameraError,
   PendingOperation,
+  UpdateProgress,
   WriteOutcome,
 } from '@frs/application';
-import type { FsSlot, Recipe, Result } from '@frs/domain';
+import { ok, rotatingSum, type FsSlot, type Recipe, type Result, type UpdateAnswer } from '@frs/domain';
 import { create } from 'zustand';
 import { CAN_SIMULATE, realCamera, simulatedCamera, type Backend } from '../camera/backend';
 import { direct, heard } from '../camera/reach';
@@ -36,8 +37,15 @@ interface CameraState {
   error: string | undefined;
   /** The recipe someone brought here to put it on the camera. */
   carrying: string | undefined;
+  /** What the camera last said about its FUREZ and the page on its screen. */
+  update: UpdateAnswer | undefined;
+  /** The version that was sent from here, by its sum: the camera names only that. */
+  sent: { version: string; sum: number } | undefined;
+  /** While a version is on its way: how much of it is on the camera, from 0 to 1. */
+  share: number | undefined;
   /** Set for the simulated camera. */
   powerCycle: (() => void) | undefined;
+  pressOk: (() => void) | undefined;
 }
 
 export const useCamera = create<CameraState>(() => ({
@@ -53,7 +61,11 @@ export const useCamera = create<CameraState>(() => ({
   backups: [],
   error: undefined,
   carrying: undefined,
+  update: undefined,
+  sent: undefined,
+  share: undefined,
   powerCycle: undefined,
+  pressOk: undefined,
 }));
 
 const { getState: camera, setState: set } = useCamera;
@@ -63,6 +75,9 @@ const deps = {
   ids,
   step: (step: BluetoothStep): void => {
     set(step === 'waiting' ? { waiting: true } : { step, waiting: false });
+  },
+  progress: ({ sent, total }: UpdateProgress): void => {
+    set({ share: sent / total });
   },
   note: noteCamera,
 };
@@ -76,6 +91,9 @@ export async function takeCamera(simulated: boolean): Promise<void> {
   set({
     available: backend.available,
     powerCycle: backend.powerCycle,
+    pressOk: backend.pressOk,
+    update: undefined,
+    sent: undefined,
     overview: undefined,
     found: undefined,
     slots: undefined,
@@ -185,7 +203,15 @@ export async function compare(): Promise<void> {
   if ((await run('compare', () => current().service.confirmTrial())) === 'confirmed') await readSlots();
 }
 
-export async function readSlots(): Promise<void> {
+let reading: Promise<void> | undefined;
+
+/** The page of the camera asks for them by itself, also from below another page: both then wait for the same answer. */
+export function readSlots(): Promise<void> {
+  reading ??= fetchSlots().finally(() => (reading = undefined));
+  return reading;
+}
+
+async function fetchSlots(): Promise<void> {
   const slots = await run('read', () => current().service.readSlots());
   if (!slots) return;
   set({ slots: slots.fs });
@@ -245,6 +271,35 @@ export async function restore(backupId: string): Promise<WriteOutcome | undefine
   // Whatever the camera has now is read again before it is shown.
   if (outcome) set({ slots: undefined });
   return outcome;
+}
+
+/** Asks the camera which FUREZ it runs. A page that was put off there opens again. */
+export async function askVersion(): Promise<void> {
+  const update = await run('update', () => current().update.ask());
+  if (update) set({ update });
+}
+
+/** What has become of the page on the camera. After switching off and on it says nothing, until it is asked again. */
+export async function lookAtUpdate(): Promise<void> {
+  const seen = await run('update', async () => {
+    const answer = await current().update.look();
+    return answer.ok ? ok({ update: answer.value }) : answer;
+  });
+  if (!seen) return;
+  set(seen);
+  if (!seen.update) await askVersion();
+}
+
+/** Sends a new FUREZ. The camera writes it into its memory only after MENU/OK there. */
+export async function sendUpdate(version: string, bytes: Uint8Array): Promise<void> {
+  if (camera().work !== undefined) return;
+  set({ share: 0, sent: { version, sum: rotatingSum(bytes) } });
+  const update = await run('update', () => current().update.send(bytes));
+  set(update ? { update, share: undefined } : { share: undefined });
+}
+
+export function stopUpdate(): void {
+  current().update.stop();
 }
 
 export function carry(recipeId: string | undefined): void {

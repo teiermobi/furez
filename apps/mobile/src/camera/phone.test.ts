@@ -4,10 +4,12 @@ import {
   MemoryRecipeStore,
   SimulatedBluetooth,
   SimulatedCamera,
+  UpdateService,
   webCryptoHasher,
   type BluetoothPort,
+  type UpdateProgress,
 } from '@frs/application';
-import { DEFAULT_SETTINGS, parseBankMap, parseFsMap } from '@frs/domain';
+import { DEFAULT_SETTINGS, madeUpInterface, parseBankMap, parseFsMap } from '@frs/domain';
 import bankMapFile from '@frs/domain/maps/bank-map.x-e5.json';
 import fsMapFile from '@frs/domain/maps/fs-map.x-e5.json';
 import { describe, expect, it } from 'vitest';
@@ -41,7 +43,12 @@ function linkTo(port: BluetoothPort): CameraLink {
     const result = await work;
     return result.ok ? { ok: true, value: map(result.value as T) } : { ok: false, ...result.error };
   };
+  const listeners = new Set<(event: { sent: number; total: number }) => void>();
   return {
+    addListener: (_event, listener) => {
+      listeners.add(listener);
+      return { remove: () => listeners.delete(listener) };
+    },
     state: async () => {
       const state = await port.state();
       if (!state.ok) throw new Error('state');
@@ -53,6 +60,14 @@ function linkTo(port: BluetoothPort): CameraLink {
     disconnect: () => port.disconnect(),
     backup: () => answer(port.backup(), ({ size, wire }) => ({ size, wire: toBase64(wire) })),
     restore: (wire) => answer(port.restore(fromBase64(wire)), () => true as const),
+    offer: (wire) =>
+      answer(
+        port.offer(fromBase64(wire), (share) => {
+          for (const listener of listeners) listener({ sent: Math.round(share * 1000), total: 1000 });
+        }),
+        // The camera refuses every part as settings.
+        () => false,
+      ),
     notes: () => [],
     note: () => undefined,
     copy: () => undefined,
@@ -60,8 +75,12 @@ function linkTo(port: BluetoothPort): CameraLink {
   };
 }
 
-function phone() {
-  const camera = new SimulatedCamera({ map: fsMap, bankMap });
+function phone(interfaceVersion?: string) {
+  const camera = new SimulatedCamera({
+    map: fsMap,
+    bankMap,
+    ...(interfaceVersion === undefined ? {} : { interfaceVersion }),
+  });
   camera.plug(false);
   const radio = new SimulatedBluetooth(camera, zlib);
   const folder = new MemoryFolder();
@@ -210,5 +229,51 @@ describe('the way to a camera this phone knows', () => {
     const { service, radio } = phone();
     radio.faults.refusePairing = true;
     expect(await direct(service, 'sim-0001')).toMatchObject({ ok: false, error: { kind: 'PAIRING_FAILED' } });
+  });
+});
+
+describe('a new FUREZ for the camera', () => {
+  const next = madeUpInterface({ version: '1.2.1', name: 'FUREZ', program: 24_000, piece: 66_000 });
+
+  async function updating(version?: string) {
+    const all = phone(version);
+    await all.connect();
+    const progress: UpdateProgress[] = [];
+    const update = new UpdateService({
+      through: (work) => all.service.forUpdate(work),
+      progress: (now) => progress.push(now),
+    });
+    return { ...all, update, progress };
+  }
+
+  it('goes over the native bridge in parts and waits for MENU/OK', async () => {
+    const { camera, radio, folder, connect, update, progress } = await updating('1.2.0');
+    expect(await update.send(next)).toMatchObject({
+      ok: true,
+      value: { version: '1.2.0', state: 'offered' },
+    });
+    expect(progress[0]).toEqual({ sent: 0, total: next.length });
+    expect(progress.at(-1)).toEqual({ sent: next.length, total: next.length });
+    // Between two parts the line moves as well.
+    expect(new Set(progress.map(({ sent }) => sent)).size).toBeGreaterThan(20);
+    expect(camera.receiver?.state).toBe('offered');
+
+    camera.receiver?.press();
+    expect(await update.look()).toMatchObject({ ok: true, value: { state: 'written' } });
+    radio.powerCycle();
+    await connect();
+    expect(await update.look()).toEqual({ ok: true, value: undefined });
+    expect(await update.ask()).toMatchObject({ ok: true, value: { version: '1.2.1', state: 'none' } });
+
+    const backups = await new FolderBackupStore(folder).list();
+    expect(backups.map(({ reason }) => reason)).toEqual(['update']);
+    // What is kept is the camera as it was, without a word about the update.
+    const kept = await new FolderBackupStore(folder).load(backups[0]?.id ?? '');
+    expect(kept?.settingsFile.slice(6064, 6068)).not.toEqual(new TextEncoder().encode('FZA1'));
+  });
+
+  it('says that a camera with an older FUREZ needs the card', async () => {
+    const { update } = await updating();
+    expect(await update.ask()).toMatchObject({ ok: false, error: { kind: 'NO_RECEIVER' } });
   });
 });

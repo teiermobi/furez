@@ -137,6 +137,24 @@ export function singleLayout(
 /** A letter of Geist is about this much of its size wide. */
 const LETTER = 0.56;
 
+/** On the dial a name stands so far from the left edge, and ends so far from the right one. */
+export const NAME_ROOM = { left: 41, right: 28 };
+/** Beside the mark it is this much smaller. */
+export const ASIDE = 0.74;
+const NAME = { largest: 34, smallest: 23, letter: 0.53 };
+/** A name this long still fits at full size. */
+const FULL_SIZE_LETTERS = 17;
+
+export const nameSize = (letters: number): number =>
+  Math.max(NAME.smallest, Math.min(NAME.largest, (NAME.largest * FULL_SIZE_LETTERS) / letters));
+
+/** How far to the right a name goes at the mark and beside it, in parts of the page's width. */
+export function nameEnds(letters: number, width: number, grown: number): number[] {
+  const { left, right } = NAME_ROOM;
+  const long = Math.min(width - left - right, NAME.letter * letters * nameSize(letters) * grown);
+  return [(left + long) / width, (left + ASIDE * long) / width];
+}
+
 /** Letters so large that a line fits in its room, and never smaller than `least`. */
 export function fitting(text: string, room: number, largest: number, least: number): number {
   return Math.max(least, Math.min(largest, room / (LETTER * Math.max(1, text.length))));

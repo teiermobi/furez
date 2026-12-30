@@ -18,9 +18,11 @@ import {
   provenPlaces,
   readBankSlots,
   readFsSlots,
+  readUpdateAnswer,
   sameUnproven,
   SETTING_NAMES,
   settingsFileSerial,
+  withoutUpdateAnswer,
   type BankMap,
   type Clock,
   type FsMap,
@@ -33,9 +35,11 @@ import {
   type Result,
   type SettingChange,
   type SettingsPath,
+  type UpdateAnswer,
 } from '@frs/domain';
 import { normalizeFirmware, type WriteOutcome } from './camera-service';
 import { cameraError, type CameraError } from './errors';
+import type { UpdateLink, UpdateReading } from './update-service';
 import type {
   BackupStore,
   BluetoothFinding,
@@ -106,6 +110,7 @@ export interface BackupReasons {
   trial: string;
   manual: string;
   restore: string;
+  update: string;
   write: (label: string) => string;
 }
 
@@ -113,6 +118,7 @@ const GERMAN_REASONS: BackupReasons = {
   trial: 'Vor der Bluetooth-Probe',
   manual: 'Von Hand über Bluetooth',
   restore: 'Vor dem Zurückspielen über Bluetooth',
+  update: 'Vor dem Aktualisieren von FUREZ über Bluetooth',
   write: (label) => `Vor dem Schreiben von ${label} über Bluetooth`,
 };
 
@@ -149,6 +155,8 @@ interface Reading {
   identity: CameraIdentity;
   /** USB backups of the same body, newest first. */
   usb: CameraBackup[];
+  /** What the camera said about an update. It lay in the file and is taken out of `file` and `wire`. */
+  answer?: UpdateAnswer;
 }
 
 /** What a restore should leave in the camera, and the bytes that carry it. */
@@ -170,6 +178,9 @@ const SERIAL_VISIBLE_CHARACTERS = 4;
 /** A camera that is busy is asked this often again: with the pauses of a transfer, about two minutes. */
 const BUSY_ASKS = 30;
 const BUSY_PAUSE_MS = 1_000;
+/** A part of an update takes about a minute at most, so that little is lost when the link drops. */
+const LARGEST_PART = 16 * 1024;
+const LEAST_PART = 4 * 1024;
 
 /**
  * Recipes over Bluetooth. The camera only takes its whole settings file there, so the safety is stricter than over
@@ -188,6 +199,8 @@ export class BluetoothService {
   private closedHere = false;
   private stage: BluetoothStage | undefined;
   private busy = false;
+  /** Bodies whose settings were stored before an update since the app was started. */
+  private readonly secured = new Set<string>();
   private readonly reasons: BackupReasons;
   private step: BluetoothStep = 'backup';
 
@@ -505,6 +518,39 @@ export class BluetoothService {
     await this.deps.journal.finish(operationId);
   }
 
+  /**
+   * The way for a new FUREZ. It needs no trial: what is sent is made so that no camera takes it for settings, and the
+   * settings as they are now are stored before the first file goes out.
+   */
+  forUpdate<T>(work: (link: UpdateLink) => Promise<Result<T, CameraError>>): Promise<Result<T, CameraError>> {
+    return this.alone(async () => {
+      const open = await this.noPending();
+      if (!open.ok) return open;
+      this.go('backup');
+      return work({
+        largest: LARGEST_PART,
+        least: LEAST_PART,
+        read: () => this.readForUpdate(),
+        offer: async (file, progress) => {
+          const wire = await this.pack(file);
+          return wire.ok ? this.patiently(() => this.deps.bluetooth.offer(wire.value, progress)) : wire;
+        },
+      });
+    });
+  }
+
+  private async readForUpdate(): Promise<Result<UpdateReading, CameraError>> {
+    const reading = await this.readAgain();
+    if (!reading.ok) return reading;
+    const { file, answer, identity } = reading.value;
+    if (!this.secured.has(identity.serialHash)) {
+      const backup = await this.store(reading.value, this.reasons.update);
+      if (!backup.ok) return backup;
+      this.secured.add(identity.serialHash);
+    }
+    return ok({ file, answer });
+  }
+
   private go(step: BluetoothStep): void {
     this.step = step;
     this.deps.step(step);
@@ -676,7 +722,8 @@ export class BluetoothService {
   private async read(): Promise<Result<Reading, CameraError>> {
     const backup = await this.patiently(() => this.deps.bluetooth.backup());
     if (!backup.ok) return backup;
-    const { wire, size } = backup.value;
+    const { size } = backup.value;
+    let { wire } = backup.value;
     const broken = (detail: string): Result<never, CameraError> =>
       err(
         cameraError(
@@ -706,6 +753,14 @@ export class BluetoothService {
           check.detail,
         ),
       );
+    const answer = readUpdateAnswer(file);
+    if (answer) {
+      // Only the app that asked should ever see it: not a backup, a comparison or a file that goes back.
+      file = withoutUpdateAnswer(file);
+      const packed = await this.pack(file);
+      if (!packed.ok) return packed;
+      wire = packed.value;
+    }
     const usb = await this.usbBackups(file);
     const known = usb[0]?.camera ?? (await this.identityWithoutUsb(file));
     if (!known)
@@ -718,7 +773,7 @@ export class BluetoothService {
     const identity = { ...known, firmware: this.firmware ?? '' };
     const earlier = usb[0] ?? (await this.lastBluetoothBackup(identity));
     if (earlier) this.compareToEarlier(file, earlier);
-    return ok({ file, wire, usb, identity });
+    return ok({ file, wire, usb, identity, ...(answer ? { answer } : {}) });
   }
 
   /** Who the body is, from its own file. Only where a USB backup cannot be asked for. */

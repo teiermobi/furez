@@ -24,6 +24,7 @@ import {
 import { cameraError, type CameraError, type CameraErrorKind } from './errors';
 import type { CameraPort, CameraStatus, RestoreReport, SlotSnapshot, SlotWriteReport } from './ports';
 import { STARTER_RECIPES } from './seed';
+import { SimulatedReceiver } from './simulated-receiver';
 
 /**
  * A Fujifilm X-E5 in memory, for development without a body (`npm run start:sim`), the end-to-end tests and the
@@ -41,6 +42,8 @@ export interface SimulatorFaults {
   corruptRestore?: boolean;
   /** Clear the recipe names of the FS slots on restore. */
   dropFsNames?: boolean;
+  /** The cable is pulled while a part of an update is on its way (once). */
+  disconnectOnOffer?: boolean;
   /** Fail the next settings-file download. */
   failDownload?: CameraErrorKind;
 }
@@ -55,6 +58,8 @@ export interface SimulatorOptions {
   /** Milliseconds per PTP-like step, so progress is visible in the app. */
   latency?: number;
   serialNumber?: string;
+  /** The FUREZ on it that takes updates; without it the camera takes none. */
+  interfaceVersion?: string;
   /** Model name of the attached lens. Default null: a simulated body names no lens it does not have. */
   lens?: string | null;
 }
@@ -78,6 +83,7 @@ export class SimulatedCamera implements CameraPort {
   cardReader = false;
   /** Calls the app made, for tests: "readSlots", "writeSlot C3", "restore". */
   readonly calls: string[] = [];
+  readonly receiver: SimulatedReceiver | undefined;
   private slots: SlotSnapshot[];
   private file: Uint8Array;
   private readonly map: FsMap;
@@ -96,6 +102,8 @@ export class SimulatedCamera implements CameraPort {
     this.latency = options.latency ?? 0;
     this.serialNumber = options.serialNumber ?? '5AB12345XE50';
     this.lens = options.lens ?? null;
+    this.receiver =
+      options.interfaceVersion === undefined ? undefined : new SimulatedReceiver(options.interfaceVersion);
     this.slots = Array.from({ length: CUSTOM_SLOTS }, (_, offset) => {
       const starter = this.starters[offset % this.starters.length];
       const settings = normalizeSettings(starter?.settings ?? DEFAULT_SETTINGS);
@@ -185,7 +193,26 @@ export class SimulatedCamera implements CameraPort {
       delete this.faults.failDownload;
       return err(cameraError(kind, 'Die Einstellungsdatei konnte nicht gelesen werden.'));
     }
-    return ok(this.file.slice());
+    return ok(this.handedOut());
+  }
+
+  async offerSettingsFile(file: Uint8Array): Promise<Result<true, CameraError>> {
+    this.calls.push('offer');
+    const gone = await this.check();
+    if (gone) return gone;
+    await this.wait(4);
+    if (this.faults.disconnectOnOffer) {
+      delete this.faults.disconnectOnOffer;
+      this.connected = false;
+      return err(cameraError('DISCONNECTED', 'Die Kamera wurde getrennt.'));
+    }
+    this.receiver?.take(file);
+    return ok(true);
+  }
+
+  /** The settings file as an app gets it: with the answer to an app that has asked about an update. */
+  handedOut(): Uint8Array {
+    return this.receiver?.answerIn(this.file) ?? this.file.slice();
   }
 
   async restoreSettingsFile(file: Uint8Array): Promise<Result<RestoreReport, CameraError>> {
@@ -194,7 +221,7 @@ export class SimulatedCamera implements CameraPort {
     if (gone) return gone;
     if (file.length !== this.file.length)
       return err(cameraError('SIZE_MISMATCH', 'Die Datei hat die falsche Größe.'));
-    const before = this.file.slice();
+    const before = this.handedOut();
     const next = file.slice();
     // The body counts restores in its bookkeeping bytes and rewrites the checksum.
     next[BOOKKEEPING_COUNTER] = ((next[BOOKKEEPING_COUNTER] ?? 0) + 1) & 0xff;
@@ -206,7 +233,7 @@ export class SimulatedCamera implements CameraPort {
       });
     this.replaceFile(next);
     await this.wait(4);
-    return ok({ before, after: this.file.slice() });
+    return ok({ before, after: this.handedOut() });
   }
 
   get model(): string {

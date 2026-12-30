@@ -1,13 +1,14 @@
+import { InterfaceError, type InterfaceRelease, type InterfaceReleases } from '@frs/application';
+import { compareVersions, isVersion } from '@frs/domain';
 import type { InterfaceCardView, InterfaceStatus, InterfaceStep } from '../../shared/api';
 import { messages } from '../../shared/i18n';
 import type { InterfaceCards } from './cards';
-import { compareVersions, InterfaceError, isVersion } from './format';
 import type { InterfacePackages } from './packages';
-import type { InterfaceRelease, InterfaceReleases } from './releases';
 
 /*
  * The camera interface as the window sees it: which version the app has, which is out there, which is on the card,
- * and which the person has seen installed on the camera (the camera itself does not tell over USB).
+ * and which is installed on the camera: seen there by the person, or told by the camera itself when it takes an update
+ * without a card (update.ts).
  */
 
 export interface InterfaceMemory {
@@ -96,6 +97,12 @@ export class InterfaceService {
     } finally {
       this.writing = false;
     }
+  }
+
+  /** The camera itself said which version runs on it. */
+  async heard(version: string): Promise<void> {
+    const memory = await this.deps.memory.get();
+    if (memory.installed?.version !== version) await this.confirm(version);
   }
 
   /** The person saw "Eingebaut" on the camera. */

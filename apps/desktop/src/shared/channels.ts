@@ -64,6 +64,13 @@ export const CHANNEL_NAMES = [
   'interface.download',
   'interface.write',
   'interface.confirm',
+  'update.status',
+  'update.ask',
+  'update.send',
+  'update.look',
+  'update.stop',
+  'update.choose',
+  'update.forget',
 ] as const;
 
 export const EVENT_NAMES = [
@@ -76,6 +83,7 @@ export const EVENT_NAMES = [
   'wireless.changed',
   'bluetooth.step',
   'interface.step',
+  'update.progress',
   'collection.changed',
   'language.changed',
 ] as const;

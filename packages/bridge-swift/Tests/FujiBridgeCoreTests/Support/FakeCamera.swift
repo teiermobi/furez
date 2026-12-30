@@ -26,6 +26,10 @@ actor FakeCamera: PTPTransport {
     var bookkeepingAfterRestore: [Int: UInt8] = [:]
     /// Simulates a camera that stores something different from what it was sent.
     var corruptRestore: (@Sendable (Data) -> Data)?
+    /// What the camera answers to a file whose sum is wrong, as in every part of an update.
+    var refusal: PTPResponseCode = .generalError
+    /// Files it refused as settings.
+    private(set) var refusedFiles: [Data] = []
     /// Whether DeviceInfo lists 0xD36D (lens name and serial).
     var advertisesLens = false
     /// The data phase of a 0xD36D read; nil: the body refuses it with 0x200A.
@@ -76,6 +80,11 @@ actor FakeCamera: PTPTransport {
             return PTPReply(response: .ok)
         case .sendObject:
             guard pendingObjectInfo != nil, let dataOut else { return PTPReply(response: .generalError) }
+            if dataOut.dropFirst(0xA8).starts(with: "FZP1".utf8) {
+                refusedFiles.append(dataOut)
+                pendingObjectInfo = nil
+                return PTPReply(response: refusal)
+            }
             var stored = corruptRestore?(dataOut) ?? dataOut
             for (offset, value) in bookkeepingAfterRestore { stored[offset] = value }
             settingsFile = stored
@@ -165,6 +174,13 @@ enum Fixtures {
         bytes[0x120] = UInt8(sum & 0xFF)
         bytes[0x121] = UInt8(sum >> 8)
         return Data(bytes)
+    }
+
+    /// What a part of an update looks like from outside: settings with a mark where they begin.
+    static func updatePart() -> Data {
+        var file = settingsFile()
+        file.replaceSubrange(0xA8..<0xAC, with: Data("FZP1".utf8))
+        return file
     }
 
     static var repositoryRoot: URL {

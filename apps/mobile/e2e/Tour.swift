@@ -804,6 +804,52 @@ final class Tour: XCTestCase {
     shot("genommen-als-eigenes")
   }
 
+  /// The light of the sky behind the names: red, green and blue.
+  private var sky: [Int] {
+    guard let picture = XCUIScreen.main.screenshot().image.cgImage else { return [] }
+    let (width, height) = (CGFloat(picture.width), CGFloat(picture.height))
+    let part = CGRect(x: width * 0.05, y: height * 0.22, width: width * 0.6, height: height * 0.08)
+    var pixel = [UInt8](repeating: 0, count: 4)
+    guard let sky = picture.cropping(to: part),
+      let context = CGContext(
+        data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { return [] }
+    context.interpolationQuality = .high
+    context.draw(sky, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    return pixel.prefix(3).map(Int.init)
+  }
+
+  /// The photo behind the names shows the recipe that was just taken, however quickly one comes back to it. It is
+  /// painted while two other pages lie over it.
+  func testTaken() {
+    settle(2.5)
+    begin()
+    let names = [
+      say("Goldene Stunde", "Golden Hour"), say("Klare Küste", "Clear Coast"), say("Stilles Kino", "Quiet Cinema"),
+      say("Abendspaziergang", "Evening Walk"),
+    ]
+    for name in names {
+      row(say("Sammlung", "Collection")).tap()
+      row(name).tap()
+      find(say("Übernehmen", "Add to my recipes")).tap()
+      find(say("Zurück", "Back")).tap()
+      settle(0.5)
+      find(say("Zurück", "Back")).tap()
+      settle()
+      XCTAssertTrue(stands.contains(name), stands)
+      let landed = sky
+      shot("genommen-\(name)")
+      // Turned away and back it is surely right.
+      drag(middle, 0, -240, .fast)
+      settle()
+      drag(middle, 0, 240, .fast)
+      settle(1.2)
+      print("SKY \(name): \(landed), turned away and back \(sky)")
+      for (one, other) in zip(landed, sky) { XCTAssertEqual(one, other, accuracy: 2, name) }
+    }
+  }
+
   private func dismissExplanation() {
     let explained = app.buttons["Continue"]
     if explained.waitForExistence(timeout: 2) { explained.tap() }
@@ -1016,6 +1062,60 @@ final class Tour: XCTestCase {
     settle()
     find(say("Kamera suchen", "Find camera")).tap()
     _ = find(say("Probe starten", "Start trial"), 30)
+  }
+
+  /// A new interface for the camera: asked, sent, confirmed on the camera, and after off and on it runs.
+  func testUpdate() {
+    begin()
+    simulate()
+    find(say("Fotos", "Photos")).tap()
+    settle()
+    pair()
+    find(say("Probe starten", "Start trial")).tap()
+    find(say("Kamera aus- und einschalten", "Switch camera off and on"), 25).tap()
+    find(say("Verbinden und vergleichen", "Connect and compare")).tap()
+    let slot = row("FS1", 25)
+    for _ in 0..<40 where !slot.isEnabled || slot.label.contains("…") { settle(0.3) }
+    let page = row(say("Kamera aktualisieren", "Update the camera"))
+    scrollTo(page)
+    settle()
+    shot("kamera-zeile")
+    page.tap()
+    let ask = find(say("Kamera fragen", "Ask the camera"))
+    settle()
+    shot("update-fragen")
+    ask.tap()
+    settle()
+    shot("update-fragt")
+    let send = find(say("FUREZ 1.2.1 senden", "Send FUREZ 1.2.1"), 30)
+    settle()
+    shot("update-angebot")
+    send.tap()
+    let share = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label CONTAINS %@", say("% sind in der Kamera", "% is in the camera"))).firstMatch
+    XCTAssertTrue(share.waitForExistence(timeout: 10))
+    for _ in 0..<60 where (Int(share.label.prefix { $0.isNumber }) ?? 0) < 35 { settle(0.3) }
+    shot("update-senden")
+    let installed = find(say("Auf der Kamera steht „Eingebaut“", "The camera says “Installed”"), 90)
+    settle()
+    shot("update-bestaetigen")
+    find(say("MENU/OK an der Kamera drücken", "Press MENU/OK on the camera")).tap()
+    installed.tap()
+    _ = find(say("Die Kamera schreibt", "The camera is writing"), 20)
+    settle()
+    shot("update-schreibt")
+    settle(4)
+    find(say("Auf der Kamera steht „Eingebaut“", "The camera says “Installed”")).tap()
+    _ = find(say("Version prüfen", "Check the version"), 20)
+    settle()
+    shot("update-eingebaut")
+    find(say("Kamera aus- und einschalten", "Switch camera off and on")).tap()
+    settle(2.5)
+    shot("update-aus")
+    find(say("Verbinden und prüfen", "Connect and check"), 15).tap()
+    _ = find(say("Auf der Kamera läuft FUREZ 1.2.1", "The camera runs FUREZ 1.2.1"), 60)
+    settle()
+    shot("update-fertig")
   }
 
   /// From the first start to the grid.

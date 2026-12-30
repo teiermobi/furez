@@ -19,12 +19,17 @@ code is the same for Android, where the way to the camera is still missing.
 - **The photos on the camera** without a cable: the app wakes the camera over Bluetooth, joins its Wi-Fi and shows what
   is on the card. Save pictures to Photos or share them with any app, as JPEG, as RAW or both. Nothing on the card is
   ever deleted or changed.
+- **A new interface for the camera** without an SD card: the app looks up the newest version when you open the page, and
+  sends it over Bluetooth in some minutes. The camera then asks on its own screen, and only MENU/OK there installs it. The
+  camera needs version 1.2 of the interface for that, once from the card. A test version can be taken from a file.
 - **German and English**, like the phone.
 
 > Tried on 29 December 2026 with one iPhone and one X-E5: connecting, reading and transferring a recipe, looking at the
 > photos and fetching them, a RAW file of 48.6 MB in 7.8 seconds, and going to another app and back: the photos stay, and
 > the app reconnects by itself. Still open is whether iOS asks again before it rejoins the camera's Wi-Fi, and whether the
 > other app is online while the phone is still on it.
+>
+> Not tried on a real camera yet: sending it a new interface. That has run with the simulated camera only.
 >
 > With every new camera the app goes through a trial first: it saves all settings, sends them back unchanged, asks you to
 > switch the camera off and on, and compares. Only then does it write recipes. It works with the X-E5 and firmware 1.12
@@ -37,7 +42,7 @@ There is no cable, so two things stay with the Mac:
 - **C1 to C7.** Where the camera keeps them is only known for certain from backups over the cable.
 - **Restoring without Bluetooth.** If you have the Mac app, make a backup there before the first trial.
 
-The camera interface is installed from an SD card, as [described here](../../camera/x-e5/install/README.md).
+The first install of the camera interface needs an SD card, as [described here](../../camera/x-e5/install/README.md).
 
 ## Build it
 
@@ -81,7 +86,7 @@ e2e/run.sh <FUREZ.app> <folder> "<simulator>"   # every page in both languages, 
 
 The second one needs a Release build for the simulator with `EXPO_PUBLIC_SIMULATED_CAMERA=1` and
 `EXPO_PUBLIC_SIMULATED_COLLECTION=1` in `ios/.xcode.env.local`: with the second one the collection asks nobody and finds
-one made-up recipe that is new. It walks through the app by the names VoiceOver reads out, so a control without a name
+one made-up recipe that is new, and the page about a new interface finds a made-up version. It walks through the app by the names VoiceOver reads out, so a control without a name
 fails.
 
 To see whether everything moves smoothly, build with `EXPO_PUBLIC_MEASURE=1` as well. `ONLY=testFrames e2e/run.sh …` then

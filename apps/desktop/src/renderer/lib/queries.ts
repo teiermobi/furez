@@ -28,6 +28,7 @@ export const KEYS = {
   shotSources: ['shots', 'sources'],
   wireless: ['wireless'],
   interface: ['interface'],
+  update: ['update'],
   bluetooth: ['bluetooth'],
   bluetoothSlots: ['bluetooth', 'slots'],
 } as const;

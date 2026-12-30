@@ -44,6 +44,7 @@ describe('say', () => {
 const NOT_SHOWN = [
   /^(Offset|Einstellungsdatei passt nicht|Prüfsumme der|Abweichend nach dem Lesen|Zurückgelesenes Backup)/,
   /^(Slot 7 gibt es nicht|Datei von 7, Tabelle für 7|7 statt 7 Bytes|Wert 7 passt nicht in ein Byte)$/,
+  /^Teil mit 7 Bytes ab 7 passt nicht in 7 Bytes$/,
   /^(nicht entpackbar|Die Kamera hat 7 = 7 abgelehnt \(7\)\.)$/,
   /^(Neues Rezept|7 \(Kopie\)|rezepte|Von 7)$/,
   // The words between two firmware versions; there is only one.

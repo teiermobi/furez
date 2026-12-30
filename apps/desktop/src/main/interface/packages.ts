@@ -1,18 +1,16 @@
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
-import { messages, say, TABLES } from '../../shared/i18n';
 import {
-  CAMERA_FIRMWARE,
-  CAMERA_MODEL,
-  compareVersions,
-  interfaceVersion,
+  checkPackage,
   InterfaceError,
-  isVersion,
   PACKAGE_FILES,
-  sha256,
+  type InterfacePackage,
   type PackageFile,
-} from './format';
+} from '@frs/application';
+import { compareVersions, isVersion } from '@frs/domain';
+import { messages, say, TABLES } from '../../shared/i18n';
+import { CAMERA_FIRMWARE, CAMERA_MODEL, sha256 } from './format';
 
 /*
  * Where the versions of the interface lie: one folder per version, named like it, with the three files and
@@ -21,8 +19,6 @@ import {
  */
 
 export const MANIFEST = 'paket.json';
-/** Far above any real file of a package. */
-export const MAX_FILE = 1024 * 1024;
 
 const manifestSchema = z.object({
   schema: z.literal(1),
@@ -34,34 +30,9 @@ const manifestSchema = z.object({
   files: z.record(z.enum(PACKAGE_FILES), z.object({ size: z.number(), sha256: z.string().length(64) })),
 });
 
-export interface InterfacePackage {
-  version: string;
-  files: Record<PackageFile, Uint8Array>;
-}
-
 /** One value for each file of a package; which files those are stands in PACKAGE_FILES alone. */
 const forEachFile = <T>(value: (name: PackageFile) => T): Record<PackageFile, T> =>
   Object.fromEntries(PACKAGE_FILES.map((name) => [name, value(name)])) as Record<PackageFile, T>;
-
-/** Checks the three files against each other and puts them together; `version` is what the outside claims. */
-export function checkPackage(files: ReadonlyMap<string, Uint8Array>, version: string): InterfacePackage {
-  const part = (name: PackageFile): Uint8Array => {
-    const bytes = files.get(name);
-    if (!bytes || bytes.length === 0 || bytes.length > MAX_FILE)
-      throw new InterfaceError(
-        messages.interface.packageIncomplete,
-        `${name} is missing or has a wrong size`,
-      );
-    return bytes;
-  };
-  const complete = forEachFile(part);
-  const found = interfaceVersion(complete['FUREZ.BIN']);
-  if (found === undefined)
-    throw new InterfaceError(messages.interface.packageDamaged, 'checksum of FUREZ.BIN');
-  if (found !== version)
-    throw new InterfaceError(messages.interface.packageVersion, `${found} instead of ${version}`);
-  return { version, files: complete };
-}
 
 export class InterfacePackages {
   /** What was already said about a folder that is not whole. */

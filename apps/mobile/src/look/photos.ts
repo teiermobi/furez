@@ -32,12 +32,18 @@ export interface Size {
   height: number;
 }
 
+/** How much light a photo keeps behind all of the names, and behind the one at the mark. */
+interface Light {
+  names: number;
+  mark: number;
+}
+
 /**
  * A photo cut and scaled to the pixels it is shown on, so that drawing it is nothing but reading them. The photo itself
  * is let go: all of them decoded would be a hundred megabytes that nobody looks at.
  */
 const prints = new Map<string, SkImage>();
-const lights = new Map<string, number>();
+const lights = new Map<string, Light>();
 /** Three sizes of every scene, one of them tiny, and a few for the pages that show one of their own. */
 const MOST_PRINTS = 27;
 
@@ -86,16 +92,22 @@ function drawn(image: SkImage, focus: Focus, width: number, height: number): SkI
 const SMALL = { width: 24, height: 48 };
 /** Where the names stand on an upright screen: left, around the middle. */
 const NAMES = { x: 1, y: 16, width: 17, height: 22 };
+/** The one at the mark, with the small line under it. */
+const AT_MARK = { ...NAMES, y: 22, height: 6 };
 
 /** How far a photo has to step back behind names on the whole screen. */
-function lightOf(image: SkImage, focus: Focus): number {
-  const pixels = drawn(image, focus, SMALL.width, SMALL.height)?.readPixels(NAMES.x, NAMES.y, {
-    width: NAMES.width,
-    height: NAMES.height,
-    colorType: ColorType.RGBA_8888,
-    alphaType: AlphaType.Unpremul,
-  });
-  return pixels instanceof Uint8Array ? lightFor(brightnessOf(pixels)) : BRIGHTEST;
+function lightOf(image: SkImage, focus: Focus): Light {
+  const small = drawn(image, focus, SMALL.width, SMALL.height);
+  const behind = ({ x, y, width, height }: typeof NAMES): number => {
+    const pixels = small?.readPixels(x, y, {
+      width,
+      height,
+      colorType: ColorType.RGBA_8888,
+      alphaType: AlphaType.Unpremul,
+    });
+    return pixels instanceof Uint8Array ? lightFor(brightnessOf(pixels)) : BRIGHTEST;
+  };
+  return { names: behind(NAMES), mark: behind(AT_MARK) };
 }
 
 interface Wanted {
@@ -154,6 +166,8 @@ export function getReady(ids: readonly PhotoId[], sizes: readonly Size[]): Promi
   return line;
 }
 
+/** What is black keeps its light. */
+const DARK: Light = { names: BRIGHTEST, mark: BRIGHTEST };
 /** Stands in for a photo that is not there: the page behind it. */
 const nothing = ((): SkImage | undefined => {
   const surface = Skia.Surface.Make(1, 1);
@@ -176,7 +190,7 @@ function isReady(id: PhotoId, own: string | null, size: Size): boolean {
 /** One for every scene. */
 export interface Pictures {
   images: readonly (SkImage | undefined)[];
-  lights: readonly number[];
+  lights: readonly Light[];
   ready: readonly boolean[];
 }
 
@@ -206,7 +220,7 @@ export function usePictures(ids: readonly PhotoId[], size: Size, centre: number)
       images: photos.map(
         (photo) => (photo === undefined ? undefined : prints.get(keyOf(photo, size))) ?? nothing,
       ),
-      lights: photos.map((photo) => (photo === undefined ? undefined : lights.get(photo)) ?? BRIGHTEST),
+      lights: photos.map((photo) => (photo === undefined ? undefined : lights.get(photo)) ?? DARK),
       ready: ids.map((id) => isReady(id, own, size)),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- counts what has been drawn since

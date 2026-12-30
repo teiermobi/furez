@@ -20,11 +20,17 @@ export function CameraScreen({
   line,
   text,
   keys = [],
+  words = false,
+  done = false,
 }: {
   title: string;
   line?: string;
   text?: ReactNode;
   keys?: readonly ScreenKey[];
+  /** The interface itself writes its keys as words; only its installer draws them as buttons. */
+  words?: boolean;
+  /** It worked: the title is gold, as on the camera. */
+  done?: boolean;
 }) {
   return (
     <figure
@@ -32,14 +38,18 @@ export function CameraScreen({
       className="flex aspect-[3/2] flex-col rounded-lg border border-line px-7 py-6"
     >
       <FurezMark className="h-7 w-auto self-start text-chalk" />
-      <p className="mt-5 text-lg font-medium text-chalk">{title}</p>
+      <p className={`mt-5 text-lg font-medium ${done ? 'text-accent' : 'text-chalk'}`}>{title}</p>
       {line && <p className="mt-0.5 text-base text-plain">{line}</p>}
       {text && <p className="mt-2 text-sm text-dim">{text}</p>}
       {keys.length > 0 && (
         <ul className="mt-auto flex flex-col gap-2 pt-3">
           {keys.map((entry) => (
             <li key={entry.key} className="flex items-center gap-4 text-base">
-              <KeyCap main={entry.main ?? false}>{entry.key}</KeyCap>
+              {words ? (
+                <span className={`font-medium ${entry.main ? 'text-accent' : 'text-dim'}`}>{entry.key}</span>
+              ) : (
+                <KeyCap main={entry.main ?? false}>{entry.key}</KeyCap>
+              )}
               <span className={entry.main ? 'text-chalk' : 'text-dim'}>{entry.does}</span>
             </li>
           ))}

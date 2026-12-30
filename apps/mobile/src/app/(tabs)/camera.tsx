@@ -1,6 +1,6 @@
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { router } from 'expo-router';
+import { useEffect, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { moment } from '../../core/describe';
@@ -14,7 +14,6 @@ import {
   disconnect,
   forgetError,
   leave,
-  look,
   readSlots,
   recover,
   search,
@@ -32,9 +31,8 @@ import { Screen } from '../../ui/Screen';
 import { TransferSteps, WorkingLine } from '../../ui/Steps';
 import { COLOR, FADE_MS, MARGIN, useAccent, LARGEST_DIAL_TEXT } from '../../ui/theme';
 import { Txt } from '../../ui/Txt';
+import { useWatch } from '../../ui/useWatch';
 
-/** How often the page looks whether the camera is still there. */
-const LOOK_MS = 1500;
 const AWAKE = 'camera';
 /** What is lit on the pages of the guide. */
 const PARTS: readonly CameraPart[] = ['switch', 'bluetooth', 'menu'];
@@ -60,14 +58,7 @@ export default function CameraPlace() {
   });
   const { slots } = state;
 
-  useFocusEffect(
-    useCallback(() => {
-      const timer = setInterval(() => void look(), LOOK_MS);
-      return () => {
-        clearInterval(timer);
-      };
-    }, []),
-  );
+  useWatch();
   useEffect(() => {
     if (work === undefined) return;
     void activateKeepAwakeAsync(AWAKE);
@@ -304,7 +295,17 @@ function Page({ page }: { page: CameraPage }) {
             })}
           {failure}
           <Passage>{c.slotsNote}</Passage>
-          <View style={styles.apart}>{stored}</View>
+          <View style={styles.apart}>
+            {stored}
+            <Row
+              label={t.update.title}
+              leads
+              disabled={work !== undefined}
+              onPress={() => {
+                router.push('/update');
+              }}
+            />
+          </View>
           {connected && (
             <Passage>{c.connectedTo(connected.model, connected.firmware.replace(/^0/, ''))}</Passage>
           )}

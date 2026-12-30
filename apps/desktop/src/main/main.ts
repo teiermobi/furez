@@ -7,6 +7,7 @@ import {
   BluetoothService,
   CameraService,
   CollectionService,
+  InterfaceReleases,
   LibraryService,
   simulatedRepository,
   SimulatedBluetooth,
@@ -32,9 +33,10 @@ import { showMenu } from './menu';
 import { InterfaceCards } from './interface/cards';
 import { FolderDisks, MacDisks } from './interface/disks';
 import { InterfacePackages } from './interface/packages';
-import { InterfaceReleases } from './interface/releases';
+import { inflateRaw } from './interface/format';
 import { InterfaceService, type InterfaceMemory } from './interface/service';
 import { archiveFetch } from './interface/sim-releases';
+import { CameraUpdate } from './interface/update';
 import { PhotoReader } from './photos';
 import { SecretStore } from './secrets';
 import { FolderMedia } from './card-media';
@@ -52,6 +54,8 @@ import { WIRELESS_SOURCE, WirelessMedia } from './wireless-media';
 
 const SIMULATOR = process.env.FRS_SIMULATOR === '1';
 const SIMULATOR_LATENCY = 90;
+/** The FUREZ on the simulated camera. */
+const SIMULATED_INTERFACE = process.env.FRS_SIM_INTERFACE ?? '1.2.0';
 const SIMULATOR_CARD_LATENCY = 700;
 const DEFAULT_SETTINGS: AppSettings = { allowUnverifiedFirmware: false, language: 'system' };
 const BACKGROUND = '#000000';
@@ -162,6 +166,7 @@ function observed(
       step('verify');
       return result;
     },
+    offerSettingsFile: (file) => port.offerSettingsFile(file),
   };
 }
 
@@ -183,15 +188,18 @@ function interfaceFolder(): string {
     : path.join(app.getAppPath(), 'resources/oberflaeche');
 }
 
-function createInterface(volumesRoot: string): InterfaceService {
+function createInterface(packages: InterfacePackages, volumesRoot: string): InterfaceService {
   return new InterfaceService({
-    packages: new InterfacePackages(interfaceFolder(), path.join(userData, 'oberflaeche'), log),
+    packages,
     // The simulator's cards are plain folders; a real card is never written there.
     cards: new InterfaceCards(
       volumesRoot,
       SIMULATOR ? new FolderDisks(SIMULATOR_CARD_LATENCY) : new MacDisks(),
     ),
-    releases: new InterfaceReleases(SIMULATOR ? archiveFetch(process.env.FRS_SIM_RELEASE) : fetch),
+    releases: new InterfaceReleases(
+      SIMULATOR ? archiveFetch(process.env.FRS_SIM_RELEASE) : fetch,
+      inflateRaw,
+    ),
     memory: new JsonSettings<InterfaceMemory>(path.join(userData, 'oberflaeche.json'), {}),
     now: () => new Date(),
     step: (step) => {
@@ -248,6 +256,8 @@ async function createContext(): Promise<{ context: AppContext; shutdown: () => P
       starters: startersIn(t()),
       latency: SIMULATOR_LATENCY,
       lens: process.env.FRS_SIM_LENS ?? null,
+      // FRS_SIM_INTERFACE: the FUREZ on the camera; "none" is a camera that takes no update without a card.
+      ...(SIMULATED_INTERFACE === 'none' ? {} : { interfaceVersion: SIMULATED_INTERFACE }),
     });
     port = simulator;
     // FRS_SIM_USB=0: starts with the cable out, as Bluetooth needs it.
@@ -394,6 +404,9 @@ async function createContext(): Promise<{ context: AppContext; shutdown: () => P
     log,
   });
   await shots.start();
+  const packages = new InterfacePackages(interfaceFolder(), path.join(userData, 'oberflaeche'), log);
+  // Without a stand-in folder the simulator has no card at all, so it can never write on a real one.
+  const service = createInterface(packages, SIMULATOR ? (process.env.FRS_SIM_VOLUMES ?? '') : volumesRoot);
   const context: AppContext = {
     version: app.getVersion(),
     simulator: simulated !== undefined,
@@ -406,8 +419,17 @@ async function createContext(): Promise<{ context: AppContext; shutdown: () => P
     photos,
     shots,
     wireless,
-    // Without a stand-in folder the simulator has no card at all, so it can never write on a real one.
-    interface: createInterface(SIMULATOR ? (process.env.FRS_SIM_VOLUMES ?? '') : volumesRoot),
+    interface: service,
+    update: new CameraUpdate({
+      camera,
+      bluetooth,
+      packages,
+      service,
+      progress: (progress) => {
+        send('update.progress', progress);
+      },
+      log,
+    }),
     secrets: new SecretStore(path.join(userData, 'claude-schluessel.bin')),
     settings: settingsProxy,
     window: () => mainWindow,

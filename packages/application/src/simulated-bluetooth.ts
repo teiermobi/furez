@@ -17,6 +17,8 @@ export interface BluetoothFaults {
   corruptRestores?: number;
   /** A menu is open for this many requests. */
   menuOpen?: number;
+  /** The link drops during this many parts of an update. */
+  cutOffers?: number;
   /** The next backup arrives damaged. */
   damageBackup?: boolean;
 }
@@ -26,6 +28,8 @@ const NUMBER = { start: 0x34, end: 0x54 };
 /** A byte the body changes by itself, as real ones do. */
 const LIVE_OFFSET = 0x6e8;
 const FINDING_ID = 'sim-0001';
+/** In so many steps a part of an update travels. */
+const OFFER_STEPS = 8;
 
 /** The simulated camera over the air: the same settings as over the cable, and only while the cable is out. */
 export class SimulatedBluetooth implements BluetoothPort {
@@ -80,6 +84,7 @@ export class SimulatedBluetooth implements BluetoothPort {
 
   /** Switching the camera off and on: the link is gone, the settings stay. */
   powerCycle(): void {
+    this.camera.receiver?.restart();
     this.linked = false;
     this.asleep = false;
   }
@@ -92,7 +97,7 @@ export class SimulatedBluetooth implements BluetoothPort {
       { offset: LIVE_OFFSET, value: ((this.camera.peekFile()[LIVE_OFFSET] ?? 0) + 1) & 0xff },
     ]);
     // Real bodies leave out the last character of their number here.
-    const file = this.camera.peekFile().slice();
+    const file = this.camera.handedOut().slice();
     const end = file.subarray(NUMBER.start, NUMBER.end).indexOf(0);
     if (end > 0) file[NUMBER.start + end - 1] = 0;
     const wire = await this.compressor.deflate(file);
@@ -129,6 +134,23 @@ export class SimulatedBluetooth implements BluetoothPort {
       this.linked = false;
       this.asleep = true;
     }
+    return ok(true);
+  }
+
+  async offer(wire: Uint8Array, progress?: (share: number) => void): Promise<Result<true, CameraError>> {
+    this.calls.push('offer');
+    const closed = await this.closed();
+    if (closed) return closed;
+    for (let step = 1; step <= OFFER_STEPS; step++) {
+      await this.wait(3);
+      if ((this.faults.cutOffers ?? 0) > 0) {
+        this.faults.cutOffers = (this.faults.cutOffers ?? 1) - 1;
+        this.linked = false;
+        return err(cameraError('DISCONNECTED', 'Die Verbindung ist abgerissen.'));
+      }
+      progress?.(step / OFFER_STEPS);
+    }
+    this.camera.receiver?.take(await this.compressor.inflate(wire, this.camera.peekFile().length));
     return ok(true);
   }
 

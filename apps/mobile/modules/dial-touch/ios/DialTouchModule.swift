@@ -37,6 +37,10 @@ public final class DialTouchModule: Module {
         view.ends = ends
       }
     }
+
+    View(PaintsAgain.self) {
+      ViewName("PaintsAgain")
+    }
   }
 }
 
@@ -63,5 +67,32 @@ public final class SoftEdges: ExpoView {
     fade.colors = shades.map { UIColor.black.withAlphaComponent($0.seen).cgColor }
     layer.mask = fade
     CATransaction.commit()
+  }
+}
+
+/// What is painted while other pages lie over this one never gets to the screen, and neither does what is painted in the
+/// moment it comes back: the picture from before would stay. So the views in here paint once more when they are back.
+public final class PaintsAgain: ExpoView {
+  /// The first frame can still come too early.
+  private static let frames = 3
+  private var left = 0
+  private var link: CADisplayLink?
+
+  public override func didMoveToWindow() {
+    super.didMoveToWindow()
+    link?.invalidate()
+    link = nil
+    guard window != nil else { return }
+    left = Self.frames
+    link = CADisplayLink(target: self, selector: #selector(paint))
+    link?.add(to: .main, forMode: .common)
+  }
+
+  @objc private func paint() {
+    for view in subviews { view.setNeedsDisplay() }
+    left -= 1
+    guard left <= 0 else { return }
+    link?.invalidate()
+    link = nil
   }
 }

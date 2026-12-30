@@ -5,6 +5,11 @@ export type LinkAnswer<T> = { ok: true; value: T } | { ok: false; kind: string; 
 
 /** ios/CameraLinkModule.swift. Wire data travels as Base64. */
 export interface CameraLink {
+  /** How many bytes of a part have gone, while `offer` is on its way. */
+  addListener(
+    event: 'offered',
+    listener: (event: { sent: number; total: number }) => void,
+  ): { remove(): void };
   state(): Promise<{
     power: string;
     camera?: { model: string; firmware: string };
@@ -16,6 +21,8 @@ export interface CameraLink {
   disconnect(): Promise<void>;
   backup(): Promise<LinkAnswer<{ size: number; wire: string }>>;
   restore(wire: string): Promise<LinkAnswer<true>>;
+  /** A part of an update for FUREZ. The camera refuses it as settings, which is what the answer says. */
+  offer(wire: string): Promise<LinkAnswer<boolean>>;
   /**
    * The last hundred steps of the connection and those of the session before, without a name, an id or a value of the
    * camera.

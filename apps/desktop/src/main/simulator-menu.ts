@@ -13,6 +13,9 @@ export interface Simulated {
   wireless: SimulatedWireless;
 }
 
+/** So long the simulated camera writes into its memory. */
+const WRITING_MS = 4000;
+
 /** The Simulator menu: what one would do to a real camera by hand, and the faults one would rather not. */
 export function simulatorMenu(
   { camera, media, bluetooth, wireless }: Simulated,
@@ -128,6 +131,31 @@ export function simulatorMenu(
         checked: camera.faults.corruptRestore === true,
         click: (item) => {
           camera.faults.corruptRestore = item.checked;
+        },
+      },
+      { type: 'separator' },
+      {
+        label: simulated.pressOk,
+        click: () => {
+          camera.receiver?.press(WRITING_MS);
+        },
+      },
+      {
+        label: simulated.pressBack,
+        click: () => {
+          camera.receiver?.putOff();
+        },
+      },
+      {
+        label: simulated.losePart,
+        click: () => {
+          if (camera.receiver) camera.receiver.faults.loseParts = 1;
+        },
+      },
+      {
+        label: simulated.failWriting,
+        click: () => {
+          if (camera.receiver) camera.receiver.faults.failWriting = 1;
         },
       },
     ],

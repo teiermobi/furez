@@ -70,6 +70,13 @@ public final class FujiCamera: Sendable {
         try await lock.withLock { try await self.restore(file) }
     }
 
+    /// Hands the camera a part of an update for FUREZ. It comes as a settings file with a wrong sum: a camera refuses it
+    /// as settings, with or without FUREZ, and that is a normal end here. What the camera kept stands in the next
+    /// settings file, so nothing is read back or compared. Returns whether the camera said it took the file.
+    public func offerSettingsFile(_ file: Data) async throws -> Bool {
+        try await lock.withLock { try await self.offer(file) }
+    }
+
     /// Writes raw values into custom slot `index` in exactly the given order (the domain plans order and conditions),
     /// stops at the first refusal, reads the slot back and puts the selector back. Only codes of the stored slot block
     /// 0xD18E…0xD1A4 are allowed: 0xD1A5 and beyond change the live shooting state.
@@ -226,6 +233,17 @@ public final class FujiCamera: Sendable {
         let after = try await downloadSettingsFile().data
         let differing = SettingsFile.differences(file, after).map(\.offset)
         return RestoreReport(before: before, sent: file, after: after, differingOffsets: differing)
+    }
+
+    private func offer(_ file: Data) async throws -> Bool {
+        try SettingsFile.validate(file)
+        guard SettingsFile.isUpdatePart(file) else { throw BridgeError.invalidParams("kein Teil eines Updates") }
+        // As for a restore: a session that already downloaded the file takes none.
+        await transport.closeSession()
+        _ = try await expectOK(.sendObjectInfo, FujiSettingsObject.sendObjectInfoParameters, data: Self.objectInfo(size: file.count))
+        let reply = try await call(.sendObject, data: file)
+        await transport.closeSession()
+        return reply.isOK
     }
 
     private func write(index: Int, nameData: Data?, writes: [(DevicePropertyCode, UInt16)], settle: Duration) async throws -> SlotWriteReport {

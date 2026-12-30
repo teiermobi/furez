@@ -2,9 +2,11 @@ import { Canvas, Fill, ImageShader, Shader, Skia, type SkImage } from '@shopify/
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { FadeIn, FadeOut, useDerivedValue, type SharedValue } from 'react-native-reanimated';
+import { PaintsAgain } from '../../modules/dial-touch';
 import { wrap } from '../core/scenes';
 import { useApp } from '../state/library';
 import { COLOR } from '../ui/theme';
+import { reachAt } from './legible';
 import type { Looks } from './looks';
 import { usePictures, type Pictures, type Size } from './photos';
 import { LOOK_SHADER } from './shader';
@@ -19,7 +21,8 @@ export function LookPhoto({
   size,
   stage,
   plain,
-  behindNames = false,
+  names,
+  turning,
   style,
   label,
 }: {
@@ -29,8 +32,10 @@ export function LookPhoto({
   stage?: Stage;
   /** 1 is the photo without the recipe. */
   plain?: SharedValue<number>;
-  /** Steps back as far as the writing on it needs. */
-  behindNames?: boolean;
+  /** How far the names on it go, at the mark and beside it (ui/layout.ts). There it steps back as far as they need. */
+  names?: readonly (readonly number[])[];
+  /** 1 steps back behind all of them, 0 only behind the one at the mark. */
+  turning?: SharedValue<number>;
   style?: StyleProp<ViewStyle>;
   label?: string;
 }) {
@@ -62,7 +67,8 @@ export function LookPhoto({
             centre={centre}
             turn={turn}
             plain={plain}
-            behindNames={behindNames}
+            names={names}
+            turning={turning}
           />
         </Animated.View>
       )}
@@ -71,15 +77,17 @@ export function LookPhoto({
 }
 
 const FULL = [1, 1, 1];
+const NOBODY = [0, 0, 0, 0];
 
 function Developed({
   pictures: { images, lights },
   size: { width, height },
-  looks: { shown },
+  looks: { shown, position },
   centre,
   turn,
   plain,
-  behindNames,
+  names,
+  turning,
 }: {
   pictures: Pictures;
   size: Size;
@@ -87,7 +95,8 @@ function Developed({
   centre: SharedValue<number>;
   turn: SharedValue<number>;
   plain: SharedValue<number> | undefined;
-  behindNames: boolean;
+  names: readonly (readonly number[])[] | undefined;
+  turning: SharedValue<number> | undefined;
 }) {
   // All three are in the canvas at any time: the neighbours wait on the graphics chip before a finger asks for them.
   const before = useDerivedValue(() => images[wrap(centre.value - 1, images.length)] ?? null);
@@ -95,11 +104,16 @@ function Developed({
   const after = useDerivedValue(() => images[wrap(centre.value + 1, images.length)] ?? null);
   const uniforms = useDerivedValue(() => {
     const at = centre.value;
+    const three = [at - 1, at, at + 1].map((one) => lights[wrap(one, lights.length)]);
     return {
       look: shown.value,
-      light: behindNames ? [at - 1, at, at + 1].map((one) => lights[wrap(one, lights.length)] ?? 1) : FULL,
+      light: names ? three.map((light) => light?.names ?? 1) : FULL,
+      markLight: names ? three.map((light) => light?.mark ?? 1) : FULL,
       turn: turn.value,
       plain: plain?.value ?? 0,
+      names: names ? [width, height, ...reachAt(names, position.value)] : NOBODY,
+      // A page without names has words all over it.
+      turning: names?.length === 0 ? 1 : (turning?.value ?? 0),
     };
   });
   const scene = (image: SharedValue<SkImage | null>) => (
@@ -107,15 +121,17 @@ function Developed({
   );
   if (!EFFECT) return null;
   return (
-    <Canvas style={StyleSheet.absoluteFill}>
-      <Fill>
-        <Shader source={EFFECT} uniforms={uniforms}>
-          {scene(before)}
-          {scene(photo)}
-          {scene(after)}
-        </Shader>
-      </Fill>
-    </Canvas>
+    <PaintsAgain style={StyleSheet.absoluteFill}>
+      <Canvas style={StyleSheet.absoluteFill}>
+        <Fill>
+          <Shader source={EFFECT} uniforms={uniforms}>
+            {scene(before)}
+            {scene(photo)}
+            {scene(after)}
+          </Shader>
+        </Fill>
+      </Canvas>
+    </PaintsAgain>
   );
 }
 

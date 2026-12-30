@@ -64,6 +64,8 @@ export const messages = {
     beforeWriteBluetooth: (slot: string) => `Vor dem Schreiben von ${slot} über Bluetooth`,
     beforeRestore: (when: string) => `Vor dem Zurückspielen des Backups vom ${when}`,
     beforeRestoreBluetooth: 'Vor dem Zurückspielen über Bluetooth',
+    beforeUpdate: 'Vor dem Aktualisieren von FUREZ',
+    beforeUpdateBluetooth: 'Vor dem Aktualisieren von FUREZ über Bluetooth',
   },
   bluetooth: {
     onlyFor: (model: string, firmware: string, other: string, otherFirmware: string) =>
@@ -162,6 +164,7 @@ export const messages = {
     pieceShort: (bytes: string) => `Stück mit ${bytes} Bytes`,
     pieceSize: (bytes: string, wanted: string) => `Stück mit ${bytes} statt ${wanted} Bytes`,
     pieceOrder: (at: string, wanted: string) => `Stück ${at} statt ${wanted}`,
+    tooMany: 'Mehr Bytes als gefragt',
     noSum: 'letztes Stück ohne Summe',
     wrongSum: 'Summe stimmt nicht',
     bluetoothAnswer: (code: string) => `Bluetooth-Antwort ${code}`,
@@ -391,5 +394,21 @@ export const messages = {
     alreadyWriting: 'Es wird schon eine Karte beschrieben.',
     noVersion: 'Es ist keine Version der Oberfläche da.',
     cardNewer: 'Auf dieser Karte ist schon eine neuere Version.',
+    noInterface: 'In dieser Datei steckt kein FUREZ für die Kamera.',
+  },
+  // A new version for the camera without a card (packages/application, update-service.ts).
+  update: {
+    noReceiver:
+      'Diese Kamera nimmt FUREZ noch nicht ohne Karte an. Dafür braucht sie einmal Version 1.2 über die SD-Karte.',
+    fromCard:
+      'FUREZ läuft auf dieser Kamera von der Karte. Erst wenn es fest eingebaut ist, geht ein Update ohne Karte.',
+    noRoom:
+      'Bei der Sprache, die an der Kamera eingestellt ist, bleibt kein Platz für das Update. Stell für das Update eine andere ein und schalte die Kamera aus und wieder ein.',
+    otherStart: 'Diese Version muss einmal über die SD-Karte eingebaut werden.',
+    damaged: 'Die Kamera hat alles bekommen und nimmt es nicht als FUREZ an. Es wurde nichts eingebaut.',
+    incomplete:
+      'Es kommt nicht alles in der Kamera an. Schalte sie aus und wieder ein und versuch es noch einmal. Es wurde nichts eingebaut.',
+    stopped: 'Angehalten. In der Kamera hat sich nichts geändert.',
+    noFile: 'Diese Datei ist kein FUREZ für die Kamera.',
   },
 } as const;
