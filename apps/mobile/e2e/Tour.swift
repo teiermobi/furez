@@ -401,8 +401,6 @@ final class Tour: XCTestCase {
   private func number(_ name: String) -> String {
     let element = app.descendants(matching: .any)
       .matching(NSPredicate(format: "label == %@ AND value != nil AND value != ''", name)).firstMatch
-    // With large letters it lies further down.
-    if !element.exists { drag(middle, 0, -260, .slow) }
     return "\(element.value ?? "")"
   }
   /// A place on the scale: 0 is the first stop, 1 the last one.
@@ -477,7 +475,8 @@ final class Tour: XCTestCase {
     settle(0.8)
     XCTAssertTrue(row(shadows).isHittable)
     openSetting(say("Klarheit", "Clarity"))
-    place(scenePhoto, 0.7, 0.3).tap()
+    // Under the dots, also where Reduce Motion keeps the photo low.
+    place(scenePhoto, 0.7, 0.5).tap()
     settle(0.8)
     _ = row(shadows)
     XCTAssertTrue(row(shadows).isHittable)
@@ -506,6 +505,13 @@ final class Tour: XCTestCase {
     settle(1)
     shot("weissabgleich-kelvin")
     let degrees = say("Farbtemperatur", "Color temperature")
+    // With large letters its scale lies further down.
+    let done = app.buttons[say("Fertig", "Done")].firstMatch
+    if more(degrees).frame.maxY + 80 > done.frame.minY {
+      drag(middle, 0, -260, .slow)
+      settle()
+      shot("weissabgleich-kelvin-unten")
+    }
     let kelvin = number(degrees)
     more(degrees).tap()
     settle(0.4)
