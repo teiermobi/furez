@@ -12,30 +12,38 @@ shift 2
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$out"
 cp "$here/morning-walk.fujirecipe" "$out"
+node "$here/many.mjs" "$here/morning-walk.fujirecipe" >"$out/many.fujirecipe"
 [ -d "$out/Tour.xcodeproj" ] || ruby "$here/make-project.rb" "$out"
 nice -n 12 xcodebuild build-for-testing -quiet -project "$out/Tour.xcodeproj" -scheme Tour -sdk iphonesimulator \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$out/dd" -jobs 3 ARCHS=arm64
 
 walk() {
   device=$1
-  xcrun simctl bootstatus "$device" -b >/dev/null
-  xcrun simctl addmedia "$device" "$here/../assets/samples/portrait.jpg"
+  # A name can stand for several simulators, the number cannot.
+  id=$(xcrun simctl list devices available | sed -n "s/^ *$device (\([0-9A-F-]*\)) .*/\1/p" | head -1)
+  xcrun simctl bootstatus "$id" -b >/dev/null
+  xcrun simctl addmedia "$id" "$here/../assets/samples/portrait.jpg"
   for language in ${LANGUAGES:-de en}; do
     shots="$out/$(echo "$device" | tr ' ' '-')-$language"
     mkdir -p "$shots"
     : >"$shots/log.txt"
-    for part in ${ONLY:-testRecipes testDial testInstrument testDiagonals testNew testAdd testFile testOwnPhoto testSettings testCamera testPhotos testPhotosAway testPhotosBreak testPhotosGone testNoBluetooth}; do
+    for part in ${ONLY:-testRecipes testDial testFlicks testAll testRecipe testTwoTaps testNew testAdd testFile testOwnPhoto testSettings testCamera testPhotos testPhotosAway testPhotosBreak testPhotosGone testNoBluetooth}; do
       # Every part begins with the recipes the app brings along.
-      xcrun simctl uninstall "$device" io.github.teiermobi.furez || true
-      xcrun simctl install "$device" "$app"
+      xcrun simctl uninstall "$id" io.github.teiermobi.furez || true
+      xcrun simctl install "$id" "$app"
       rm -rf "$shots/$part.xcresult"
       if [ "$part" = testFilm ]; then
-        xcrun simctl io "$device" recordVideo --codec h264 --force "$shots/film.mp4" 2>/dev/null &
+        xcrun simctl io "$id" recordVideo --codec h264 --force "$shots/film.mp4" 2>/dev/null &
         film=$!
       fi
-      [ "$part" != testFile ] || (sleep 20 && xcrun simctl openurl "$device" "file://$out/morning-walk.fujirecipe") &
+      case $part in
+        testFile) file=morning-walk ;;
+        testFlicks) file=many ;;
+        *) file= ;;
+      esac
+      [ -z "$file" ] || (sleep 20 && xcrun simctl openurl "$id" "file://$out/$file.fujirecipe") &
       TEST_RUNNER_SHOTS=$shots TEST_RUNNER_LANGUAGE=$language xcodebuild test-without-building \
-        -project "$out/Tour.xcodeproj" -scheme Tour -destination "platform=iOS Simulator,name=$device" \
+        -project "$out/Tour.xcodeproj" -scheme Tour -destination "platform=iOS Simulator,id=$id" \
         -derivedDataPath "$out/dd" -resultBundlePath "$shots/$part.xcresult" \
         "-only-testing:Tour/Tour/$part" >"$shots/part.txt" 2>&1 && echo "$device $language $part: ok" || {
         echo "$device $language $part: failed"
@@ -44,7 +52,7 @@ walk() {
       [ "$part" != testFilm ] || kill -INT "$film"
       cat "$shots/part.txt" >>"$shots/log.txt"
       if [ "$part" = testFrames ]; then
-        cp "$(xcrun simctl get_app_container "$device" io.github.teiermobi.furez data)/Documents/frames.json" "$shots"
+        cp "$(xcrun simctl get_app_container "$id" io.github.teiermobi.furez data)/Documents/frames.json" "$shots"
       fi
     done
   done
