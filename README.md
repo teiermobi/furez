@@ -28,7 +28,7 @@ Fujifilm's.
 ## On the camera
 
 <p align="center">
-  <img src="docs/images/camera/transitions.gif" width="720" alt="From the live view into the menu, through the lists and the quick menu and back; every page fades softly into the next">
+  <img src="docs/images/camera/transitions.gif" width="720" alt="From the live view into the menu, through the lists and the quick menu and back; the selection follows each key at once, and the pages fade into each other">
 </p>
 
 - **Four categories instead of page after page:** Recipe, Focus, Photo and
@@ -40,7 +40,8 @@ Fujifilm's.
   of your recipes in place of their film.
 - **C1 to C7, the quick menu and typing:** a list with your names, 16, 12, 8 or 4
   fields without tiles, and one calm page for every text you enter.
-- **Soft transitions:** pages and the selection fade into each other, nothing slides.
+- **Quick and soft:** the selection follows each key at once, and pages fade into
+  each other. Nothing slides.
 - **Your accent colour:** gold, red, orange, green, blue or white.
 - **Installed or from a card:** try it from an SD card without changing the
   camera, or install it so that the camera starts with it.
