@@ -6,15 +6,13 @@ interface DialTouch {
   /** A finger is coming: the first tick shall not be late. */
   prepare(): void;
   tick(): void;
+  /** Where nothing is changed: a little more than a tick. */
+  firmTick(): void;
 }
 
 interface Edges {
-  /** For a dial: points from the middle, rising. */
-  distances?: number[];
-  /** How much is seen there, 0 to 1. */
-  strengths?: number[];
-  /** For a list instead: so many points fade at the top and at the bottom. */
-  ends?: [top: number, bottom: number];
+  /** So many points fade at the top and at the bottom. */
+  ends: [top: number, bottom: number];
   style?: StyleProp<ViewStyle>;
   children: ReactNode;
 }
@@ -25,8 +23,9 @@ const NativeEdges = native && requireNativeView<Edges>('DialTouch');
 
 export const prepareTicks = (): void => native?.prepare();
 export const tick = (): void => native?.tick();
+export const firmTick = (): void => native?.firmTick();
 
-/** Lets its content fade towards top and bottom. */
+/** Lets a list fade towards its top and its bottom. */
 export function SoftEdges({ children, ...edges }: Edges) {
   if (!NativeEdges) return <View style={edges.style}>{children}</View>;
   return <NativeEdges {...edges}>{children}</NativeEdges>;

@@ -11,9 +11,11 @@ import {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { prepareTicks, tick } from '../../modules/dial-touch';
+import { DECIDED, speedAtEnd, upright } from '../core/dial';
 import { landing, wrap } from '../core/scenes';
 import { PHOTO_IDS, type PhotoId } from '../core/stores';
 import { prefer, useApp } from '../state/library';
+import { EDGE } from '../ui/BackEdge';
 
 /** The scenes behind one page, and which of them is seen. The dial and every recipe share the chosen one. */
 export interface Stage {
@@ -29,6 +31,17 @@ export interface Stage {
 
 const WITHOUT_OWN: readonly PhotoId[] = PHOTO_IDS.filter((id) => id !== 'own');
 const FIRST = PHOTO_IDS.indexOf('landscape');
+
+/** A scene that only this page looks at: turning it changes nothing for the others. */
+export function useOwnStage(first: PhotoId): Stage {
+  const own = useApp((state) => state.preferences.ownPhoto !== null);
+  const ids = own ? PHOTO_IDS : WITHOUT_OWN;
+  const [at, setAt] = useState(Math.max(0, ids.indexOf(first)));
+  const centre = useSharedValue(at);
+  const turn = useSharedValue(0);
+  const told = useSharedValue(0);
+  return useMemo(() => ({ ids, centre, turn, told, at, come: setAt }), [ids, centre, turn, told, at]);
+}
 
 /** `open` keeps a place for the person's own photo even when there is none yet. */
 export function useStage(open = false): Stage {
@@ -74,8 +87,6 @@ export function useStage(open = false): Stage {
 
 /** The finger goes this part of the width for a whole scene. */
 const REACH = 0.8;
-/** The edge belongs to the way back. */
-const EDGE = 24;
 const SHOW_MS = 160;
 const TELL_MS = 1400;
 const HUSH_MS = 500;
@@ -118,14 +129,23 @@ function useGoOver({ ids, centre, turn, told, come }: Stage) {
 
 const TAP_MS = 520;
 
-/** A tap beside the middle of the dots, as on every row of dots of the system. */
-export function useDotsTap(stage: Stage, width: number, top: number) {
+/** A tap beside the middle of the dots, as on every row of dots of the system. What it does elsewhere the page knows. */
+export function useDotsTap(
+  stage: Stage,
+  width: number,
+  { from, to }: { from: number; to: number },
+  elsewhere: () => void,
+) {
   const { turn, told } = stage;
   const goOver = useGoOver(stage);
   return useTapGesture({
     onActivate: ({ x, y }) => {
       'worklet';
-      if (y < top || Math.abs(x - width / 2) > DOTS_REACH || turn.value !== 0) return;
+      if (y < from || y > to || Math.abs(x - width / 2) > DOTS_REACH) {
+        scheduleOnRN(elsewhere);
+        return;
+      }
+      if (turn.value !== 0) return;
       told.value = withTiming(1, { duration: SHOW_MS, reduceMotion: ReduceMotion.Never });
       scheduleOnRN(tick);
       goOver(x < width / 2 ? -1 : 1, TAP_MS);
@@ -133,22 +153,26 @@ export function useDotsTap(stage: Stage, width: number, top: number) {
   });
 }
 
+/** A finger that goes to the side, for whoever reads it. `across` counts from where it came down. */
+export interface Sideways {
+  grab: (across: number) => void;
+  pull: (across: number) => void;
+  letGo: (across: number, lasted: number, speed: number) => void;
+}
+
 /**
  * Sideways to the next scene. Nothing moves sideways: how far the finger has gone is how much of the next photo shines
- * through. The first few points decide between this and whatever goes up and down on the same page.
+ * through.
  */
-export function useSceneSwipe(stage: Stage, width: number, onSwipe: () => void) {
+export function useSceneTurn(stage: Stage, width: number, onSwipe: () => void): Sideways {
   const { ids, centre, turn, told } = stage;
   const count = ids.length;
   const goOver = useGoOver(stage);
   const from = useSharedValue(0);
   const grabbedAt = useSharedValue(0);
   const felt = useSharedValue(0);
-  return usePanGesture({
-    activeOffsetX: [-10, 10],
-    failOffsetY: [-12, 12],
-    hitSlop: { left: -EDGE },
-    onActivate: (event) => {
+  return {
+    grab: (across) => {
       'worklet';
       cancelAnimation(turn);
       // Caught on its way to a neighbour, the neighbour is the new middle.
@@ -159,26 +183,57 @@ export function useSceneSwipe(stage: Stage, width: number, onSwipe: () => void) 
       }
       from.value = turn.value;
       felt.value = 0;
-      grabbedAt.value = event.translationX;
+      grabbedAt.value = across;
       cancelAnimation(told);
       told.value = withTiming(1, { duration: SHOW_MS, reduceMotion: ReduceMotion.Never });
       scheduleOnRN(prepareTicks);
       scheduleOnRN(onSwipe);
     },
-    onUpdate: (event) => {
+    pull: (across) => {
       'worklet';
-      const gone = (event.translationX - grabbedAt.value) / (width * REACH);
+      const gone = (across - grabbedAt.value) / (width * REACH);
       turn.value = Math.min(1, Math.max(-1, from.value - gone));
       const over = Math.round(turn.value);
       if (over === felt.value) return;
       felt.value = over;
       scheduleOnRN(tick);
     },
-    onDeactivate: (event) => {
+    letGo: (across, lasted, speed) => {
       'worklet';
-      const to = landing(turn.value, -event.velocityX / (width * REACH));
+      const to = landing(turn.value, -speedAtEnd(across, grabbedAt.value, lasted, speed) / (width * REACH));
       if (to !== felt.value && to !== 0) scheduleOnRN(tick);
       goOver(to, 160 + 300 * Math.abs(to - turn.value));
+    },
+  };
+}
+
+/** The same as a gesture of its own, where nothing goes up and down. */
+export function useSceneSwipe(stage: Stage, width: number, onSwipe: () => void, enabled: boolean) {
+  const { grab, pull, letGo } = useSceneTurn(stage, width, onSwipe);
+  const began = useSharedValue({ x: 0, y: 0, time: 0 });
+  const mine = useSharedValue(false);
+  return usePanGesture({
+    enabled,
+    minDistance: DECIDED,
+    // The edge belongs to the way back.
+    hitSlop: { left: -EDGE },
+    onBegin: ({ absoluteX, absoluteY }) => {
+      'worklet';
+      began.value = { x: absoluteX, y: absoluteY, time: Date.now() };
+    },
+    onActivate: ({ absoluteX, absoluteY }) => {
+      'worklet';
+      const across = absoluteX - began.value.x;
+      mine.value = !upright(across, absoluteY - began.value.y);
+      if (mine.value) grab(across);
+    },
+    onUpdate: ({ absoluteX }) => {
+      'worklet';
+      if (mine.value) pull(absoluteX - began.value.x);
+    },
+    onDeactivate: ({ absoluteX, velocityX }) => {
+      'worklet';
+      if (mine.value) letGo(absoluteX - began.value.x, Date.now() - began.value.time, velocityX);
     },
   });
 }

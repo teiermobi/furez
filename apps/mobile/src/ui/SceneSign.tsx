@@ -8,6 +8,8 @@ import { Txt } from './Txt';
 
 const DOT = 5;
 const FAINT = 0.5;
+/** For the shadow around the words. */
+const ROOM = 40;
 
 /**
  * Which scene is seen: a row of dots, and its name for a moment. Both follow the finger. A hint takes the place of the
@@ -18,6 +20,7 @@ export function SceneSign({
   plain,
   hint,
   always = false,
+  below = false,
 }: {
   stage: Stage;
   /** 1 while the photo is shown without the recipe. */
@@ -25,6 +28,8 @@ export function SceneSign({
   hint?: string | undefined;
   /** The dots stay. Otherwise they come and go with the name. */
   always?: boolean;
+  /** The name stands under the dots. */
+  below?: boolean;
 }) {
   const t = useStrings();
   const dots = useAnimatedStyle(() => ({ opacity: always || hint !== undefined ? 1 : told.value }));
@@ -33,7 +38,7 @@ export function SceneSign({
   const hinting = useAnimatedStyle(() => ({ opacity: (1 - told.value) * (1 - (plain?.value ?? 0)) }));
   return (
     <View
-      style={styles.sign}
+      style={[styles.sign, below && styles.below]}
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
@@ -133,10 +138,25 @@ function Dot({ index, count, centre, turn }: Place) {
 
 const styles = StyleSheet.create({
   sign: { alignItems: 'center', gap: 12 },
+  below: { flexDirection: 'column-reverse' },
   words: { height: 26, alignSelf: 'stretch' },
   word: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
-  wide: { ...ON_PHOTO, textShadowColor: 'rgba(0,0,0,0.9)', textShadowRadius: 24, position: 'absolute' },
-  close: { ...ON_PHOTO, textShadowColor: 'rgba(0,0,0,0.8)', textShadowRadius: 6 },
+  // A shadow ends where its letters' box does: without room around them it would be cut to a dark plate.
+  wide: {
+    ...ON_PHOTO,
+    textShadowColor: 'rgba(0,0,0,0.9)',
+    textShadowRadius: 24,
+    position: 'absolute',
+    margin: -ROOM,
+    padding: ROOM,
+  },
+  close: {
+    ...ON_PHOTO,
+    textShadowColor: 'rgba(0,0,0,0.8)',
+    textShadowRadius: 6,
+    margin: -ROOM,
+    padding: ROOM,
+  },
   dots: { flexDirection: 'row', gap: 8, paddingVertical: 2 },
   dot: {
     width: DOT,

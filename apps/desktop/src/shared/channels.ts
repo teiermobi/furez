@@ -20,6 +20,9 @@ export const CHANNEL_NAMES = [
   'library.export',
   'library.fromSlot',
   'library.fromLook',
+  'collection.list',
+  'collection.see',
+  'collection.take',
   'photos.choose',
   'photos.analyze',
   'camera.overview',
@@ -73,6 +76,7 @@ export const EVENT_NAMES = [
   'wireless.changed',
   'bluetooth.step',
   'interface.step',
+  'collection.changed',
   'language.changed',
 ] as const;
 

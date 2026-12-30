@@ -1,5 +1,5 @@
 import { LibraryService } from '@frs/application';
-import { cameraSlotName, type Clock, type IdSource, type Recipe } from '@frs/domain';
+import type { Clock, IdSource, Recipe } from '@frs/domain';
 import { randomUUID } from 'expo-crypto';
 import { Paths } from 'expo-file-system';
 import { getLocales } from 'expo-localization';
@@ -135,12 +135,6 @@ export async function remove(recipe: Recipe): Promise<void> {
       });
     },
   });
-}
-
-/** The slot a recipe lies on, as far as the camera's own names tell. */
-export function slotOf(recipe: Recipe, onCamera: Preferences['onCamera']): string | undefined {
-  const name = cameraSlotName(recipe.name);
-  return name === '' ? undefined : Object.keys(onCamera).find((slot) => onCamera[slot] === name);
 }
 
 let noticeEnds: ReturnType<typeof setTimeout> | undefined;

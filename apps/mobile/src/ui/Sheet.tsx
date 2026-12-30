@@ -18,6 +18,8 @@ import { Txt } from './Txt';
 export interface Choice {
   label: string;
   warn?: boolean;
+  /** Nothing to do right now. It keeps its place, so that nobody has to look for it. */
+  disabled?: boolean;
   run: () => void;
 }
 
@@ -82,8 +84,15 @@ export function Sheet({
   }));
 
   if (!there) return null;
-  const item = (label: string, color: string, run: () => void): ReactNode => (
-    <Press key={label} accessibilityLabel={label} onPress={run} style={styles.item}>
+  const item = (label: string, color: string, run: () => void, disabled = false): ReactNode => (
+    <Press
+      key={label}
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={run}
+      style={styles.item}
+    >
       <Txt kind="row" color={color}>
         {label}
       </Txt>
@@ -100,11 +109,16 @@ export function Sheet({
             height.value = nativeEvent.layout.height;
           }}
         >
-          {choices.map(({ label, warn, run }) =>
-            item(label, warn ? COLOR.warn : COLOR.chalk, () => {
-              onClose();
-              run();
-            }),
+          {choices.map(({ label, warn, disabled, run }) =>
+            item(
+              label,
+              warn ? COLOR.warn : COLOR.chalk,
+              () => {
+                onClose();
+                run();
+              },
+              disabled,
+            ),
           )}
           {item(t.common.cancel, COLOR.dim, onClose)}
         </Animated.View>

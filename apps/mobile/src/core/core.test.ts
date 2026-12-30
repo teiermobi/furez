@@ -10,14 +10,14 @@ import { languageOf } from '../i18n/strings';
 import { cover } from '../look/cover';
 import { BRIGHTEST, brightnessOf, lightFor } from '../look/legible';
 import { fromBase64, toBase64 } from './base64';
-import { changeRows, kelvin, moment, neutral, rowsOf, sectionsOf, signed, valueText } from './describe';
-import { approach, clampIndex, DETENT, magnetic, mixedAt } from './dial';
+import { changeRows, kelvin, moment, neutral, rowsOf, signed, valueText } from './describe';
+import { approach, clampIndex, DETENT, mixedAt } from './dial';
 import { cameraErrorText } from './errors';
 import { cameraPage, stepStates, type FlowInput } from './flow';
 import { MemoryFolder } from './folder';
 import { fileNameOf, readIncoming } from './importing';
 import { reasonText, REASON_CODES, targetText } from './reasons';
-import { stepped, stepsOf, ticksOf, toIndex, toValue } from './scale';
+import { stepsOf, toValue } from './scale';
 import { landing, nearestFirst, nearness, wrap } from './scenes';
 import { inDialOrder, starterRecipes } from './starters';
 import {
@@ -77,16 +77,6 @@ describe('the dial', () => {
   it('lets a value come to rest without swinging back', () => {
     expect(DETENT.damping).toBeCloseTo(2 * Math.sqrt(DETENT.stiffness * DETENT.mass));
   });
-
-  it('lingers on a tick and never runs backwards between two of them', () => {
-    expect([magnetic(2), magnetic(2.5), magnetic(3)]).toEqual([2, 2.5, 3]);
-    expect(magnetic(2.2)).toBeLessThan(2.05);
-    let before = 0;
-    for (let at = 0; at <= 3; at += 0.05) {
-      expect(magnetic(at)).toBeGreaterThanOrEqual(before - 1e-9);
-      before = magnetic(at);
-    }
-  });
 });
 
 describe('the scenes', () => {
@@ -133,21 +123,10 @@ describe('names on a photo', () => {
 });
 
 describe('a scale', () => {
-  const tone = { min: -2, max: 4, step: 0.5 };
   it('counts in its own steps and stops at the ends', () => {
+    const tone = { min: -2, max: 4, step: 0.5 };
     expect(stepsOf(tone)).toBe(12);
-    expect(toValue(tone, toIndex(tone, -0.5))).toBe(-0.5);
-    expect(stepped(tone, 4, 1)).toBe(4);
-    expect(stepped(tone, 0, -1)).toBe(-0.5);
-    expect(toValue(tone, -7)).toBe(-2);
-    expect(toIndex(tone, 99)).toBe(12);
-  });
-  it('draws a readable number of ticks with both ends', () => {
-    for (const range of [tone, { min: -9, max: 9, step: 1 }, { min: 2500, max: 10000, step: 10 }]) {
-      const ticks = ticksOf(range, 24);
-      expect(ticks.length).toBeLessThanOrEqual(25);
-      expect([ticks[0], ticks.at(-1)]).toEqual([0, stepsOf(range)]);
-    }
+    expect([-7, 0, 3, 12, 99].map((stop) => toValue(tone, stop))).toEqual([-2, -2, -0.5, 4, 4]);
   });
 });
 
@@ -329,20 +308,6 @@ describe('a recipe in words', () => {
     expect(idsOf({ dynamicRangePriority: 'weak' })).not.toContain('highlight');
   });
 
-  it('puts every row into one of three groups', () => {
-    for (const change of [
-      {},
-      { filmSimulation: 'acros' as const },
-      { dynamicRangePriority: 'strong' as const },
-      { whiteBalance: { mode: 'kelvin' as const, kelvin: 5600, shiftRed: 1, shiftBlue: 0 } },
-    ]) {
-      const ids = (rows: { id: string }[]) => rows.map(({ id }) => id).sort();
-      const sections = sectionsOf(settings(change), de);
-      expect(sections.map(({ id }) => id)).toEqual(['film', 'light', 'colour']);
-      expect(ids(sections.flatMap(({ rows }) => rows))).toEqual(ids(rowsOf(settings(change), de)));
-    }
-  });
-
   it('takes one value back to where it was made, and leaves the others', () => {
     const changed = settings({
       filmSimulation: 'velvia',
@@ -370,8 +335,7 @@ describe('a recipe in words', () => {
       Object.fromEntries(rowsOf(settings(change), t).map((row) => [row.id, row.value]));
     expect(values(de)).toMatchObject({
       grain: 'Stark, groß',
-      whiteBalance: 'Kelvin',
-      kelvin: '5.200 K',
+      whiteBalance: '5.200 K',
       shift: 'R +2  B −4',
     });
     expect(values(en)).toMatchObject({ grain: 'Strong, large', film: 'Provia' });
@@ -390,7 +354,7 @@ describe('a recipe in words', () => {
     );
     expect(rows.map((row) => `${row.label}: ${row.before} → ${row.after}`)).toEqual([
       'Filmsimulation: Provia → Acros\u00a0+\u00a0Ye',
-      'Weißabgleich Rot: 0 → +2',
+      'WB-Verschiebung Rot: 0 → +2',
       'Farbtemperatur: – → 5.200\u00a0K',
       'Korngröße: Klein → Groß',
       'Color Chrome: Aus → Stark',

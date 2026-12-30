@@ -1,4 +1,4 @@
-/** A value on a scale of ticks, as the camera draws its exposure. */
+/** A value on a scale that shows every stop at once. All of this runs on the UI thread as well as in the tests. */
 export interface Range {
   min: number;
   max: number;
@@ -17,22 +17,28 @@ export function toValue(range: Range, index: number): number {
   return range.min + inside * range.step;
 }
 
-export function toIndex(range: Range, value: number): number {
+/** The value under a finger: `x` points from the first stop, on a scale so wide from the first to the last. */
+export function valueUnder(range: Range, x: number, width: number): number {
   'worklet';
-  return Math.min(stepsOf(range), Math.max(0, Math.round((value - range.min) / range.step)));
+  return width > 0 ? toValue(range, (x / width) * stepsOf(range)) : range.min;
 }
 
-/** One step up or down, within the range. */
-export function stepped(range: Range, value: number, by: 1 | -1): number {
-  return toValue(range, toIndex(range, value) + by);
+/** Where a value stands on the scale, from 0 to 1. One from elsewhere may lie between two stops. */
+export function shareOf({ min, max }: Range, value: number): number {
+  'worklet';
+  return Math.min(1, Math.max(0, (value - min) / (max - min)));
 }
 
-/** Every tick would be a wall of lines on a fine scale: at most `most`, evenly spread, both ends included. */
-export function ticksOf(range: Range, most: number): number[] {
-  const steps = stepsOf(range);
-  const every = [1, 2, 3, 5, 10, 25, 50, 75, 125, 250].find(
-    (size) => steps % size === 0 && steps / size < most,
-  );
-  const size = every ?? steps;
-  return Array.from({ length: steps / size + 1 }, (_, index) => index * size);
+/** One step on. A value between two stops goes to the next one in that direction. */
+export function stepFrom(range: Range, value: number, by: 1 | -1): number {
+  const place = (value - range.min) / range.step;
+  return toValue(range, by > 0 ? Math.floor(place) + 1 : Math.ceil(place) - 1);
+}
+
+/** A mark of the scale: 0 is a short one, 2 the longest. */
+export interface Tick {
+  value: number;
+  length: 0 | 1 | 2;
+  /** Has its number under it. */
+  named: boolean;
 }

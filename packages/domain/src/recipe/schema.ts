@@ -168,6 +168,7 @@ export const RECIPE_SOURCES = [
   'camera',
   'look',
   'claude',
+  'collection',
 ] as const;
 export const recipeSourceSchema = z.object({
   kind: z.enum(RECIPE_SOURCES),

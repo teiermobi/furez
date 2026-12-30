@@ -19,6 +19,7 @@ import type {
   BluetoothStage,
   BluetoothState,
   CameraError,
+  CollectionState,
   CustomSlot,
   ExportFormat,
   ImportPreview,
@@ -312,6 +313,9 @@ export const INPUTS = {
     notes: z.string().max(4000),
     source: z.enum(['look', 'exif', 'claude']),
   }),
+  'collection.list': z.undefined(),
+  'collection.see': z.object({ ids: z.array(z.string().max(40)).max(2000) }),
+  'collection.take': z.object({ id: z.string().max(40) }),
   'photos.choose': z.object({ kind: z.enum(['photos', 'recipes']) }),
   'photos.analyze': z.object({ paths }),
   'camera.overview': z.undefined(),
@@ -384,6 +388,9 @@ export interface Outputs {
   'library.export': { saved: string[] };
   'library.fromSlot': Recipe;
   'library.fromLook': Recipe;
+  'collection.list': CollectionState;
+  'collection.see': true;
+  'collection.take': Recipe | null;
   'photos.choose': string[];
   'photos.analyze': LookResult;
   'camera.overview': CameraView | null;
@@ -437,6 +444,8 @@ export interface Events {
   'bridge.state': { state: AppInfo['bridge'] };
   'write.step': { planId: string; step: WriteStep };
   'language.changed': { language: Language };
+  /** A newer state of the recipe collection has come. */
+  'collection.changed': CollectionState;
   /** One shot has been read; sent while a card is worked through, newest first. */
   'shots.meta': ShotMetaView & { source: string };
   /** A memory card was mounted or ejected: every source there is now. */

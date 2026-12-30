@@ -230,7 +230,11 @@ export class LibraryService {
       ...exported,
       id: this.deps.ids.uuid(),
       photos: [],
-      source: { ...exported.source, kind: 'fujirecipe' as const },
+      // One from the collection stays recognisable, whichever way it came.
+      source:
+        exported.source.kind === 'collection'
+          ? exported.source
+          : { ...exported.source, kind: 'fujirecipe' as const },
     }));
     return { format: 'fujirecipe', recipes, issues: parsed.issues };
   }

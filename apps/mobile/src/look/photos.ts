@@ -38,13 +38,37 @@ export interface Size {
  */
 const prints = new Map<string, SkImage>();
 const lights = new Map<string, number>();
-/** Two sizes of every scene, and a few for the pages that show one of their own. */
-const MOST_PRINTS = 20;
+/** Three sizes of every scene, one of them tiny, and a few for the pages that show one of their own. */
+const MOST_PRINTS = 27;
+
+/** Every pixel is the middle of four: this way nothing gets lost and no single bright dot is left over. */
+function halved(image: SkImage): SkImage | undefined {
+  const [width, height] = [Math.ceil(image.width() / 2), Math.ceil(image.height() / 2)];
+  const surface = Skia.Surface.Make(width, height);
+  surface
+    ?.getCanvas()
+    .drawImageRectOptions(
+      image,
+      Skia.XYWHRect(0, 0, 2 * width, 2 * height),
+      Skia.XYWHRect(0, 0, width, height),
+      FilterMode.Linear,
+      MipmapMode.None,
+      null,
+    );
+  surface?.flush();
+  return surface?.makeImageSnapshot();
+}
 
 function drawn(image: SkImage, focus: Focus, width: number, height: number): SkImage | undefined {
+  const place = cover({ width: image.width(), height: image.height() }, { width, height }, focus);
+  if (place.width < image.width() / 2) {
+    const half = halved(image);
+    const small = half && drawn(half, focus, width, height);
+    half?.dispose();
+    if (small) return small;
+  }
   const surface = Skia.Surface.Make(width, height);
   if (!surface) return undefined;
-  const place = cover({ width: image.width(), height: image.height() }, { width, height }, focus);
   surface
     .getCanvas()
     .drawImageRectOptions(
@@ -52,7 +76,7 @@ function drawn(image: SkImage, focus: Focus, width: number, height: number): SkI
       Skia.XYWHRect(0, 0, image.width(), image.height()),
       Skia.XYWHRect(place.x, place.y, place.width, place.height),
       FilterMode.Linear,
-      MipmapMode.Linear,
+      MipmapMode.None,
       null,
     );
   surface.flush();
@@ -136,6 +160,12 @@ const nothing = ((): SkImage | undefined => {
   surface?.getCanvas().clear(Skia.Color('black'));
   return surface?.makeImageSnapshot();
 })();
+
+/** A scene at one size, once it is ready. */
+export function printOf(id: PhotoId, size: Size): SkImage | undefined {
+  const wanted = wantedPhoto(id, useApp.getState().preferences.ownPhoto);
+  return wanted && prints.get(keyOf(wanted.key, size));
+}
 
 /** The empty place for the own photo needs nothing drawn. */
 function isReady(id: PhotoId, own: string | null, size: Size): boolean {

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from 'react-native';
 import { SoftEdges } from '../../modules/dial-touch';
 import { useStrings } from '../state/library';
+import { BackEdge } from './BackEdge';
 import { Head, HeadIcon, useEdges } from './Head';
 import { COLOR, MARGIN, SOFT } from './theme';
 import { Txt } from './Txt';
@@ -47,7 +48,7 @@ export function Screen({
   children?: ReactNode;
 }) {
   const t = useStrings();
-  const { foot: under } = useEdges(full);
+  const { head, foot: under } = useEdges(full);
   return (
     // What can be done stays in sight above the keyboard, without the room for the home bar.
     <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={12 - under} style={styles.page}>
@@ -78,6 +79,7 @@ export function Screen({
           {children}
         </ScrollView>
       </SoftEdges>
+      {back && <BackEdge onBack={onBack} top={head} />}
       {Boolean(foot) && <View style={[styles.foot, { paddingBottom: under }]}>{foot}</View>}
     </KeyboardAvoidingView>
   );

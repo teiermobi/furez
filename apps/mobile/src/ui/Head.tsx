@@ -55,7 +55,7 @@ export function HeadIcon({
   label,
   onPress,
 }: {
-  icon: Extract<IconName, 'back' | 'close' | 'more'>;
+  icon: Extract<IconName, 'back' | 'close' | 'more' | 'undo'>;
   label: string;
   onPress: () => void;
 }) {
@@ -75,4 +75,5 @@ const styles = StyleSheet.create({
   back: { marginLeft: MARGIN - 17 },
   close: { marginRight: MARGIN - 15 },
   more: { marginRight: MARGIN - 14 },
+  undo: { marginRight: 2 },
 });

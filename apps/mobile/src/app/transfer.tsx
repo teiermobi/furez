@@ -59,12 +59,12 @@ function Transfer({ slot, recipe }: { slot: string; recipe: Recipe }) {
   const failure = running ? undefined : (error ?? problem);
   const nothingToDo = plan?.changes.length === 0 && !plan.nameChanges && !plan.turnsOn;
   const start = async (): Promise<void> => {
-    if (plan && (await transfer(plan))) setDone(true);
+    if (plan && (await transfer(plan, recipe))) setDone(true);
   };
   const foot = running ? undefined : failure !== undefined ? (
     <>
       <Button label={t.common.again} onPress={() => void look()} />
-      <Button quiet label={t.common.back} onPress={goBack} />
+      <Button kind="quiet" label={t.common.back} onPress={goBack} />
     </>
   ) : nothingToDo ? (
     <Button label={t.common.done} onPress={goBack} />

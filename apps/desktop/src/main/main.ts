@@ -6,18 +6,22 @@ import { parseBankMap, parseFsMap } from '@frs/domain';
 import {
   BluetoothService,
   CameraService,
+  CollectionService,
   LibraryService,
+  simulatedRepository,
   SimulatedBluetooth,
   SimulatedCamera,
   webCryptoHasher,
   type BluetoothPort,
   type CameraPort,
   type CameraStatus,
+  type CollectionMemory,
   type MediaPort,
   type WirelessPort,
 } from '@frs/application';
 import bankJson from '@frs/domain/maps/bank-map.x-e5.json';
 import mapJson from '@frs/domain/maps/fs-map.x-e5.json';
+import collectionFile from '../../../../recipes/collection.json';
 import type { AppInfo, AppSettings, EventName, Events, WriteStep } from '../shared/api';
 import { EVENT, LANGUAGE_ARGUMENT } from '../shared/channels';
 import { TABLES, type Language, type Strings } from '../shared/i18n';
@@ -316,6 +320,12 @@ async function createContext(): Promise<{ context: AppContext; shutdown: () => P
     untitled: () => t().recipe.untitled,
   });
   await library.seedIfEmpty(startersIn(t()));
+  const collection = new CollectionService({
+    bundled: collectionFile,
+    store: new JsonSettings<CollectionMemory>(path.join(userData, 'sammlung.json'), {}),
+    open: SIMULATOR ? simulatedRepository(collectionFile) : fetch,
+    clock,
+  });
   const backups = new FileBackupStore(path.join(userData, 'backups'));
   const camera = new CameraService({
     camera: observed(port, step, lensLog(log)),
@@ -392,6 +402,7 @@ async function createContext(): Promise<{ context: AppContext; shutdown: () => P
     camera,
     bluetooth,
     library,
+    collection,
     photos,
     shots,
     wireless,

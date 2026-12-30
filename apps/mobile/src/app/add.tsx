@@ -9,7 +9,7 @@ import { fileNameOf, readIncoming, type Incoming } from '../core/importing';
 import { LookPhoto } from '../look/LookPhoto';
 import { fadeToLook, useLooks } from '../look/looks';
 import { add, library, useStrings } from '../state/library';
-import { recipePhotoSize } from '../ui/layout';
+import { photoStripSize } from '../ui/layout';
 import { Button } from '../ui/Press';
 import { Passage, Row } from '../ui/Row';
 import { Screen } from '../ui/Screen';
@@ -142,7 +142,7 @@ function FirstLook({ settings }: { settings: RecipeSettings }) {
     shown.current = settings;
     fadeToLook(looks, settings);
   }, [settings, looks]);
-  return <LookPhoto looks={looks} size={recipePhotoSize(useWindowDimensions())} style={styles.photo} />;
+  return <LookPhoto looks={looks} size={photoStripSize(useWindowDimensions())} style={styles.photo} />;
 }
 
 const styles = StyleSheet.create({

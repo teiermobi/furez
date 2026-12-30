@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { BluetoothStatus } from '../../shared/api';
 import { call } from '../lib/api';
 import { useStrings } from '../lib/language';
-import { KEYS, useCamera, useInfo, useWireless } from '../lib/queries';
+import { KEYS, useCamera, useCollection, useInfo, useWireless } from '../lib/queries';
 import { nameOf, PLACE_GROUPS, placeForKey } from '../lib/places';
 import { useRememberCamera } from '../lib/slots';
 import { useUi, type View } from '../lib/store';
@@ -97,13 +97,17 @@ function Place({
   view,
   label,
   active,
+  news = false,
   onGo,
 }: {
   view: View;
   label: string;
   active: boolean;
+  /** Something new lies there. */
+  news?: boolean;
   onGo: (view: View) => void;
 }) {
+  const { collection } = useStrings();
   return (
     <button
       type="button"
@@ -119,7 +123,15 @@ function Place({
         size={24}
         className={`transition-colors ${active ? 'text-accent' : 'text-faint group-hover:text-plain'}`}
       />
-      {label}
+      <span className="flex items-center gap-2">
+        {label}
+        {news && (
+          <>
+            <span aria-hidden className="size-1.5 rounded-full bg-accent" />
+            <span className="sr-only">, {collection.news}</span>
+          </>
+        )}
+      </span>
     </button>
   );
 }
@@ -129,6 +141,7 @@ export function Sidebar() {
   const view = useUi((state) => state.view);
   const go = useUi((state) => state.go);
   const here = view === 'bluetooth' ? 'camera' : view;
+  const news = (useCollection().data?.fresh.length ?? 0) > 0;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -159,7 +172,14 @@ export function Sidebar() {
             </h2>
             <div className="flex flex-col">
               {group.views.map((place) => (
-                <Place key={place} view={place} label={nameOf(place, t)} active={here === place} onGo={go} />
+                <Place
+                  key={place}
+                  view={place}
+                  label={nameOf(place, t)}
+                  active={here === place}
+                  news={place === 'collection' && news}
+                  onGo={go}
+                />
               ))}
             </div>
           </div>

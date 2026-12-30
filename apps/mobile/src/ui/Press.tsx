@@ -1,10 +1,11 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import {
   Pressable,
   StyleSheet,
   View,
   type PressableProps,
   type StyleProp,
+  type ViewInstance,
   type ViewStyle,
 } from 'react-native';
 import { Icon, type IconName } from './Icon';
@@ -17,7 +18,11 @@ export function Press({
   disabled,
   children,
   ...rest
-}: Omit<PressableProps, 'style' | 'children'> & { style?: StyleProp<ViewStyle>; children: ReactNode }) {
+}: Omit<PressableProps, 'style' | 'children'> & {
+  ref?: Ref<ViewInstance> | undefined;
+  style?: StyleProp<ViewStyle>;
+  children: ReactNode;
+}) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -50,34 +55,36 @@ export function IconButton({
   );
 }
 
-/** One button per screen carries the accent; whatever else can be done stands beside it as plain words. */
+/**
+ * One button per page is light: what the page is for. `line` is for ending something, and whatever else can be done
+ * stands beside it as plain words.
+ */
 export function Button({
   label,
   onPress,
-  quiet = false,
+  kind = 'main',
   disabled = false,
   onPhoto = false,
 }: {
   label: string;
   onPress: () => void;
-  quiet?: boolean;
+  kind?: 'main' | 'line' | 'quiet';
   disabled?: boolean;
   /** Stands on a photo: the words get the same help as all writing there. */
   onPhoto?: boolean;
 }) {
-  const accent = useAccent();
   return (
     <Press
       accessibilityLabel={label}
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={quiet ? styles.quiet : [styles.button, { borderColor: accent }]}
+      style={kind === 'quiet' ? styles.quiet : [styles.button, styles[kind]]}
     >
       <Txt
         kind="row"
-        color={quiet && !onPhoto ? COLOR.plain : COLOR.chalk}
-        style={[styles.label, onPhoto && ON_PHOTO]}
+        color={kind === 'main' ? COLOR.black : kind === 'line' || onPhoto ? COLOR.chalk : COLOR.plain}
+        style={[styles.label, onPhoto && kind !== 'main' && ON_PHOTO]}
       >
         {label}
       </Txt>
@@ -95,12 +102,13 @@ const styles = StyleSheet.create({
   icon: { width: TARGET, height: TARGET, alignItems: 'center', justifyContent: 'center' },
   button: {
     minHeight: 56,
-    borderWidth: 1,
-    borderRadius: 14,
+    borderRadius: 28,
     paddingHorizontal: 20,
     paddingVertical: 12,
     justifyContent: 'center',
   },
+  main: { backgroundColor: COLOR.chalk },
+  line: { borderWidth: 1, borderColor: COLOR.lineStrong },
   quiet: { minHeight: 48, paddingHorizontal: 20, paddingVertical: 10, justifyContent: 'center' },
   label: { textAlign: 'center' },
 });

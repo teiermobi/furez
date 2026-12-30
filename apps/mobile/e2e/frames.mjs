@@ -8,7 +8,7 @@
  * counts as late when it came more than half a frame after its time.
  *
  * XCTest looks the app up before every touch and holds up the UI thread for about a quarter of a second. Those frames
- * are in the numbers too: `LATE=value-scale` lists the late frames of one part with their time since it began, so that
+ * are in the numbers too: `LATE=ticks` lists the late frames of one part with their time since it began, so that
  * the ones before a movement can be told from those in it.
  */
 import { readFileSync } from 'node:fs';

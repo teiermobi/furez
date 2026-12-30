@@ -226,12 +226,16 @@ export async function prepare(slot: string, recipe: Recipe): Promise<Result<Blue
 }
 
 /** The page showed the plan, and the person said yes to it. */
-export async function transfer(plan: BluetoothPlan): Promise<WriteOutcome | undefined> {
+export async function transfer(plan: BluetoothPlan, recipe: Recipe): Promise<WriteOutcome | undefined> {
   const outcome = await run('transfer', () => current().service.execute(plan));
   if (outcome) {
     set({ carrying: undefined, slots: undefined });
-    const { onCamera } = useApp.getState().preferences;
-    await prefer({ onCamera: { ...onCamera, [plan.label]: plan.cameraName } });
+    const { onCamera, sent } = useApp.getState().preferences;
+    const { label, cameraName } = plan;
+    await prefer({
+      onCamera: { ...onCamera, [label]: cameraName },
+      sent: { ...sent, [label]: { recipe: recipe.id, name: cameraName, settings: recipe.settings } },
+    });
   }
   return outcome;
 }

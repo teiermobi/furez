@@ -3,8 +3,8 @@ import { INTERFACE_FOR } from '../../shared/api';
 
 /*
  * The FUREZ interface as it lies on a card: three files in the root. FUREZ.BIN starts with four little-endian words:
- * "FUZ1", the length of what follows the head, a rotating sum over it, and (since 1.1.6) the version. The camera
- * checks the same sum at every start.
+ * "FUZ1", the length of the program behind the head, a rotating sum over it, and (since 1.1.6) the version. The
+ * camera checks the same sum at every start. Since 1.1.10 a name may follow: "NAME", the same sum, 20 letters.
  */
 
 /** The files of a package, in the order they are written: the one the camera starts from comes last. */
@@ -20,6 +20,8 @@ const EXFAT_SINCE = '1.1.6';
 
 const MAGIC = 0x315a5546;
 const HEAD = 16;
+const NAME_MAGIC = 0x454d414e;
+const NAME = 28;
 /** What the camera reserves for it. */
 const MAX_BODY = 0x1fff0;
 /** Versions before 1.1.6 carry no version word; their sums tell them apart. */
@@ -50,16 +52,27 @@ export function readsExfat(version: string): boolean {
   return compareVersions(version, EXFAT_SINCE) >= 0;
 }
 
-/** The version of a whole and undamaged FUREZ.BIN; undefined when it is neither, "" when it does not tell. */
+/**
+ * The version of a whole and undamaged FUREZ.BIN; undefined when it is neither, "" when it does not tell or when it
+ * holds another program for the same installer.
+ */
 export function interfaceVersion(bytes: Uint8Array): string | undefined {
   if (bytes.length <= HEAD || bytes.length % 4 !== 0) return undefined;
   const words = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const body = words.getUint32(4, true);
-  if (words.getUint32(0, true) !== MAGIC || body > MAX_BODY || body + HEAD !== bytes.length) return undefined;
+  const end = HEAD + body;
+  const named = end + NAME === bytes.length;
+  if (words.getUint32(0, true) !== MAGIC || body > MAX_BODY || !(named || end === bytes.length))
+    return undefined;
   let sum = 0;
-  for (let offset = HEAD; offset < bytes.length; offset += 4)
+  for (let offset = HEAD; offset < end; offset += 4)
     sum = (((sum >>> 1) | (sum << 31)) + words.getUint32(offset, true)) >>> 0;
   if (sum !== words.getUint32(8, true)) return undefined;
+  if (named) {
+    if (words.getUint32(end, true) !== NAME_MAGIC || words.getUint32(end + 4, true) !== sum) return undefined;
+    const name = String.fromCharCode(...bytes.subarray(end + 8)).replace(/\0+$/, '');
+    if (name !== 'FUREZ') return '';
+  }
   const version = words.getUint32(12, true);
   if (version === 0) return EARLIER[sum] ?? '';
   return `${version >>> 16}.${(version >>> 8) & 0xff}.${version & 0xff}`;
