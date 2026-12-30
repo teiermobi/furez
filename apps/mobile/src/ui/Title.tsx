@@ -7,6 +7,7 @@ import { COLOR, FADE_MS, FONT, MARGIN, ON_PHOTO, useAccent } from './theme';
 
 const LONGEST_NAME = 60;
 const STEPS_BACK = 0.6;
+const WIDE_LETTER = 0.62;
 
 export interface TitleInstance {
   write: () => void;
@@ -57,6 +58,8 @@ export function Title({
   }, [fresh]);
   const quiet = useAnimatedStyle(() => ({ opacity: 1 - STEPS_BACK * busy.value }));
   const shown = text ?? name;
+  const room = width - 2 * MARGIN;
+  const fontSize = titleLetters(size, room, shown.length || t.recipe.untitled.length);
   return (
     <Animated.View style={[styles.place, { top }, quiet]} pointerEvents="box-none">
       <TextInput
@@ -90,11 +93,12 @@ export function Title({
         keyboardAppearance="dark"
         style={[
           styles.title,
-          {
-            fontSize: titleLetters(size, width - 2 * MARGIN, shown.length || t.recipe.untitled.length),
-          },
-          // While it is written the line has the whole width, so that the caret has somewhere to go.
-          text === undefined ? { maxWidth: width - 2 * MARGIN } : { width: width - 2 * MARGIN },
+          { fontSize },
+          // While it is written the line has the whole width, so that the caret has somewhere to go. Afterwards only the
+          // name itself takes a tap, and never less than it needs: the system measures it a moment too early.
+          text === undefined
+            ? { minWidth: Math.min(room, WIDE_LETTER * fontSize * shown.length), maxWidth: room }
+            : { width: room },
         ]}
       />
     </Animated.View>
@@ -105,7 +109,6 @@ const styles = StyleSheet.create({
   place: { position: 'absolute', left: MARGIN, right: MARGIN, height: TITLE, alignItems: 'flex-start' },
   title: {
     ...ON_PHOTO,
-    minWidth: 60,
     height: TITLE,
     paddingVertical: 0,
     fontFamily: FONT.regular,

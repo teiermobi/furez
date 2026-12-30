@@ -235,7 +235,7 @@ final class Tour: XCTestCase {
     let film = find(say("Filmsimulation", "Film simulation"))
     XCTAssertTrue(film.isSelected)
     var before = "\(film.value ?? "")"
-    shot("instrument-film", after: 1.5) { drag(band, -96, 0, .slow, hold: 1.6) }
+    shot("instrument-film", after: 1.5) { drag(band, -130, 0, .slow, hold: 1.6) }
     settle(1.2)
     XCTAssertNotEqual("\(film.value ?? "")", before)
     XCTAssertTrue(film.isSelected)

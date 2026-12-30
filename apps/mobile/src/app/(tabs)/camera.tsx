@@ -30,7 +30,7 @@ import { Button, Press } from '../../ui/Press';
 import { Passage, Row } from '../../ui/Row';
 import { Screen } from '../../ui/Screen';
 import { TransferSteps, WorkingLine } from '../../ui/Steps';
-import { COLOR, FADE_MS, MARGIN, useAccent } from '../../ui/theme';
+import { COLOR, FADE_MS, MARGIN, useAccent, LARGEST_DIAL_TEXT } from '../../ui/theme';
 import { Txt } from '../../ui/Txt';
 
 /** How often the page looks whether the camera is still there. */
@@ -422,11 +422,22 @@ function SlotRow({
       onPress={onPress}
       style={styles.slot}
     >
-      <Txt kind="title" color={accent} style={styles.slotName}>
+      <Txt
+        kind="title"
+        color={accent}
+        numberOfLines={1}
+        maxFontSizeMultiplier={LARGEST_DIAL_TEXT}
+        style={styles.slotName}
+      >
         {slot}
       </Txt>
       <View style={styles.grow}>
-        <Txt kind="title" numberOfLines={1} accessibilityRole="none">
+        <Txt
+          kind="title"
+          numberOfLines={2}
+          maxFontSizeMultiplier={LARGEST_DIAL_TEXT}
+          accessibilityRole="none"
+        >
           {name}
         </Txt>
         {film !== undefined && <Txt kind="small">{film}</Txt>}
@@ -452,8 +463,14 @@ function Text({ children }: { children: ReactNode }) {
 const styles = StyleSheet.create({
   page: { flex: 1 },
   text: { paddingHorizontal: MARGIN, paddingBottom: 14 },
-  slot: { minHeight: 88, flexDirection: 'row', alignItems: 'center', paddingHorizontal: MARGIN },
-  slotName: { width: 76 },
+  slot: {
+    minHeight: 88,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: MARGIN,
+    paddingVertical: 10,
+  },
+  slotName: { minWidth: 76, paddingRight: 14 },
   grow: { flex: 1 },
   apart: { marginTop: 18 },
 });
