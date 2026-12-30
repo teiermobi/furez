@@ -381,6 +381,7 @@ function OnTheCamera({
       </div>
       {moment === 'confirm' && (
         <CameraScreen
+          words
           title={screen.title}
           {...(version && camera ? { line: t.guide.fromTo(camera.version, version) } : {})}
           text={screen.text}
@@ -392,6 +393,8 @@ function OnTheCamera({
       )}
       {moment === 'written' && (
         <CameraScreen
+          words
+          done
           title={screen.written}
           {...(version ? { line: `FUREZ ${version}` } : {})}
           text={screen.writtenText}
