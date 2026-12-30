@@ -3,6 +3,9 @@
 Everything the interface shows on the X-E5 with firmware 1.12, version 1.1.10. How it is built, and what has been tried on
 a real camera, is described in [`camera/x-e5`](../camera/x-e5/README.md).
 
+> Version 1.1.10 has passed its tests in the emulator and is about to be tried on the camera. The download is still 1.1.8,
+> which lacks some of the pages shown here.
+
 <p align="center">
   <img src="images/camera/transitions.gif" width="720" alt="From the live view into the menu, through the lists and the quick menu and back; every page fades softly into the next">
 </p>
