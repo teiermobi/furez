@@ -12,6 +12,8 @@ code is the same for Android, where the way to the camera is still missing.
   out from what it leaves alone. A tap on one of them, and the page is about that one: two buttons and a scale, a few
   words, or a point between four colours. The photo goes along, nothing runs on once the finger has left, every step can
   be undone, and holding the photo shows it without the recipe.
+- **The collection:** the recipes of [`recipes`](../../recipes), to look at large and to take along with one tap. They come
+  with the app and work offline; once a day it looks for new ones and marks them until you have seen them.
 - **Sharing** as text or as the same `.fujirecipe` files the Mac app writes, so one arrives by AirDrop.
 - **To the camera** over Bluetooth, into FS1 to FS3, with a backup before and a comparison of every byte after.
 - **The photos on the camera** without a cable: the app wakes the camera over Bluetooth, joins its Wi-Fi and shows what

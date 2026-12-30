@@ -3,7 +3,8 @@
 The FUREZ recipe collection. Both apps, the one for the Mac and the one for the phone, show it under **Collection** and
 take a recipe from there into your own with one tap. They carry a copy of [collection.json](collection.json), so it is
 there offline as well, and look for a newer one at most once a day. That request goes to GitHub and says nothing about
-you or your camera. Your own recipes are never changed by it.
+you or your camera; like every website, GitHub sees the network address it comes from. Your own recipes are never changed
+by it.
 
 ## Suggesting a recipe
 
