@@ -40,6 +40,8 @@ const NUMBER: Readonly<Record<State, number>> = {
 export class SimulatedReceiver {
   faults: ReceiverFaults = {};
   state: State = 'none';
+  /** The page of a failed writing is closed; the answer goes on saying that it failed. */
+  private away = false;
   private asked = false;
   private obstacles = 0;
   private size = 0;
@@ -51,7 +53,7 @@ export class SimulatedReceiver {
 
   /** What lies on the camera's screen, for the simulators. */
   get page(): State | undefined {
-    return this.state === 'none' || this.state === 'later' || this.state === 'closed'
+    return this.away || this.state === 'none' || this.state === 'later' || this.state === 'closed'
       ? undefined
       : this.state;
   }
@@ -67,6 +69,9 @@ export class SimulatedReceiver {
     this.look();
     this.asked = true;
     if (length === 0) {
+      // About one file or about any
+      if (this.obstacles || (size > 0 && (size !== this.size || sum !== this.sum))) return;
+      this.away = false;
       if (this.state === 'later') this.state = 'offered';
       return;
     }
@@ -74,6 +79,7 @@ export class SimulatedReceiver {
     if (this.obstacles || size > LARGEST || size % 4 || at % BLOCK || at + length > size || !whole) return;
     if (sum !== this.sum || size !== this.size) {
       this.state = 'none';
+      this.away = false;
       this.arrived = 0;
       [this.size, this.sum] = [size, sum];
     }
@@ -111,7 +117,7 @@ export class SimulatedReceiver {
   /** MENU/OK on the page: writes, or closes the page once it is written. */
   press(milliseconds = 0): void {
     if (this.state === 'written') this.state = 'closed';
-    if (this.state !== 'offered' && this.state !== 'failed') return;
+    if (this.away || (this.state !== 'offered' && this.state !== 'failed')) return;
     this.state = 'writing';
     if (milliseconds > 0) setTimeout(this.finish, milliseconds);
     else this.finish();
@@ -119,7 +125,8 @@ export class SimulatedReceiver {
 
   /** BACK on the page. */
   putOff(): void {
-    if (this.state === 'offered' || this.state === 'failed') this.state = 'later';
+    if (this.state === 'offered') this.state = 'later';
+    if (this.state === 'failed') this.away = true;
     if (this.state === 'written') this.state = 'closed';
   }
 
@@ -128,6 +135,7 @@ export class SimulatedReceiver {
     if (this.state === 'written' || this.state === 'closed')
       this.version = readInterfaceFile(this.held())?.version ?? this.version;
     this.asked = false;
+    this.away = false;
     this.state = 'none';
     this.obstacles = 0;
     this.size = 0;
