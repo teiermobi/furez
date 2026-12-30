@@ -335,8 +335,7 @@ describe('a recipe in words', () => {
       Object.fromEntries(rowsOf(settings(change), t).map((row) => [row.id, row.value]));
     expect(values(de)).toMatchObject({
       grain: 'Stark, groß',
-      whiteBalance: 'Kelvin',
-      kelvin: '5.200 K',
+      whiteBalance: '5.200 K',
       shift: 'R +2  B −4',
     });
     expect(values(en)).toMatchObject({ grain: 'Strong, large', film: 'Provia' });

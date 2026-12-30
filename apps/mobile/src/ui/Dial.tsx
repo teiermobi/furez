@@ -1,17 +1,24 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { memo, useCallback, useEffect, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import {
+  GestureDetector,
+  useCompetingGestures,
+  usePanGesture,
+  useTapGesture,
+} from 'react-native-gesture-handler';
 import Animated, {
-  scrollTo,
+  cancelAnimation,
+  interpolate,
   useAnimatedReaction,
-  useAnimatedRef,
-  useAnimatedScrollHandler,
+  useAnimatedStyle,
   useSharedValue,
+  withSpring,
   type SharedValue,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import { prepareTicks, RESTS_BY_ITSELF, SoftEdges, tick } from '../../modules/dial-touch';
-import { clampIndex } from '../core/dial';
-import { noteTurn } from '../state/log';
+import { prepareTicks, tick } from '../../modules/dial-touch';
+import { clampIndex, DECIDED, DETENT, follow, restingName, upright, type Grip } from '../core/dial';
+import type { Sideways } from '../look/stage';
 import { Mark } from './Press';
 import { COLOR, FONT, LARGEST_DIAL_TEXT, MARGIN, ON_PHOTO, useAccent } from './theme';
 import { Txt } from './Txt';
@@ -23,167 +30,173 @@ export interface DialName {
   prefix?: string | undefined;
   /** The slot holds an older state of it: its sign steps back. */
   faded?: boolean | undefined;
+  /** The film simulation, small under the name at the mark. */
+  film: string;
   /** Said by VoiceOver after the name. */
-  detail?: string | undefined;
+  detail: string;
 }
 
-interface Measures {
-  /** Points from one name to the next. */
-  spacing: number;
-  name: number;
-  line: number;
-  smallest: number;
-  mark: number;
-  /** Where the mark and the names begin. */
-  markLeft: number;
-  nameLeft: number;
-  /** How clearly a name is seen at a distance from the mark (points): full on it, a step back beside it, then gone. */
-  distances: number[];
-  strengths: number[];
-}
-const SIZE: Measures = {
-  spacing: 66,
-  name: 34,
-  line: 44,
-  smallest: 23,
-  mark: 32,
-  markLeft: MARGIN - 3,
-  nameLeft: MARGIN + 13,
-  distances: [0, 20, 44, 88, 150, 210],
-  strengths: [1, 1, 0.66, 0.6, 0.36, 0],
-};
+const NAME = 34;
+const LINE = 44;
+const SMALLEST = 23;
+const MARK = 32;
+/** Beside the mark a name is this much smaller. */
+const ASIDE = 0.74;
+/** How clearly a name is seen: at the mark, beside it, one further, and then not at all. */
+const SEEN = [1, 0.5, 0.24, 0];
+const SEEN_SMALL = [1, 0.5, 0, 0];
 /** A name this long still fits at full size. */
 const FULL_SIZE_LETTERS = 17;
-/** Closer than this to a detent (in names) the dial stands on it. */
-const STANDING = 0.02;
-/** Slower than this (points per frame) nobody sees it move. */
-const CREEPING = 0.5;
-/** How a flick runs out: between the two speeds iOS knows, so one flick turns a handful of names and stops softly. */
-const RUN_OUT = 0.9955;
+/** So many names on both sides of the mark are there, also while a finger pulls fast. */
+const AROUND = 5;
 /** More ticks than one in so many ms are a rattle. */
 const TICK_PAUSE = 70;
-/** Longer than this (ms) without a new place, and the finger stood still: no frame was late. */
-const STILL = 100;
-/** A turn of so few frames says nothing. */
-const SHORT = 10;
+/** After so long (ms) without a movement a finger stands still. */
+const STILL_MS = 80;
+/** The spring takes a flick over at its own speed, up to where it would swing beyond the name. */
+const TAKES_OVER = Math.sqrt(DETENT.stiffness);
+
+/** From one name to the next. */
+const spacingOf = (height: number): number => (height < 700 ? 84 : 96);
 
 /**
- * The film dial of the camera interface: the names turn behind a mark that stays. The turning is the system's own
- * scrolling, so the finger, the run-out and the soft stop on a name are one movement at the full rate of the display,
- * and a touch catches it at any time. Nothing else is calculated for the names: they are all there from the start, and
- * the soft edges stand still. The photo reads its place from `position`. React hears of the dial when it rests.
+ * The film dial of the camera interface: the names turn behind a mark that stays. One swipe is one recipe, however hard
+ * it was, and nothing goes on once the finger has left (core/dial.ts). The photo reads the place from `position`; names
+ * and photo move on the UI thread. React hears where the dial goes as soon as that is clear.
  */
 export function Dial({
   names,
   position,
   at,
   height,
-  onRest,
+  beside,
+  onCome,
   onOpen,
   actions,
   label,
   hint,
 }: {
   names: readonly DialName[];
+  /** Whoever changes the names also puts it on the right one. */
   position: SharedValue<number>;
-  /** Where the dial stands according to the page. Only a change from elsewhere moves it there. */
+  /** The name at the mark, or the one it is on its way to. */
   at: number;
   /** The mark stands in the middle of it. */
   height: number;
-  onRest: (index: number) => void;
-  onOpen?: (index: number) => void;
+  /** What a finger does here to the sides. */
+  beside: Sideways;
+  onCome: (index: number) => void;
+  onOpen: (index: number) => void;
   /** What VoiceOver offers beside turning. */
-  actions?: readonly { name: string; label: string; run: () => void }[];
+  actions: readonly { name: string; label: string; run: () => void }[];
   label: string;
-  hint?: string;
+  hint: string;
 }) {
-  const { spacing } = SIZE;
   const count = names.length;
-  const list = useAnimatedRef<Animated.ScrollView>();
-  const [start] = useState(() => ({ x: 0, y: at * spacing }));
-  const [rested, setRested] = useState(at);
-  const stood = useRef(at);
-  const held = useSharedValue(false);
-  const ticked = useSharedValue(0);
-  const turn = useSharedValue({ frames: 0, time: 0, last: 0, longest: 0 });
+  const spacing = spacingOf(height);
+  const aim = useSharedValue(at);
+  useEffect(() => {
+    aim.value = at;
+  }, [at, aim, names]);
 
-  const turnTo = useCallback(
-    (index: number, animated: boolean): void => {
-      list.current?.scrollTo({ y: index * spacing, animated });
-    },
-    [list, spacing],
-  );
-  // A recipe is new or gone: whoever comes back finds the dial on the right one.
-  useLayoutEffect(() => {
-    stood.current = at;
-    setRested(at);
-    turnTo(at, false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `at` follows the dial itself, see below.
-  }, [names, turnTo]);
-  useLayoutEffect(() => {
-    if (at === stood.current) return;
-    stood.current = at;
-    setRested(at);
-    turnTo(at, false);
-  }, [at, turnTo]);
-
-  const rest = useCallback(
-    (index: number): void => {
-      if (stood.current === index) return;
-      stood.current = index;
-      setRested(index);
-      onRest(index);
-    },
-    [onRest],
-  );
-  /** Tells React when the dial stands on a name. */
-  const arrive = (y: number): boolean => {
+  const go = (to: number, namesPerSecond = 0): void => {
     'worklet';
-    const index = clampIndex(Math.round(y / spacing), count);
-    if (Math.abs(y / spacing - index) > STANDING) return false;
-    scheduleOnRN(rest, index);
-    const { frames, time, longest } = turn.value;
-    if (frames > SHORT) scheduleOnRN(noteTurn, frames, time / frames, longest);
-    turn.value = { frames: 0, time: 0, last: 0, longest: 0 };
-    return true;
+    const way = to - position.value;
+    aim.value = to;
+    const fastest = TAKES_OVER * Math.abs(way);
+    position.value = withSpring(to, {
+      ...DETENT,
+      velocity: Math.max(-fastest, Math.min(fastest, way * namesPerSecond > 0 ? namesPerSecond : 0)),
+    });
+    scheduleOnRN(onCome, to);
   };
-  const scroll = useAnimatedScrollHandler({
-    onScroll: ({ contentOffset }) => {
-      const moved = Math.abs(contentOffset.y / spacing - position.value) * spacing;
-      position.value = contentOffset.y / spacing;
-      const now = Date.now();
-      turn.modify((all) => {
-        'worklet';
-        const passed = now - all.last;
-        if (passed < STILL) {
-          all.frames += 1;
-          all.time += passed;
-          all.longest = Math.max(all.longest, passed);
-        }
-        all.last = now;
-        return all;
-      }, false);
-      // The last event of a movement does not always come: after a bounce at the end of the row it can be missing.
-      if (!held.value && moved < CREEPING) arrive(contentOffset.y);
+
+  const began = useSharedValue({ x: 0, y: 0, time: 0 });
+  const turns = useSharedValue(true);
+  const moved = useSharedValue(0);
+  const grip = useSharedValue<Grip>({ from: 0, at: 0, finger: 0, pulls: false });
+  const inNames = (down: number, speed: number) => {
+    'worklet';
+    return {
+      finger: -down / spacing,
+      lasted: Date.now() - began.value.time,
+      namesPerSecond: -speed / spacing,
+    };
+  };
+  const goAlong = (finger: ReturnType<typeof inNames>): void => {
+    'worklet';
+    const next = follow(grip.value, position.value, finger, count);
+    grip.value = next.grip;
+    position.value = next.at;
+  };
+  const pan = usePanGesture({
+    // One gesture for both ways: two that wait for each other lose the hardest flicks. All of it counts from where the
+    // finger came down, as its own way begins anew once it is recognised.
+    minDistance: DECIDED,
+    onBegin: ({ absoluteX, absoluteY }) => {
+      'worklet';
+      began.value = { x: absoluteX, y: absoluteY, time: Date.now() };
+      scheduleOnRN(prepareTicks);
     },
-    onBeginDrag: () => {
-      held.value = true;
+    onActivate: ({ absoluteX, absoluteY }) => {
+      'worklet';
+      const across = absoluteX - began.value.x;
+      const down = absoluteY - began.value.y;
+      turns.value = upright(across, down);
+      if (!turns.value) {
+        beside.grab(across);
+        return;
+      }
+      moved.value = Date.now();
+      cancelAnimation(position);
+      grip.value = {
+        from: clampIndex(Math.round(aim.value), count),
+        at: position.value,
+        finger: -down / spacing,
+        pulls: false,
+      };
     },
-    onEndDrag: ({ contentOffset, velocity }) => {
-      held.value = false;
-      // Let go between two names, the system leads it to one by itself.
-      if (!velocity || Math.abs(velocity.y) < 0.01) arrive(contentOffset.y);
+    onUpdate: ({ absoluteX, absoluteY, velocityY }) => {
+      'worklet';
+      if (!turns.value) {
+        beside.pull(absoluteX - began.value.x);
+        return;
+      }
+      moved.value = Date.now();
+      goAlong(inNames(absoluteY - began.value.y, velocityY));
     },
-    onMomentumEnd: ({ contentOffset: { y } }) => {
-      if (held.value || arrive(y) || RESTS_BY_ITSELF) return;
-      // A touch caught it between two names.
-      scrollTo(list, 0, clampIndex(Math.round(y / spacing), count) * spacing, true);
+    onDeactivate: ({ absoluteX, absoluteY, velocityX, velocityY }) => {
+      'worklet';
+      if (!turns.value) {
+        beside.letGo(absoluteX - began.value.x, Date.now() - began.value.time, velocityX);
+        return;
+      }
+      // A finger that stands still tells nothing, and the system keeps the speed from before.
+      const speed = Date.now() - moved.value > STILL_MS ? 0 : velocityY;
+      const finger = inNames(absoluteY - began.value.y, speed);
+      if (grip.value.pulls) goAlong(finger);
+      go(restingName(grip.value, position.value, finger, count), finger.namesPerSecond);
     },
   });
+  const tap = useTapGesture({
+    maxDistance: DECIDED,
+    onActivate: ({ y }) => {
+      'worklet';
+      const index = Math.round(position.value + (y - height / 2) / spacing);
+      if (index < 0 || index >= count || Math.abs(index - position.value) > 2.5) return;
+      if (index === aim.value) scheduleOnRN(onOpen, index);
+      else go(index);
+    },
+  });
+  const gesture = useCompetingGestures(pan, tap);
+
+  const ticked = useSharedValue(0);
+  const [middle, setMiddle] = useState(at);
   useAnimatedReaction(
     () => clampIndex(Math.round(position.value), count),
     (now, before) => {
       if (before === null || now === before) return;
+      scheduleOnRN(setMiddle, now);
       const time = Date.now();
       if (time - ticked.value < TICK_PAUSE) return;
       ticked.value = time;
@@ -192,104 +205,121 @@ export function Dial({
     [count],
   );
 
-  const step = (by: number): void => {
-    const next = clampIndex(rested + by, count);
-    if (next === rested) return;
-    turnTo(next, true);
-  };
-  const said = names[clampIndex(rested, count)];
-  const room = (height - spacing) / 2;
+  const row = useAnimatedStyle(() => ({ transform: [{ translateY: -position.value * spacing }] }), [spacing]);
+
+  const step = useCallback(
+    (by: number): void => {
+      const to = clampIndex(at + by, count);
+      if (to === at) return;
+      aim.value = to;
+      position.value = withSpring(to, DETENT);
+      onCome(to);
+    },
+    [at, count, aim, position, onCome],
+  );
+  const said = names[clampIndex(at, count)];
+  const first = Math.max(0, middle - AROUND);
   return (
-    <View
-      style={StyleSheet.absoluteFill}
-      accessible
-      accessibilityRole="adjustable"
-      accessibilityLabel={label}
-      accessibilityHint={hint}
-      accessibilityValue={{ text: [said?.prefix, said?.name, said?.detail].filter(Boolean).join(', ') }}
-      accessibilityActions={[
-        { name: 'increment' },
-        { name: 'decrement' },
-        ...(onOpen ? [{ name: 'activate' }] : []),
-        ...(actions ?? []).map(({ name, label: said }) => ({ name, label: said })),
-      ]}
-      onAccessibilityAction={({ nativeEvent: { actionName } }) => {
-        if (actionName === 'increment') step(1);
-        else if (actionName === 'decrement') step(-1);
-        else if (actionName === 'activate') onOpen?.(rested);
-        else actions?.find(({ name }) => name === actionName)?.run();
-      }}
-    >
-      <SoftEdges distances={SIZE.distances} strengths={SIZE.strengths} style={styles.whole}>
-        <Animated.ScrollView
-          ref={list}
-          onScroll={scroll}
-          scrollEventThrottle={1}
-          onTouchStart={prepareTicks}
-          contentOffset={start}
-          contentContainerStyle={{ paddingVertical: room }}
-          contentInsetAdjustmentBehavior="never"
-          snapToInterval={spacing}
-          decelerationRate={RUN_OUT}
-          showsVerticalScrollIndicator={false}
-          scrollsToTop={false}
-          style={styles.whole}
-        >
-          {names.map((name, index) => (
+    <GestureDetector gesture={gesture}>
+      <View
+        collapsable={false}
+        style={StyleSheet.absoluteFill}
+        accessible
+        accessibilityRole="adjustable"
+        accessibilityLabel={label}
+        accessibilityHint={hint}
+        accessibilityValue={{ text: [said?.prefix, said?.name, said?.detail].filter(Boolean).join(', ') }}
+        accessibilityActions={[
+          { name: 'increment' },
+          { name: 'decrement' },
+          { name: 'activate' },
+          ...actions.map(({ name, label: words }) => ({ name, label: words })),
+        ]}
+        onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+          if (actionName === 'increment') step(1);
+          else if (actionName === 'decrement') step(-1);
+          else if (actionName === 'activate') onOpen(at);
+          else actions.find(({ name }) => name === actionName)?.run();
+        }}
+      >
+        {/* One thing moves, however many names there are. */}
+        <Animated.View style={[styles.row, { top: height / 2 - LINE / 2 }, row]} pointerEvents="none">
+          {names.slice(first, middle + AROUND + 1).map((name, seat) => (
             <Name
               key={name.key}
               name={name}
-              onPress={() => {
-                if (Math.abs(position.value - index) > STANDING) {
-                  turnTo(index, true);
-                  return;
-                }
-                rest(index);
-                onOpen?.(index);
-              }}
+              index={first + seat}
+              position={position}
+              top={(first + seat) * spacing}
+              seen={height < 700 ? SEEN_SMALL : SEEN}
             />
           ))}
-        </Animated.ScrollView>
-      </SoftEdges>
-      <View
-        style={[styles.mark, { left: SIZE.markLeft, top: (height - SIZE.mark) / 2 }]}
-        pointerEvents="none"
-      >
-        <Mark height={SIZE.mark} />
+        </Animated.View>
+        <View style={[styles.mark, { top: (height - MARK) / 2 }]} pointerEvents="none">
+          <Mark height={MARK} />
+        </View>
       </View>
-    </View>
+    </GestureDetector>
   );
 }
 
-function Name({ name: { name, prefix, faded }, onPress }: { name: DialName; onPress: () => void }) {
+const Name = memo(function Name({
+  name: { name, prefix, faded, film },
+  index,
+  position,
+  top,
+  seen,
+}: {
+  name: DialName;
+  index: number;
+  position: SharedValue<number>;
+  top: number;
+  seen: readonly number[];
+}) {
   const accent = useAccent();
   const letters = name.length + (prefix === undefined ? 0 : prefix.length + 1);
-  const fontSize = Math.max(SIZE.smallest, Math.min(SIZE.name, (SIZE.name * FULL_SIZE_LETTERS) / letters));
+  const fontSize = Math.max(SMALLEST, Math.min(NAME, (NAME * FULL_SIZE_LETTERS) / letters));
+  const clear = useAnimatedStyle(() => ({
+    opacity: interpolate(Math.abs(index - position.value), [0, 1, 2, 3], [...seen], 'clamp'),
+  }));
+  const grown = useAnimatedStyle(() => ({
+    transform: [{ scale: interpolate(Math.abs(index - position.value), [0, 1], [1, ASIDE], 'clamp') }],
+  }));
+  const under = useAnimatedStyle(() => ({
+    opacity: interpolate(Math.abs(index - position.value), [0, 0.4], [1, 0], 'clamp'),
+  }));
   // Without its own height the line keeps the one of small text and cuts the letters off.
-  const lineHeight = SIZE.line;
+  const size = { fontSize, lineHeight: LINE };
   return (
-    <Pressable onPress={onPress} style={[styles.name, { height: SIZE.spacing, paddingLeft: SIZE.nameLeft }]}>
-      <Txt
-        numberOfLines={1}
-        style={[styles.text, { fontSize, lineHeight }]}
-        maxFontSizeMultiplier={LARGEST_DIAL_TEXT}
-      >
-        {prefix !== undefined && (
-          <Txt style={{ fontSize, lineHeight, color: faded ? COLOR.dim : accent }}>{`${prefix}  `}</Txt>
-        )}
-        {name}
-      </Txt>
-    </Pressable>
+    <Animated.View style={[styles.name, { top }, clear]}>
+      <Animated.View style={[styles.grows, grown]}>
+        <Txt numberOfLines={1} style={[styles.text, size]} maxFontSizeMultiplier={LARGEST_DIAL_TEXT}>
+          {prefix !== undefined && (
+            <Txt style={{ ...size, color: faded ? COLOR.dim : accent }}>{`${prefix}  `}</Txt>
+          )}
+          {name}
+        </Txt>
+      </Animated.View>
+      <Animated.View style={under}>
+        <Txt
+          kind="small"
+          color={COLOR.chalk}
+          numberOfLines={1}
+          style={ON_PHOTO}
+          maxFontSizeMultiplier={LARGEST_DIAL_TEXT}
+        >
+          {film}
+        </Txt>
+      </Animated.View>
+    </Animated.View>
   );
-}
+});
 
 const styles = StyleSheet.create({
-  whole: { flex: 1 },
-  mark: { position: 'absolute' },
-  name: {
-    justifyContent: 'center',
-    paddingRight: MARGIN,
-  },
+  mark: { position: 'absolute', left: MARGIN - 3 },
+  row: { position: 'absolute', left: 0, right: 0 },
+  name: { position: 'absolute', left: MARGIN + 13, right: MARGIN },
+  grows: { transformOrigin: 'left center' },
   text: {
     ...ON_PHOTO,
     fontFamily: FONT.regular,

@@ -60,6 +60,9 @@ step-by-step instructions in English and German. Please read
 
 - **Recipes:** write and change them on sample photos, or import them from text or
   from a photo that was taken with one.
+- **The collection:** 21 recipes made for FUREZ, from golden hour to black and white,
+  on the Mac and on the iPhone. One click takes one into yours. New ones arrive by
+  themselves; they lie in [`recipes`](recipes), and suggestions are welcome there.
 - **To the camera:** over USB or Bluetooth into FS1 to FS3 and C1 to C7, with their
   names. The app saves all settings of the camera first, reads back what it wrote, and puts
   the old state back if something does not match.
@@ -93,12 +96,13 @@ developer certificate.
 
 ## On the iPhone
 
-<img src="docs/images/phone.png" width="100%" alt="The film dial with a recipe on a sample photo, the page of a recipe with its white balance shift under the finger, and the photos on the card">
+<img src="docs/images/phone.png" width="100%" alt="Three iPhones: the recipes over an evening photo, with the switch between photo and list; a recipe with all of its settings on one page; and the photos on the card, sorted by day">
 
-- **The film dial:** turn through your recipes, and the photo behind them shows what each one does. Swipe to the side to
-  see the same recipe in another light, at night or indoors, or on a photo of your own.
-- **Change a recipe like on the camera, with two dials:** up and down for the setting, sideways for its value, while the
-  photo follows your finger. Paste recipes from a text, or receive them from the Mac by AirDrop.
+- **Your recipes over a photo, or as a list:** one swipe is one recipe, and the photo behind it shows what it does. Swipe
+  to the side to see it in another light, at night or indoors, or on a photo of your own. One tap turns it into a list.
+- **Everything in sight, one thing at a time:** a recipe shows all of its settings on one page. A tap opens one of them,
+  with large buttons and a scale, and the photo goes along. Take recipes from the collection, paste them from a text, or
+  receive them from the Mac by AirDrop.
 - **To the camera over Bluetooth:** into FS1 to FS3, after a trial that changes nothing. The way there
   works with a real iPhone and a real X-E5: connecting, reading and transferring.
 - **Photos without a cable:** see what is on the card, save pictures to Photos or share them with other apps, as JPEG or

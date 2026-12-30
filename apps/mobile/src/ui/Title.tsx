@@ -1,12 +1,11 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
-import { StyleSheet, TextInput, useWindowDimensions, type TextInputInstance } from 'react-native';
-import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
+import { StyleSheet, TextInput, useWindowDimensions, View, type TextInputInstance } from 'react-native';
 import { useStrings } from '../state/library';
-import { TITLE, titleLetters, type InstrumentSize } from './layout';
+import { fitting, TITLE } from './layout';
 import { COLOR, FADE_MS, FONT, MARGIN, ON_PHOTO, useAccent } from './theme';
 
 const LONGEST_NAME = 60;
-const STEPS_BACK = 0.6;
+const LEAST = 22;
 const WIDE_LETTER = 0.62;
 
 export interface TitleInstance {
@@ -19,8 +18,7 @@ export function Title({
   name,
   fresh,
   top,
-  size,
-  busy,
+  letters,
   onWrite,
   onBegin,
   onName,
@@ -30,8 +28,8 @@ export function Title({
   /** A new recipe opens ready to be named. */
   fresh: boolean;
   top: number;
-  size: InstrumentSize;
-  busy: SharedValue<number>;
+  /** As large as they get. A long name shrinks, up to where it still is a title. */
+  letters: number;
   onWrite: (on: boolean) => void;
   /** The first letter is about to change. */
   onBegin: () => void;
@@ -56,12 +54,11 @@ export function Title({
       clearTimeout(soon);
     };
   }, [fresh]);
-  const quiet = useAnimatedStyle(() => ({ opacity: 1 - STEPS_BACK * busy.value }));
   const shown = text ?? name;
   const room = width - 2 * MARGIN;
-  const fontSize = titleLetters(size, room, shown.length || t.recipe.untitled.length);
+  const fontSize = fitting(shown || t.recipe.untitled, room, letters, LEAST);
   return (
-    <Animated.View style={[styles.place, { top }, quiet]} pointerEvents="box-none">
+    <View style={[styles.place, { top }]} pointerEvents="box-none">
       <TextInput
         ref={input}
         value={shown}
@@ -101,7 +98,7 @@ export function Title({
             : { width: room },
         ]}
       />
-    </Animated.View>
+    </View>
   );
 }
 

@@ -1,95 +1,200 @@
-import { memo } from 'react';
+import { useEffect, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
-import type { PlaneId } from '../core/instrument';
+import {
+  GestureDetector,
+  useCompetingGestures,
+  usePanGesture,
+  useTapGesture,
+} from 'react-native-gesture-handler';
+import Animated, {
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+import { firmTick, prepareTicks, tick } from '../../modules/dial-touch';
+import type { Plane } from '../core/controls';
 import { useStrings } from '../state/library';
-import { COLOR, useAccent } from './theme';
+import { Press } from './Press';
+import { COLOR, TARGET, useAccent } from './theme';
 import { Txt } from './Txt';
 
-const POINT = 13;
-/** A name and the air between it and the end of its axis: no value ever comes near it. */
-const NAME = 20;
-const AIR = 12;
-const AIR_ABOVE = 6;
-const SIDE = 80;
-
-/** The length of half an axis in a field so high. */
-export const reachOf = (height: number): number => height / 2 - NAME - AIR_ABOVE;
+const POINT = 15;
+/** Between the end of an axis and its name. */
+const AIR = 8;
+/** A name above and below, and its air. The button around it reaches a little into the field. */
+const NAME = 34;
+/** The names to the sides. */
+const SIDE = 46;
+/** A finger goes at least so far for one step, however small the field is. */
+const LEAST = 11;
+const GLIDE_MS = 90;
 
 /** Two values at once: a point on two crossing axes, each end with the colour it leads to. */
-export const PlaneField = memo(function PlaneField({
-  id,
-  restX,
-  restY,
-  owner,
-  x,
-  y,
-  steps,
+export function PlaneField({
+  plane: { id, range, x, y },
   width,
   height,
   letters,
+  onMove,
+  onEnd,
 }: {
-  id: PlaneId;
-  /** The value of the recipe, in steps. */
-  restX: number;
-  restY: number;
-  /** The setting under the finger, and where its point is. */
-  owner: SharedValue<string>;
-  x: SharedValue<number>;
-  y: SharedValue<number>;
-  /** So many steps lead from the middle to an end. */
-  steps: number;
+  plane: Plane;
   width: number;
   height: number;
   letters: number;
+  /** The point under the finger. */
+  onMove: (x: number, y: number) => void;
+  /** Where it stays. */
+  onEnd: (x: number, y: number, shown: boolean) => void;
 }) {
   const t = useStrings();
   const accent = useAccent();
-  const reach = reachOf(height);
+  const steps = range.max;
+  const reach = Math.min(height / 2 - NAME, width / 2 - SIDE - AIR);
+  const step = reach / steps;
   const [left, right, top, bottom] = t.values.ends[id];
-  const point = useAnimatedStyle(() => {
-    const [left, up] = owner.value === id ? [x.value, y.value] : [restX, restY];
-    return { transform: [{ translateX: (left * reach) / steps }, { translateY: (-up * reach) / steps }] };
+
+  const [atX, atY] = [useSharedValue(x), useSharedValue(y)];
+  const [toX, toY] = [useSharedValue(x), useSharedValue(y)];
+  const go = (nextX: number, nextY: number): void => {
+    'worklet';
+    const glide = { duration: GLIDE_MS, reduceMotion: ReduceMotion.Never };
+    toX.value = nextX;
+    toY.value = nextY;
+    atX.value = withTiming(nextX, glide);
+    atY.value = withTiming(nextY, glide);
+  };
+  useEffect(() => {
+    go(x, y);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new value of the recipe moves the point
+  }, [x, y]);
+
+  const [fromX, fromY] = [useSharedValue(x), useSharedValue(y)];
+  const inside = (value: number): number => {
+    'worklet';
+    // Never a zero with a sign.
+    return Math.min(steps, Math.max(-steps, Math.round(value))) + 0;
+  };
+  const move = (nextX: number, nextY: number): void => {
+    'worklet';
+    if (nextX === toX.value && nextY === toY.value) return;
+    const crosses = (nextX === 0 && toX.value !== 0) || (nextY === 0 && toY.value !== 0);
+    go(nextX, nextY);
+    scheduleOnRN(crosses ? firmTick : tick);
+    scheduleOnRN(onMove, nextX, nextY);
+  };
+  // The point goes the way of the finger, wherever that is: so the hand does not cover it.
+  const pan = usePanGesture({
+    minDistance: 4,
+    onBegin: () => {
+      'worklet';
+      fromX.value = toX.value;
+      fromY.value = toY.value;
+      scheduleOnRN(prepareTicks);
+    },
+    onUpdate: ({ translationX, translationY }) => {
+      'worklet';
+      const least = Math.max(LEAST, step);
+      move(inside(fromX.value + translationX / least), inside(fromY.value - translationY / least));
+    },
+    onDeactivate: () => {
+      'worklet';
+      scheduleOnRN(onEnd, toX.value, toY.value, true);
+    },
   });
-  const name = (text: string, style: object) => (
-    <View style={[styles.name, style]}>
-      <Txt allowFontScaling={false} style={{ fontSize: 15 * letters, lineHeight: NAME }}>
+  const tap = useTapGesture({
+    maxDistance: 6,
+    onActivate: (event) => {
+      'worklet';
+      const [nextX, nextY] = [(event.x - width / 2) / step, (height / 2 - event.y) / step];
+      if (Math.abs(nextX) > steps + 1 || Math.abs(nextY) > steps + 1) return;
+      move(inside(nextX), inside(nextY));
+      scheduleOnRN(onEnd, toX.value, toY.value, true);
+    },
+  });
+  const gesture = useCompetingGestures(pan, tap);
+  const point = useAnimatedStyle(() => ({
+    transform: [{ translateX: atX.value * step }, { translateY: -atY.value * step }],
+  }));
+
+  // Taps come faster than the recipe comes back.
+  const now = useRef({ x, y });
+  useEffect(() => {
+    now.current = { x, y };
+  }, [x, y]);
+  const nudge = (byX: number, byY: number): void => {
+    const next = { x: inside(now.current.x + byX), y: inside(now.current.y + byY) };
+    if (next.x === now.current.x && next.y === now.current.y) return;
+    now.current = next;
+    tick();
+    onEnd(next.x, next.y, false);
+  };
+  const end = (text: string, byX: number, byY: number, style: object) => (
+    <Press
+      accessibilityLabel={t.recipe.more(text)}
+      onPress={() => {
+        nudge(byX, byY);
+      }}
+      style={[styles.end, style]}
+    >
+      <Txt
+        allowFontScaling={false}
+        color={COLOR.dim}
+        style={{ fontSize: 16 * letters, lineHeight: 21 * letters }}
+      >
         {text}
       </Txt>
-    </View>
+    </Press>
   );
   const [middle, centre] = [width / 2, height / 2];
   return (
     <View style={{ width, height }}>
-      <View style={[styles.line, { left: middle - reach, width: 2 * reach, top: centre - 0.5, height: 1 }]} />
-      <View style={[styles.line, { left: middle - 0.5, width: 1, top: centre - reach, height: 2 * reach }]} />
-      {name(left, {
-        width: SIDE,
-        left: middle - reach - AIR - SIDE,
-        top: centre - NAME / 2,
+      <GestureDetector gesture={gesture}>
+        <View collapsable={false} style={StyleSheet.absoluteFill}>
+          <View
+            style={[styles.line, { left: middle - reach, width: 2 * reach, top: centre - 0.5, height: 1 }]}
+          />
+          <View
+            style={[styles.line, { left: middle - 0.5, width: 1, top: centre - reach, height: 2 * reach }]}
+          />
+          <Animated.View
+            style={[
+              styles.point,
+              { left: middle - POINT / 2, top: centre - POINT / 2, backgroundColor: accent },
+              point,
+            ]}
+          />
+        </View>
+      </GestureDetector>
+      {end(left, -1, 0, {
+        right: middle + reach + AIR,
+        top: centre - TARGET / 2,
+        minWidth: SIDE,
         alignItems: 'flex-end',
       })}
-      {name(right, {
-        width: SIDE,
-        left: middle + reach + AIR,
-        top: centre - NAME / 2,
-        alignItems: 'flex-start',
+      {end(right, 1, 0, { left: middle + reach + AIR, top: centre - TARGET / 2, minWidth: SIDE })}
+      {end(top, 0, 1, {
+        left: middle - SIDE,
+        width: 2 * SIDE,
+        top: 0,
+        justifyContent: 'flex-start',
+        alignItems: 'center',
       })}
-      {name(top, { width: 2 * SIDE, left: middle - SIDE, top: 0 })}
-      {name(bottom, { width: 2 * SIDE, left: middle - SIDE, top: height - NAME })}
-      <Animated.View
-        style={[
-          styles.point,
-          { left: middle - POINT / 2, top: centre - POINT / 2, backgroundColor: accent },
-          point,
-        ]}
-      />
+      {end(bottom, 0, -1, {
+        left: middle - SIDE,
+        width: 2 * SIDE,
+        bottom: 0,
+        justifyContent: 'flex-end',
+        alignItems: 'center',
+      })}
     </View>
   );
-});
+}
 
 const styles = StyleSheet.create({
   line: { position: 'absolute', backgroundColor: COLOR.lineStrong },
-  name: { position: 'absolute', height: NAME, alignItems: 'center' },
+  end: { position: 'absolute', height: TARGET, justifyContent: 'center' },
   point: { position: 'absolute', width: POINT, height: POINT, borderRadius: POINT / 2 },
 });

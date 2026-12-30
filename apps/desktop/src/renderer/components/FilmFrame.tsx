@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef } from 'react';
 import type { RecipeSettings } from '@frs/domain';
 import { useStrings } from '../lib/language';
-import { renderPhoto, type PhotoView } from '../lib/photo';
+import { renderPhoto, type PhotoView, type SceneId } from '../lib/photo';
 import { useUi } from '../lib/store';
 
 interface Props {
@@ -12,6 +12,8 @@ interface Props {
   title?: string;
   /** Zoom and focus for the detail view; the whole photo when left out. */
   view?: PhotoView;
+  /** The photo to show it on; the one chosen for every preview when left out. */
+  scene?: SceneId;
 }
 
 /** The sample photo seen through a recipe. 3:2, like the sensor. */
@@ -21,10 +23,12 @@ export const FilmFrame = memo(function FilmFrame({
   grain = true,
   title,
   view,
+  scene,
 }: Props) {
   const t = useStrings();
   const canvas = useRef<HTMLCanvasElement>(null);
-  const sample = useUi((state) => state.sample);
+  const chosen = useUi((state) => state.sample);
+  const sample = scene ?? chosen;
   const latest = useRef({ settings, grain, sample, view });
 
   // Keep the drawing buffer at the canvas's size in device pixels; draw again when it changes.

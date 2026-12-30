@@ -9,7 +9,9 @@ import { FrameLog, MEASURING } from '../look/FrameLog';
 import { useDrawn } from '../look/LookPhoto';
 import { getReady } from '../look/photos';
 import { takeCamera } from '../state/camera';
+import { lookForNews } from '../state/collection';
 import { followLanguage, start, useApp } from '../state/library';
+import { usePhotos } from '../state/photos';
 import { NoticeBar } from '../ui/NoticeBar';
 import { COLOR, FADE_MS } from '../ui/theme';
 import { Waiting } from '../ui/Waiting';
@@ -29,10 +31,14 @@ export default function Root() {
       .catch(() => undefined)
       .then(() => {
         setReady(true);
+        void lookForNews();
         return takeCamera(useApp.getState().preferences.simulated);
       });
     const awake = AppState.addEventListener('change', (state) => {
-      if (state === 'active') followLanguage();
+      if (state !== 'active') return;
+      followLanguage();
+      // In the camera's Wi-Fi there is no internet, and nothing shall come between its photos.
+      if (usePhotos.getState().stage === 'closed') void lookForNews();
     });
     return () => {
       awake.remove();

@@ -18,7 +18,7 @@ export interface Place {
 }
 
 export const PLACE_GROUPS = [
-  { id: 'recipes', views: ['library', 'studio'] },
+  { id: 'recipes', views: ['library', 'collection', 'studio'] },
   { id: 'camera', views: ['camera', 'shots', 'backups', 'interface'] },
 ] as const satisfies readonly { id: keyof Strings['places']; views: readonly PlaceView[] }[];
 

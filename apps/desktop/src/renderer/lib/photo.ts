@@ -1,5 +1,8 @@
 import { grainOf, isMonochrome, lookTransform, type RecipeSettings } from '@frs/domain';
+import eveningUrl from '../assets/sample-evening.jpg?inline';
+import interiorUrl from '../assets/sample-interior.jpg?inline';
 import landscapeUrl from '../assets/sample-landscape.jpg?inline';
+import nightUrl from '../assets/sample-night.jpg?inline';
 import portraitUrl from '../assets/sample-portrait.jpg?inline';
 import streetUrl from '../assets/sample-street.jpg?inline';
 
@@ -16,6 +19,14 @@ export const SAMPLES = [
   { id: 'landscape', url: landscapeUrl },
 ] as const;
 export type SampleId = (typeof SAMPLES)[number]['id'];
+/** The collection shows its recipes in other light as well. */
+export const SCENES = [
+  ...SAMPLES,
+  { id: 'evening', url: eveningUrl },
+  { id: 'night', url: nightUrl },
+  { id: 'interior', url: interiorUrl },
+] as const;
+export type SceneId = (typeof SCENES)[number]['id'];
 /** Width of every sample photo in pixels (all 3:2). */
 export const SAMPLE_WIDTH = 2400;
 /** The detail view comes at least this much closer than the whole photo; one photo pixel per screen pixel if more. */
@@ -93,17 +104,17 @@ interface Gpu {
   canvas: OffscreenCanvas;
   gl: WebGL2RenderingContext;
   uniforms: Record<UniformName, WebGLUniformLocation | null>;
-  photos: Map<SampleId, WebGLTexture>;
+  photos: Map<SceneId, WebGLTexture>;
 }
 
-const images = new Map<SampleId, Promise<ImageBitmap>>();
+const images = new Map<SceneId, Promise<ImageBitmap>>();
 let gpu: Gpu | undefined | null;
 const luts = new Map<string, Uint8Array>();
 
-function loadImage(id: SampleId): Promise<ImageBitmap> {
+function loadImage(id: SceneId): Promise<ImageBitmap> {
   let image = images.get(id);
   if (!image) {
-    const url = SAMPLES.find((sample) => sample.id === id)?.url ?? streetUrl;
+    const url = SCENES.find((scene) => scene.id === id)?.url ?? streetUrl;
     image = new Promise<HTMLImageElement>((resolve, reject) => {
       const element = new Image();
       element.onload = () => {
@@ -174,7 +185,7 @@ function createGpu(): Gpu | null {
   return { canvas, gl, uniforms, photos: new Map() };
 }
 
-function photoTexture(state: Gpu, id: SampleId, image: ImageBitmap): void {
+function photoTexture(state: Gpu, id: SceneId, image: ImageBitmap): void {
   const { gl } = state;
   gl.activeTexture(gl.TEXTURE0);
   const existing = state.photos.get(id);
@@ -227,7 +238,7 @@ interface Job {
   target: HTMLCanvasElement;
   settings: RecipeSettings;
   grain: boolean;
-  sample: SampleId;
+  sample: SceneId;
   view?: PhotoView;
 }
 
@@ -333,7 +344,7 @@ export function renderPhoto(
   target: HTMLCanvasElement,
   settings: RecipeSettings,
   grain: boolean,
-  sample: SampleId,
+  sample: SceneId,
   view?: PhotoView,
 ): void {
   queue.set(target, { target, settings, grain, sample, view });

@@ -1,12 +1,13 @@
+import type { Control } from '../core/controls';
 import type { Size } from '../look/photos';
 
 /** A phone without room to spare. */
 const SMALL = 700;
 export const BUTTON = 56;
 
-/** The photo of a recipe goes from edge to edge, up behind the time, and leaves the rest to the two dials. */
+/** As tall as the photo of a recipe ever gets. It goes up behind the time, and out in the black of the page. */
 export function recipePhotoSize({ width, height }: Size): Size {
-  return { width, height: Math.round(height * (height < SMALL ? 0.56 : 0.6)) };
+  return { width, height: Math.round(height * (height < SMALL ? 0.5 : 0.55)) };
 }
 
 /** What a page about something else shows of a photo. */
@@ -14,105 +15,129 @@ export function photoStripSize({ width, height }: Size): Size {
   return { width, height: Math.round(Math.min((width * 2) / 3, height * (height < SMALL ? 0.29 : 0.32))) };
 }
 
-/** The two dials of a recipe, in points. Heights count from the upper edge of the instrument. */
-export interface InstrumentSize {
-  height: number;
-  /** The middle of the chosen setting, and where it goes to make room for a plane. */
-  chosen: number;
-  lifted: number;
-  /** From one setting to the next, and from there to the one after it. */
-  spacing: number;
-  beyond: number;
-  /** The gap that opens under the chosen setting for its value. */
-  band: number;
-  /** How clearly the first and the second neighbour are seen. */
-  strengths: readonly [number, number];
-  /** The letters of the chosen setting; its neighbours are `aside` as large. */
-  letters: number;
-  aside: number;
-  /** How much the letters have grown with the phone's setting. */
-  grown: number;
+/** The name of a recipe, written on the lower end of its photo. */
+export const TITLE = 48;
+/** The two buttons of a number, and the scale with the numbers under it. */
+export const ROUND = 64;
+/** A scale, and what lies between the parts of one setting. */
+export const scaleSize = (small: boolean): { scale: number; gap: number } =>
+  small ? { scale: 62, gap: 8 } : { scale: 74, gap: 18 };
+
+/** Where everything stands while all settings are in sight. */
+export interface Overview {
+  /** So much of the photo is seen. */
+  photo: number;
+  title: number;
+  top: number;
+  /** The film simulation has a line of its own, the others stand in pairs. */
+  film: number;
+  row: number;
+  /** The end of what can be seen. When there is more, it scrolls. */
+  bottom: number;
 }
 
-/** How far below its top a title ends: there the instrument begins. */
-export const TITLE = 48;
+/** Where everything stands while one of them is set. */
+export interface Single {
+  photo: number;
+  top: number;
+  head: number;
+  /** The height of a word, or of the field between the colours. */
+  row: number;
+  height: number;
+  bottom: number;
+  scrolls: boolean;
+}
 
-/** Where everything stands on the page of a recipe. */
+export interface RecipeLayout {
+  small: boolean;
+  /** How much the letters have grown with the phone's setting. */
+  grown: number;
+  still: boolean;
+  photo: Size;
+  button: number;
+  overview: Overview;
+}
+
+const PAIRS = 6;
+
+/** With `still` the photo keeps its height when a setting opens, as far as that setting leaves it the room. */
 export function recipeLayout(
   window: Size,
   foot: number,
-  grown = 1,
-): { photo: Size; title: number; top: number; button: number; instrument: InstrumentSize } {
+  { grown = 1, still = false }: { grown?: number; still?: boolean } = {},
+): RecipeLayout {
   const small = window.height < SMALL;
   const photo = recipePhotoSize(window);
-  const title = photo.height - (small ? 76 : 102);
-  const top = title + TITLE;
   const button = window.height - foot - BUTTON;
+  const film = Math.round((small ? 34 : 42) * grown + (small ? 12 : 16));
+  const row = Math.round((small ? 39 : 42) * grown + (small ? 7 : 14));
+  const bottom = button - (small ? 6 : 14);
+  // The photo takes what the settings leave, so that nothing has to scroll. It never gets smaller than a photo.
+  const left = bottom - film - PAIRS * row;
+  const seen = Math.round(Math.min(window.height * 0.39, Math.max(window.height * 0.3, left)));
   return {
+    small,
+    grown,
+    still,
     photo,
-    title,
-    top,
     button,
-    instrument: small
-      ? {
-          height: button - top - 8,
-          chosen: 86,
-          lifted: 34,
-          spacing: 44,
-          beyond: 34,
-          band: 58,
-          strengths: [1, 0],
-          letters: 26 * grown,
-          aside: 0.73,
-          grown,
-        }
-      : {
-          height: button - top - 10,
-          chosen: 120,
-          lifted: 58,
-          spacing: 50,
-          beyond: 40,
-          band: 64,
-          strengths: [1, 0.42],
-          letters: 30 * grown,
-          aside: 0.7,
-          grown,
-        },
+    overview: { photo: seen, title: seen - TITLE - 6, top: seen, film, row, bottom },
+  };
+}
+
+/** Rows of words are never lower than this, and never higher. */
+const LOWEST = { small: 34, large: 40 };
+/** The last word does not stand on the button. */
+const UNDER = { small: 4, large: 14 };
+const HIGHEST = 46;
+
+/** The page of one setting: everything of it is in sight, and the photo takes the rest. */
+export function singleLayout(
+  { small, grown, still, photo, overview }: RecipeLayout,
+  control: Control,
+): Single {
+  const head = Math.round((small ? 44 : 54) * Math.min(1.2, grown));
+  const bottom = overview.bottom;
+  const least = Math.round(photo.height * (small ? 0.44 : 0.48));
+  const { scale, gap } = scaleSize(small);
+  const number = ROUND + gap + scale;
+  let row = 0;
+  let inside: number;
+  if (control.kind === 'number') inside = number;
+  else if (control.kind === 'plane') {
+    // As long to the sides as up and down, with room for the names of the colours.
+    row = Math.min(photo.width - 56, bottom - head - overview.photo * 0.9);
+    inside = row;
+  } else {
+    const rows = Math.max(...control.columns.map((column) => column.length));
+    // The temperature comes and goes with one of the words. Its place is always there, so that nothing else moves.
+    const under = (control.id === 'whiteBalance' ? gap + number : 0) + (small ? UNDER.small : UNDER.large);
+    const fits = (bottom - head - least - under) / rows;
+    row = Math.floor(
+      Math.min(HIGHEST, Math.max(small ? LOWEST.small : LOWEST.large, fits)) * Math.max(1, grown * 0.95),
+    );
+    inside = rows * row + under;
+  }
+  const height = head + inside;
+  const most = still ? overview.photo : photo.height;
+  const seen = Math.round(Math.min(most, Math.max(least, bottom - height)));
+  // What is left over makes room above, where the photo ends.
+  const air = Math.min(small ? 10 : 24, Math.max(0, (bottom - seen - height) / 2));
+  return {
+    photo: seen,
+    top: Math.round(seen + air),
+    head,
+    row,
+    height,
+    bottom,
+    scrolls: seen + air + height > bottom + 1,
   };
 }
 
 /** A letter of Geist is about this much of its size wide. */
-const LETTER = 0.54;
-const APART = 14;
-/** Two values are written smaller than one, and are never wider than so many letters. */
-const TWO = 0.8;
-const TWO_LETTERS = 8.5;
+const LETTER = 0.56;
 
-/** How large a setting and its value are written, so that both have room on one line: at the mark, and beside it. */
-export function lineLetters(
-  { letters, aside }: InstrumentSize,
-  room: number,
-  kind: 'ticks' | 'words' | 'plane',
-  label: string,
-  value: string,
-): { label: number; value: number; beside: number } {
-  const wide = letters * LETTER;
-  /** Beside the mark both are smaller, so that a long value has more room there. */
-  const besides = (named: number): number =>
-    Math.min(
-      letters,
-      ((room / aside - named * LETTER * label.length - APART) / (wide * value.length)) * letters,
-    );
-  if (kind === 'plane') {
-    const size = Math.min(letters, ((room - APART) / (wide * (label.length + TWO * TWO_LETTERS))) * letters);
-    return { label: size, value: size * TWO, beside: besides(size) };
-  }
-  const size = Math.min(letters, (room / (wide * label.length)) * letters);
-  return { label: size, value: letters, beside: kind === 'ticks' ? letters : besides(size) };
-}
-
-/** The name of a recipe, a little larger than its settings. A long one shrinks, up to where it still is a title. */
-export function titleLetters({ letters, grown }: InstrumentSize, room: number, length: number): number {
-  const largest = letters * 1.2;
-  return Math.max(22 * grown, Math.min(largest, room / (LETTER * length)));
+/** Letters so large that a line fits in its room, and never smaller than `least`. */
+export function fitting(text: string, room: number, largest: number, least: number): number {
+  return Math.max(least, Math.min(largest, room / (LETTER * Math.max(1, text.length))));
 }

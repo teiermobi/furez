@@ -9,6 +9,7 @@ export default defineConfig({
       { find: /^@frs\/domain\/maps\//, replacement: here('../../packages/domain/maps/') },
       { find: '@frs/domain', replacement: here('../../packages/domain/src/index.ts') },
       { find: '@frs/application', replacement: here('../../packages/application/src/index.ts') },
+      { find: '@frs/collection', replacement: here('../../recipes/collection.json') },
       { find: /^zod$/, replacement: here('./node_modules/zod') },
     ],
   },

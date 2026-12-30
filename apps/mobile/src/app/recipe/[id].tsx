@@ -1,25 +1,39 @@
-import { normalizeSettings, sameSettings, type Recipe, type RecipeSettings } from '@frs/domain';
+import { normalizeSettings, sameSettings, type Recipe } from '@frs/domain';
 import { File, Paths } from 'expo-file-system';
-import { Redirect, router, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { shareAsync } from 'expo-sharing';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, Pressable, Share, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  AccessibilityInfo,
+  Keyboard,
+  Pressable,
+  Share,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type StyleProp,
+  type ViewInstance,
+  type ViewStyle,
+} from 'react-native';
 import Animated, {
   FadeIn,
   FadeOut,
+  interpolate,
   ReduceMotion,
   useAnimatedStyle,
+  useDerivedValue,
+  useReducedMotion,
   useSharedValue,
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
+import { controlsOf, type Control } from '../../core/controls';
 import { fadeToLook, useLooks } from '../../look/looks';
 import { useStage } from '../../look/stage';
 import { carry } from '../../state/camera';
 import {
   add,
   keep,
-  learn,
   library,
   recipeOf,
   remove,
@@ -28,24 +42,26 @@ import {
   useRecipe,
   useStrings,
 } from '../../state/library';
+import { BackEdge, Edge } from '../../ui/BackEdge';
 import { Head, HeadIcon, useEdges } from '../../ui/Head';
-import { Instrument } from '../../ui/Instrument';
-import { BUTTON, recipeLayout } from '../../ui/layout';
+import { BUTTON, recipeLayout, singleLayout } from '../../ui/layout';
+import { Overview } from '../../ui/Overview';
 import { Button } from '../../ui/Press';
 import { chooseOwn, ScenePhoto } from '../../ui/ScenePhoto';
 import { goBack } from '../../ui/Screen';
+import { Setting, type Hands } from '../../ui/Setting';
 import { Sheet } from '../../ui/Sheet';
-import { COLOR, FADE_MS, LARGEST_DIAL_TEXT, MARGIN } from '../../ui/theme';
+import { COLOR, FADE_MS, LARGEST_DIAL_TEXT, LARGEST_TEXT, MARGIN } from '../../ui/theme';
 import { Title, type TitleInstance } from '../../ui/Title';
+import { useOneSetting } from '../../ui/useOneSetting';
 
 /** The type under which iOS knows a recipe file (app.config.ts). */
 const RECIPE_TYPE = 'io.github.teiermobi.furez.recipe';
-/** How often the band shows that it can be pulled, as long as nobody has done it. */
-const INVITES = ['invited', 'invited-2', 'invited-3'] as const;
-const INVITED_MS = 2600;
-/** How far everything else steps back while a value turns, and while the name is written. */
-const STEPS_BACK = 0.6;
+/** Changes of one number that follow each other this fast (ms) are taken back together. */
+const JOINED_MS = 1500;
+/** How far everything else steps back while the name is written. */
 const UNDER_KEYS = 0.55;
+const GROUND = 150;
 /** The way back stays, also from a new recipe nobody wants after all. */
 const HEAD_UNDER_KEYS = 0.4;
 
@@ -64,17 +80,19 @@ export default function RecipePage() {
 }
 
 /**
- * A recipe: its photo, its name, and one instrument to look at it and to change it. Every change is kept at once, so
- * nothing can get lost and nothing has to be finished; the way back is a sign beside the menu.
+ * A recipe: its photo, its name and all of its settings. A tap on one of them, and the page is about that one alone.
+ * Every change is kept at once, so nothing can get lost and nothing has to be finished; the way back is a sign beside
+ * the menu.
  */
 function Editor({ recipe }: { recipe: Recipe }) {
   const t = useStrings();
   const window = useWindowDimensions();
   const { head, foot } = useEdges(true);
-  const grown = Math.min(LARGEST_DIAL_TEXT, window.fontScale);
+  const grown = Math.min(LARGEST_TEXT, window.fontScale);
+  const still = useReducedMotion();
   const layout = useMemo(
-    () => recipeLayout({ width: window.width, height: window.height }, foot, grown),
-    [window.width, window.height, foot, grown],
+    () => recipeLayout({ width: window.width, height: window.height }, foot, { grown, still }),
+    [window.width, window.height, foot, grown, still],
   );
   const [before] = useState<State>(recipe);
   /** Nobody has seen it yet: it begins with its name. */
@@ -84,14 +102,13 @@ function Editor({ recipe }: { recipe: Recipe }) {
   const [sheet, setSheet] = useState(false);
   const title = useRef<TitleInstance>(null);
   const stage = useStage(true);
-  /** 1 while a value turns, and while the name is written. */
-  const busy = useSharedValue(0);
+  /** 1 while the name is written. */
   const typed = useSharedValue(0);
 
   const { settings, name } = recipe;
   const changed = !same(before, recipe);
   const looks = useLooks([settings], 0);
-  // The instrument has moved the photo already when it hands over a value. Everything else fades over.
+  // Under a finger the photo has gone along already. Everything else fades over.
   const developed = useRef(settings);
   useEffect(() => {
     if (sameSettings(developed.current, settings)) return;
@@ -107,22 +124,32 @@ function Editor({ recipe }: { recipe: Recipe }) {
     now.current = { ...now.current, ...state };
     void keep(now.current);
   }, []);
-  const remember = useCallback((): void => {
+  const latest = useRef<{ joined: string | undefined; at: number }>({ joined: undefined, at: 0 });
+  const remember = useCallback((joined?: string): void => {
+    const { joined: before, at } = latest.current;
+    latest.current = { joined, at: Date.now() };
+    if (joined !== undefined && joined === before && Date.now() - at < JOINED_MS) return;
     const { name: old, settings: was } = now.current;
     setSteps((all) => [...all, { name: old, settings: was }]);
   }, []);
-  const set = useCallback(
-    (next: RecipeSettings, shown: boolean): void => {
-      const tidy = normalizeSettings(next);
-      if (shown) developed.current = tidy;
-      remember();
-      put({ settings: tidy });
-    },
-    [put, remember],
+  const hands = useMemo(
+    (): Hands => ({
+      show: (next) => {
+        fadeToLook(looks, normalizeSettings(next));
+      },
+      set: (next, { joined, shown }) => {
+        const tidy = normalizeSettings(next);
+        if (shown) developed.current = tidy;
+        remember(joined);
+        put({ settings: tidy });
+      },
+    }),
+    [looks, put, remember],
   );
   const undo = (): void => {
     const last = steps.at(-1);
     if (!last) return;
+    latest.current.joined = undefined;
     setSteps(steps.slice(0, -1));
     put(last);
   };
@@ -159,22 +186,57 @@ function Editor({ recipe }: { recipe: Recipe }) {
     [typed],
   );
 
-  const [invite] = useState(() => {
-    const { hinted } = useApp.getState().preferences;
-    return hinted.includes('turned') ? undefined : INVITES.find((one) => !hinted.includes(one));
-  });
+  const controls = useMemo(() => controlsOf(settings, t), [settings, t]);
+  const one = useOneSetting();
+  const { id: wanted, on, part, open, close } = one;
+  const found = controls.find((control) => control.id === wanted);
+  // It stays on the page while it goes, also when the recipe does not have it any more.
+  const [kept, setKept] = useState<Control>();
+  if (found && found !== kept) setKept(found);
+  const control = found ?? kept;
+  const missing = on && !found;
   useEffect(() => {
-    if (!invite) return;
-    const seen = setTimeout(() => {
-      learn(invite);
-    }, INVITED_MS);
+    if (missing) close();
+  }, [missing, close]);
+
+  // While one setting is open, the edge of the screen leads to all of them first.
+  const navigation = useNavigation();
+  const opened = wanted !== undefined;
+  useEffect(() => {
+    if (opened) navigation.setOptions({ gestureEnabled: !on });
+  }, [navigation, opened, on]);
+
+  const single = control && singleLayout(layout, control);
+  const tall = useSharedValue(layout.overview.photo);
+  const reach = single?.photo;
+  useEffect(() => {
+    if (reach === undefined) return;
+    // While all settings are in sight nobody sees this.
+    tall.value =
+      part.value === 0 ? reach : withTiming(reach, { duration: FADE_MS, reduceMotion: ReduceMotion.Never });
+  }, [reach, tall, part]);
+  const least = layout.overview.photo;
+  const seen = useDerivedValue(() => interpolate(part.value, [0, 1], [least, tall.value]), [least]);
+  const page = useAnimatedStyle(() => ({ transform: [{ translateY: seen.value }] }));
+  const all = useAnimatedStyle(() => ({ opacity: interpolate(part.value, [0, 0.5], [1, 0], 'clamp') }));
+  const alone = useAnimatedStyle(() => ({ opacity: interpolate(part.value, [0.5, 1], [0, 1], 'clamp') }));
+
+  // VoiceOver goes along: to the setting, and back to where it was.
+  const heading = useRef<ViewInstance>(null);
+  const cell = useRef<ViewInstance>(null);
+  const was = useRef(false);
+  useEffect(() => {
+    if (was.current === on) return;
+    was.current = on;
+    const target = on ? heading : cell;
+    const later = setTimeout(() => {
+      if (target.current) AccessibilityInfo.sendAccessibilityEvent(target.current, 'focus');
+    }, 2 * FADE_MS);
     return () => {
-      clearTimeout(seen);
+      clearTimeout(later);
     };
-  }, [invite]);
-  const turned = useCallback(() => {
-    learn('turned');
-  }, []);
+  }, [on]);
+  const last = useMemo(() => ({ id: wanted, ref: cell }), [wanted]);
 
   const toCamera = async (): Promise<void> => {
     // An untouched new recipe is not one of the others yet.
@@ -204,37 +266,49 @@ function Editor({ recipe }: { recipe: Recipe }) {
   const onOwn = ownPhoto && stage.ids[stage.at] === 'own';
 
   return (
-    <View style={styles.page}>
+    <View
+      style={styles.page}
+      onAccessibilityEscape={() => {
+        if (on) close();
+        else goBack();
+      }}
+    >
       <ScenePhoto
         looks={looks}
         size={layout.photo}
         stage={stage}
         top={head}
-        busy={busy}
+        seen={seen}
         typed={typed}
         listens={!writing}
         label={t.recipe.preview(name)}
+        onTap={close}
       >
         <Shade typed={typed} />
         {writing && <Pressable accessible={false} onPress={endWriting} style={StyleSheet.absoluteFill} />}
-        <Title
-          ref={title}
-          name={name}
-          fresh={fresh}
-          top={layout.title}
-          size={layout.instrument}
-          busy={busy}
-          onWrite={write}
-          onBegin={remember}
-          onName={(next) => {
-            put({ name: next });
-          }}
-        />
+        <Part seen={all} rests={on} style={StyleSheet.absoluteFill}>
+          <View style={[styles.whole, styles.ground, { top: least - GROUND }]} pointerEvents="none" />
+          <Title
+            ref={title}
+            name={name}
+            fresh={fresh}
+            top={layout.overview.title}
+            letters={(layout.small ? 30 : 34) * Math.min(LARGEST_DIAL_TEXT, grown)}
+            onWrite={write}
+            onBegin={remember}
+            onName={(next) => {
+              put({ name: next });
+            }}
+          />
+        </Part>
       </ScenePhoto>
 
-      <Quiet busy={busy} typed={typed} fades={HEAD_UNDER_KEYS} style={[styles.whole, { top: 0 }]}>
+      {/* The black of the page moves up and down over the photo; nothing on it moves. */}
+      <Animated.View style={[styles.whole, styles.black, { height: window.height }, page]} />
+
+      <Quiet typed={typed} fades={HEAD_UNDER_KEYS} style={[styles.whole, { top: 0 }]}>
         <Head
-          left={<HeadIcon icon="back" label={t.common.back} onPress={goBack} />}
+          left={<HeadIcon icon="back" label={t.common.back} onPress={on ? close : goBack} />}
           right={
             <>
               {steps.length > 0 && (
@@ -254,27 +328,38 @@ function Editor({ recipe }: { recipe: Recipe }) {
         />
       </Quiet>
 
-      <Quiet typed={typed} rests={writing} style={[styles.whole, { top: layout.top }]}>
-        <Instrument
-          settings={settings}
-          looks={looks}
-          size={layout.instrument}
-          busy={busy}
-          invite={invite !== undefined && !fresh}
-          onTurned={turned}
-          onSet={set}
-        />
+      <Quiet typed={typed} rests={writing} style={StyleSheet.absoluteFill}>
+        <Part seen={all} rests={on} style={[styles.whole, { top: layout.overview.top }]}>
+          <Overview controls={controls} layout={layout} last={last} onOpen={open} />
+        </Part>
+        <Part seen={all} rests={on} style={[styles.button, { top: layout.button }]}>
+          <Button label={t.recipe.toCamera} onPress={() => void toCamera()} />
+        </Part>
+        {control && single && (
+          <Part seen={alone} rests={!on} style={[styles.whole, { top: single.top }]}>
+            <Setting
+              key={control.id}
+              heading={heading}
+              control={control}
+              settings={settings}
+              layout={layout}
+              single={single}
+              hands={hands}
+            />
+          </Part>
+        )}
+        <Part seen={alone} rests={!on} style={[styles.button, { top: layout.button }]}>
+          <Button kind="line" label={t.common.done} onPress={close} />
+        </Part>
       </Quiet>
 
-      <Quiet busy={busy} typed={typed} rests={writing} style={[styles.button, { top: layout.button }]}>
-        <Button label={t.recipe.toCamera} onPress={() => void toCamera()} />
-      </Quiet>
+      {on ? <Edge gesture={one.back} top={head} /> : <BackEdge onBack={goBack} top={head} />}
 
       {writing && (
         <Pressable
           accessible={false}
           onPress={endWriting}
-          style={[styles.whole, { top: layout.top, bottom: 0 }]}
+          style={[styles.whole, { top: layout.overview.top, bottom: 0 }]}
         />
       )}
 
@@ -287,6 +372,7 @@ function Editor({ recipe }: { recipe: Recipe }) {
           {
             label: t.recipe.rename,
             run: () => {
+              if (on) close();
               title.current?.write();
             },
           },
@@ -315,27 +401,21 @@ function Editor({ recipe }: { recipe: Recipe }) {
   );
 }
 
-/** Steps back while a value turns, and is hardly there while the name is written. */
-function Quiet({
-  busy,
-  typed,
-  fades = 0.85,
-  rests = false,
+type Styles = StyleProp<ViewStyle>;
+type Seen = ReturnType<typeof useAnimatedStyle<{ opacity: number }>>;
+
+/** All settings, or the one: whichever is not in sight takes no touches and is not read out. */
+function Part({
+  seen,
+  rests,
   style,
   children,
 }: {
-  busy?: SharedValue<number>;
-  typed: SharedValue<number>;
-  /** How far while the name is written. */
-  fades?: number;
-  /** Takes no touches. */
-  rests?: boolean;
-  style: object;
-  children: React.ReactNode;
+  seen: Seen;
+  rests: boolean;
+  style: Styles;
+  children: ReactNode;
 }) {
-  const seen = useAnimatedStyle(() => ({
-    opacity: (1 - STEPS_BACK * (busy?.value ?? 0)) * (1 - fades * typed.value),
-  }));
   return (
     <Animated.View
       style={[style, seen]}
@@ -345,6 +425,29 @@ function Quiet({
     >
       {children}
     </Animated.View>
+  );
+}
+
+/** Is hardly there while the name is written. */
+function Quiet({
+  typed,
+  fades = 0.85,
+  rests = false,
+  style,
+  children,
+}: {
+  typed: SharedValue<number>;
+  fades?: number;
+  /** Takes no touches. */
+  rests?: boolean;
+  style: Styles;
+  children: ReactNode;
+}) {
+  const seen = useAnimatedStyle(() => ({ opacity: 1 - fades * typed.value }));
+  return (
+    <Part seen={seen} rests={rests} style={style}>
+      {children}
+    </Part>
   );
 }
 
@@ -358,5 +461,12 @@ const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: COLOR.black },
   whole: { position: 'absolute', left: 0, right: 0 },
   shade: { backgroundColor: COLOR.black },
+  black: { top: 0, backgroundColor: COLOR.black },
+  // Lets the photo go out under the name.
+  ground: {
+    height: GROUND,
+    experimental_backgroundImage:
+      'linear-gradient(rgba(0,0,0,0) 0%, rgba(0,0,0,0.14) 25%, rgba(0,0,0,0.4) 52%, rgba(0,0,0,0.7) 80%, rgba(0,0,0,0.8) 100%)',
+  },
   button: { position: 'absolute', left: MARGIN, right: MARGIN, height: BUTTON },
 });

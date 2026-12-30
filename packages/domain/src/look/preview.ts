@@ -116,7 +116,7 @@ export interface LookParameters {
   mono: boolean;
   /** Channel weights of a black-and-white film, adding up to 1. */
   monoWeights: Rgb;
-  /** Added to each channel first: scene light and white balance shift. */
+  /** Added to each channel first, and less where the photo is dark: scene light and white balance shift. */
   whiteBalance: Rgb;
   saturation: number;
   /** How much deeper saturated colours get, and blue ones on top. */
@@ -176,14 +176,20 @@ export function lookParameters(settings: RecipeSettings): LookParameters {
   };
 }
 
+/** Below this brightness the white balance fades out towards black, which has no colour. */
+const DARK = 0.25;
+/** Colours are lifted this many times at most. What is missing then is added as neutral light. */
+const FURTHEST = 2.5;
+
 export type LookTransform = (input: Rgb) => Rgb;
 
 /** The phone app's shader (apps/mobile/src/look/shader.ts) repeats these steps; a test compares the two. */
 export function applyLook(look: LookParameters, input: Rgb): Rgb {
-  // White balance: the scene light, then the shift.
-  let r = input[0] + look.whiteBalance[0];
-  let g = input[1] + look.whiteBalance[1];
-  let b = input[2] + look.whiteBalance[2];
+  // White balance: the scene light, then the shift. Like the gain it is, it leaves black alone.
+  const lit = Math.min(1, luma(input) / DARK);
+  let r = input[0] + look.whiteBalance[0] * lit;
+  let g = input[1] + look.whiteBalance[1] * lit;
+  let b = input[2] + look.whiteBalance[2] * lit;
 
   // Color Chrome: saturated colours get deeper, the more saturated the deeper.
   const chroma = Math.max(r, g, b) - Math.min(r, g, b);
@@ -209,7 +215,9 @@ export function applyLook(look: LookParameters, input: Rgb): Rgb {
   else target -= (0.5 - target) * look.shadow;
   if (target > 0.68) target = 0.68 + (target - 0.68) * look.compress;
   target = clamp(target);
-  const scale = l > 0.001 ? target / l : 1;
+  // Lifted shadows would show the last traces of colour in black as blotches.
+  const scale = l > 0.001 ? Math.min(target / l, FURTHEST) : FURTHEST;
+  const lift = target - l * scale;
 
   // Split toning of the film, then sepia and monochromatic colour.
   const shadowWeight = clamp((0.5 - target) * 2);
@@ -217,6 +225,7 @@ export function applyLook(look: LookParameters, input: Rgb): Rgb {
   const tone = (value: number, channel: 0 | 1 | 2): number =>
     clamp(
       value * scale +
+        lift +
         look.shadowTint[channel] * shadowWeight +
         look.highlightTint[channel] * highlightWeight +
         look.tint[channel],

@@ -4,6 +4,8 @@ import type {
   BluetoothMemory,
   BluetoothTrust,
   CameraBackup,
+  CollectionMemory,
+  CollectionStore,
   Journal,
   PendingOperation,
   RecipeStore,
@@ -186,14 +188,41 @@ export class FolderTrust implements BluetoothMemory {
   }
 }
 
+const collectionSchema: z.ZodType<CollectionMemory> = z.object({
+  file: z.string().optional(),
+  askedAt: z.string().optional(),
+  seen: z.array(z.string()).optional(),
+});
+
+export class FolderCollection implements CollectionStore {
+  private readonly kept: Kept<CollectionMemory>;
+
+  constructor(folder: Folder) {
+    this.kept = new Kept(folder, 'collection.json', collectionSchema, {});
+  }
+
+  get(): Promise<CollectionMemory> {
+    return this.kept.get();
+  }
+
+  set(memory: CollectionMemory): Promise<void> {
+    return this.kept.set(memory);
+  }
+}
+
 export const ACCENT_IDS = ['gold', 'red', 'orange', 'green', 'blue', 'white'] as const;
 export type AccentId = (typeof ACCENT_IDS)[number];
 /** The scenes to look at a recipe on, in the order of a swipe: three by day, three in other light, and the own photo. */
 export const PHOTO_IDS = ['street', 'portrait', 'landscape', 'evening', 'night', 'interior', 'own'] as const;
 export type PhotoId = (typeof PHOTO_IDS)[number];
 
+/** How the recipes are looked at. */
+export const VIEW_IDS = ['photo', 'list'] as const;
+export type ViewId = (typeof VIEW_IDS)[number];
+
 const preferencesSchema = z.object({
   accent: z.enum(ACCENT_IDS).catch('gold'),
+  view: z.enum(VIEW_IDS).catch('photo'),
   photo: z.enum(PHOTO_IDS).catch('landscape'),
   /** File name of the person's own preview photo, in the app's storage. */
   ownPhoto: z.string().nullable().catch(null),

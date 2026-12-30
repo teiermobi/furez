@@ -2,12 +2,13 @@ import { readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import type { z } from 'zod';
-import { err, ok } from '@frs/domain';
+import { err, ok, recipeFromCollection } from '@frs/domain';
 import {
   inCardReaderMode,
   type BluetoothPlan,
   type BluetoothService,
   type CameraService,
+  type CollectionService,
   type LibraryService,
   type WritePlan,
 } from '@frs/application';
@@ -44,6 +45,7 @@ export interface AppContext {
   camera: CameraService;
   bluetooth: BluetoothService;
   library: LibraryService;
+  collection: CollectionService;
   photos: PhotoReader;
   shots: ShotSources;
   wireless: WirelessMedia;
@@ -149,7 +151,7 @@ export function registerIpc(context: AppContext, trusted: (event: IpcMainInvokeE
 }
 
 function createHandlers(context: AppContext): Handlers {
-  const { camera, bluetooth, library, wireless } = context;
+  const { camera, bluetooth, library, collection, wireless } = context;
   const t = () => TABLES[context.language()];
   const plans = new Plans<WritePlan>();
   const bluetoothPlans = new Plans<BluetoothPlan>();
@@ -302,6 +304,21 @@ function createHandlers(context: AppContext): Handlers {
       return ok(await library.update(recipe));
     },
 
+    'collection.list': async () => {
+      // What is there comes at once; a newer state, once a day, follows as an event.
+      void collection.refresh().then(async (changed) => {
+        if (changed) context.send('collection.changed', await collection.view());
+      });
+      return ok(await collection.view());
+    },
+    'collection.see': async (input) => {
+      await collection.see(input.ids);
+      return ok(true as const);
+    },
+    'collection.take': async (input) => {
+      const entry = await collection.entry(input.id);
+      return ok(entry ? await library.add(recipeFromCollection(entry, context.language())) : null);
+    },
     'photos.choose': async (input) => {
       const window = context.window();
       const options = {

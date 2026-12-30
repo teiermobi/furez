@@ -5,6 +5,7 @@ import {
   FILM_NAMES,
   SETTING_NAMES,
   WHITE_BALANCE_NAMES,
+  type FilmSimulation,
 } from '@frs/domain';
 
 /** Every text of the app in German. English in en.ts has the same shape; a test holds the two together. */
@@ -20,19 +21,29 @@ export const de = {
   },
   tabs: { recipes: 'Rezepte', photos: 'Fotos', camera: 'Kamera', settings: 'Einstellungen' },
   home: {
-    new: 'Neu',
     import: 'Importieren',
     edit: 'Bearbeiten',
     emptyTitle: 'Deine Filmrezepte',
     emptyText:
-      'Hier drehst du sie wie am Filmwählrad der Kamera. Das Foto zeigt sofort, was jedes davon macht.',
+      'Ein Wisch, ein Rezept, wie am Filmwählrad der Kamera. Das Foto zeigt sofort, was jedes davon macht.',
     examples: 'Mit drei Beispielen beginnen',
     deleted: (name: string) => `„${name}“ gelöscht`,
     dial: 'Rezeptrad',
     dialHint: 'Nach oben oder unten wischen wechselt das Rezept, doppeltippen öffnet es.',
+    view: 'Ansicht',
+    views: { photo: 'Foto', list: 'Liste' },
+    viewHint: 'Wechselt zwischen Foto und Liste.',
     nextScene: 'Nächstes Motiv',
     changedSince: 'seit dem Übertragen geändert',
     of: (at: number, count: number) => `${at} von ${count}`,
+  },
+  collection: {
+    title: 'Sammlung',
+    news: 'Neues dabei',
+    fresh: 'Neu',
+    take: 'Übernehmen',
+    taken: 'In deinen Rezepten',
+    open: 'Öffnen',
   },
   scenes: {
     street: 'Straße',
@@ -61,6 +72,8 @@ export const de = {
     notesHint: 'Licht, Objektiv, Motiv …',
     unset: 'Offen',
     restore: 'Zurück zum Stand beim Öffnen',
+    less: (setting: string) => `${setting}: weniger`,
+    more: (setting: string) => `${setting}: mehr`,
     saved: (name: string) => `„${name}“ geändert`,
     toCamera: 'Auf die Kamera',
     duplicate: 'Duplizieren',
@@ -72,9 +85,16 @@ export const de = {
   },
   values: {
     films: FILM_NAMES,
+    /** Where all of them stand in two columns. */
+    shortFilms: { eternaBleachBypass: 'Bleach Bypass' } as Partial<Record<FilmSimulation, string>>,
     effects: EFFECT_NAMES,
     grainSizes: { small: 'Klein', large: 'Groß' },
-    whiteBalance: WHITE_BALANCE_NAMES,
+    // Short enough for one of two columns.
+    whiteBalance: {
+      ...WHITE_BALANCE_NAMES,
+      autoWhitePriority: 'Auto Weiß',
+      autoAmbiencePriority: 'Auto Stimmung',
+    },
     dynamicRange: DYNAMIC_RANGE_NAMES,
     priority: DR_PRIORITY_NAMES,
     settings: {
@@ -295,7 +315,8 @@ export const de = {
     thanks: 'Dank und Lizenzen',
     source: 'Quelltext',
     version: 'Version',
-    privacy: 'FUREZ sendet nichts ins Internet. Rezepte, Fotos und Backups bleiben auf diesem Telefon.',
+    privacy:
+      'Rezepte, Fotos und Backups bleiben auf diesem Telefon. Aus dem Internet holt FUREZ nur einmal am Tag neue Rezepte für die Sammlung und sendet dabei nichts über dich.',
     notFuji: 'Ein freies Projekt, nicht von Fujifilm.',
     copyLog: 'Verbindungsprotokoll kopieren',
     copied: 'Kopiert',

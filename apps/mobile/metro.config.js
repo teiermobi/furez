@@ -11,11 +11,16 @@ const packages = path.resolve(__dirname, '../../packages');
 const SHARED = {
   '@frs/domain': path.join(packages, 'domain/src/index.ts'),
   '@frs/application': path.join(packages, 'application/src/index.ts'),
+  '@frs/collection': path.resolve(__dirname, '../../recipes/collection.json'),
 };
 const MAPS = '@frs/domain/maps/';
 
 const config = getDefaultConfig(__dirname);
-config.watchFolders = [path.join(packages, 'domain'), path.join(packages, 'application')];
+config.watchFolders = [
+  path.join(packages, 'domain'),
+  path.join(packages, 'application'),
+  path.dirname(SHARED['@frs/collection']),
+];
 
 config.resolver.resolveRequest = (context, name, platform) => {
   if (SHARED[name]) return { type: 'sourceFile', filePath: SHARED[name] };
