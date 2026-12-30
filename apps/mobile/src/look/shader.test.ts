@@ -12,6 +12,7 @@ import {
 import type { CanvasKit } from 'canvaskit-wasm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { mixedAt } from '../core/dial';
+import { BRIGHTEST, LARGE_TEXT, SEEN, SMALL_TEXT } from './legible';
 import { LOOK_SHADER } from './shader';
 import { LOOK_SIZE, lookUniforms, rowsOf } from './uniforms';
 
@@ -49,11 +50,13 @@ interface Scene {
   turn?: number;
   plain?: number;
   photo?: Rgb[];
+  /** The picture is a page with names that go so far to the right, at the mark and beside it. */
+  names?: [number, number];
 }
 
 function draw(
   look: number[],
-  { light = [1, 1, 1], turn = 0, plain = 0, photo = COLOURS }: Scene = {},
+  { light = [1, 1, 1], turn = 0, plain = 0, photo = COLOURS, names }: Scene = {},
 ): Rgb[] {
   const info = {
     width: SIDE,
@@ -74,7 +77,10 @@ function draw(
   const effect = kit.RuntimeEffect.Make(LOOK_SHADER, (error) => {
     throw new Error(error);
   })!;
-  const shader = effect.makeShaderWithChildren([...look, ...light, turn, plain], photos);
+  const shader = effect.makeShaderWithChildren(
+    [...look, ...light, turn, plain, ...(names ? [SIDE, SIDE, ...names] : [0, 0, 0, 0])],
+    photos,
+  );
   const surface = kit.MakeSurface(SIDE, SIDE)!;
   const paint = new kit.Paint();
   paint.setShader(shader);
@@ -98,6 +104,19 @@ function furthest(drawn: Rgb[], wanted: (colour: Rgb) => Rgb, from = COLOURS): n
     }),
   );
 }
+
+const luminance = (colour: Rgb): number => {
+  const [red, green, blue] = colour.map((part) =>
+    part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4,
+  ) as unknown as Rgb;
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+};
+
+/** What WCAG calls contrast, for letters that a part of what is behind them shines through. */
+const contrast = (letters: Rgb, seen: number, behind: Rgb): number => {
+  const shown = letters.map((part, at) => part * seen + behind[at as 0 | 1 | 2] * (1 - seen));
+  return (luminance(shown as unknown as Rgb) + 0.05) / (luminance(behind) + 0.05);
+};
 
 /** Two steps of 255: rounding of the photo, and rounding of the result. */
 const CLOSE = 2.5 / 255;
@@ -195,6 +214,62 @@ describe('the shader', () => {
       expect(moved).toBeLessThan(0.1);
       before = now;
     }
+  });
+
+  it('keeps names readable on every photo, in every look and on the way to the next photo', () => {
+    const chalk: Rgb = [0xf3 / 255, 0xea / 255, 0xd6 / 255];
+    const gold: Rgb = [0xc9 / 255, 0xa8 / 255, 0x6a / 255];
+    const white = COLOURS.map((): Rgb => [1, 1, 1]);
+    // As if every photo had been measured as a dark one: then nothing but the shader itself helps.
+    const light: Rgb = [BRIGHTEST, BRIGHTEST, BRIGHTEST];
+    /** The lowest contrast up to `end`, between two heights. Everything in parts of the page. */
+    const least = (drawn: Rgb[], letters: Rgb, seen: number, end: number, [top, foot]: [number, number]) =>
+      Math.min(
+        ...drawn
+          .filter((_, index) => {
+            const [x, y] = [((index % SIDE) + 0.5) / SIDE, (Math.floor(index / SIDE) + 0.5) / SIDE];
+            return x < end && y > top && y < foot;
+          })
+          .map((behind) => contrast(letters, seen, behind)),
+      );
+    for (const filmSimulation of FILM_SIMULATIONS)
+      for (const photo of [white, COLOURS])
+        for (const turn of [0, 0.5, 1])
+          // Short names, and the longest there can be.
+          for (const names of [
+            [0.6, 0.46],
+            [0.93, 0.72],
+          ] as [number, number][]) {
+            const look = lookUniforms(recipe({ filmSimulation, highlight: 4, shadow: -2, color: 4 }));
+            const drawn = draw(look, { light, photo, turn, names });
+            const told = `${filmSimulation} ${turn} ${names.join()}`;
+            const [atMark, beside] = names;
+            expect(least(drawn, chalk, 1, atMark, [0.46, 0.54]), told).toBeGreaterThan(LARGE_TEXT);
+            expect(least(drawn, chalk, SEEN[1]!, beside, [0.3, 0.7]), told).toBeGreaterThan(LARGE_TEXT);
+            expect(least(drawn, chalk, SEEN[2]!, beside, [0.24, 0.76]), told).toBeGreaterThan(LARGE_TEXT);
+            expect(least(drawn, gold, 1, 0.3, [0.46, 0.54]), told).toBeGreaterThan(LARGE_TEXT);
+            // The film simulation, small under the name at the mark.
+            expect(least(drawn, chalk, 1, 0.46, [0.52, 0.58]), told).toBeGreaterThan(SMALL_TEXT);
+          }
+  });
+
+  it('leaves a dark photo its light, and gives it back where no name stands', () => {
+    const grey = (level: number) => COLOURS.map((): Rgb => [level, level, level]);
+    const look = lookUniforms(recipe({}));
+    const names: [number, number] = [0.6, 0.46];
+    const dark = { light: [BRIGHTEST, BRIGHTEST, BRIGHTEST] as Rgb, photo: grey(0.12) };
+    const without = draw(look, dark);
+    expect(furthest(draw(look, { ...dark, names }), (colour) => colour, without)).toBeLessThan(0.02);
+    const row = draw(look, { light: [0.4, 0.4, 0.4], photo: grey(0.5), names })
+      .slice(0, SIDE)
+      .map(luminance);
+    expect(row.at(-1)! / row[0]!).toBeGreaterThan(1.8);
+    // Nobody sees where it begins or ends: it only ever gets brighter, a little at a time.
+    for (const [at, light] of row.entries())
+      if (at > 0) {
+        expect(light / row[at - 1]!).toBeGreaterThan(0.95);
+        expect(light / row[at - 1]!).toBeLessThan(1.25);
+      }
   });
 
   it('adds grain only when the recipe has some, and never much', () => {

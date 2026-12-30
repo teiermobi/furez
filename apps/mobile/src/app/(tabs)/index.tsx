@@ -19,15 +19,15 @@ import { useSceneStep, useSceneTurn, useStage } from '../../look/stage';
 import { THUMB } from '../../look/thumbs';
 import { useCollection } from '../../state/collection';
 import { addStarters, begin, prefer, useApp, useStrings } from '../../state/library';
-import { Dial, type DialName } from '../../ui/Dial';
+import { Dial, lettersOf, type DialName } from '../../ui/Dial';
 import { GlassButton } from '../../ui/Glass';
 import { GLASS_EDGE, useEdges } from '../../ui/Head';
 import { FurezMark } from '../../ui/Icon';
-import { recipePhotoSize } from '../../ui/layout';
+import { nameEnds, recipePhotoSize } from '../../ui/layout';
 import { Button } from '../../ui/Press';
 import { RecipeList } from '../../ui/RecipeList';
 import { SceneSign } from '../../ui/SceneSign';
-import { COLOR, FADE_MS, MARGIN, ON_PHOTO, TARGET } from '../../ui/theme';
+import { COLOR, FADE_MS, LARGEST_DIAL_TEXT, MARGIN, ON_PHOTO, TARGET } from '../../ui/theme';
 import { Txt } from '../../ui/Txt';
 import { useHint } from '../../ui/useHint';
 import { ViewSwitch } from '../../ui/ViewSwitch';
@@ -128,6 +128,11 @@ export default function Recipes() {
       }),
     [recipes, onCamera, sent, t],
   );
+  const grown = Math.min(LARGEST_DIAL_TEXT, window.fontScale);
+  const ends = useMemo(
+    () => names.map((name) => nameEnds(lettersOf(name), size.width, grown)),
+    [names, size.width, grown],
+  );
   const come = useCallback(
     (index: number) => {
       const last = recipes[index]?.id ?? null;
@@ -164,7 +169,7 @@ export default function Recipes() {
 
   return (
     <View style={styles.page}>
-      <LookPhoto looks={looks} size={size} stage={stage} behindNames style={StyleSheet.absoluteFill} />
+      <LookPhoto looks={looks} size={size} stage={stage} names={ends} style={StyleSheet.absoluteFill} />
       {!empty ? (
         <Animated.View
           key="dial"
