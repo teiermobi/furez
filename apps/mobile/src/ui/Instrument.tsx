@@ -78,7 +78,9 @@ const DOUBLE_MS = 300;
  */
 const FLICK_MS = 80;
 const FLICK_SPEED = 400;
-/** What a finger in the field turns. It is open for a moment when it starts quickly up or down. */
+/** A flick that is over before it was measured well: so far (points) nobody moves a point in so short a time. */
+const FLICK_WAY = 40;
+/** What a finger in the field turns. It is open for a moment when it starts up or down. */
 type Turns = 'open' | 'wheel' | 'point';
 const MOVED = 8;
 const EASY_STEP = 10;
@@ -94,6 +96,11 @@ const MAKE_NEXT_MS = 60;
 const SOFTLY = { reduceMotion: ReduceMotion.Never } as const;
 const NOTHING: number[] = [];
 const FREE = -1;
+
+function flicked({ velocityY, translationY }: { velocityY: number; translationY: number }): boolean {
+  'worklet';
+  return Math.abs(velocityY) > FLICK_SPEED || Math.abs(translationY) > FLICK_WAY;
+}
 
 const countOf = (control: Control): number => (control.kind === 'plane' ? 1 : control.count);
 
@@ -510,24 +517,14 @@ export function Instrument({ settings, looks, size, busy, invite, onTurned, onSe
       begin(
         event.translationX,
         event.translationY,
-        !upright
-          ? 'point'
-          : began.value - wheelMoved.value < CALM
-            ? 'wheel'
-            : Math.abs(event.velocityY) > FLICK_SPEED
-              ? 'open'
-              : 'point',
+        !upright ? 'point' : began.value - wheelMoved.value < CALM ? 'wheel' : 'open',
       );
     },
     onUpdate: (event) => {
       'worklet';
       if (start.value.turns === 'open') {
         if (Date.now() - start.value.time < FLICK_MS) return;
-        begin(
-          event.translationX,
-          event.translationY,
-          Math.abs(event.velocityY) > FLICK_SPEED ? 'wheel' : 'point',
-        );
+        begin(event.translationX, event.translationY, flicked(event) ? 'wheel' : 'point');
       }
       const { x: fromX, y: fromY, left, top, wheel: fromWheel, turns } = start.value;
       if (turns === 'wheel') {
@@ -544,7 +541,13 @@ export function Instrument({ settings, looks, size, busy, invite, onTurned, onSe
     },
     onDeactivate: (event) => {
       'worklet';
-      // Gone before it was clear what it wanted: that is a flick.
+      // Gone before it was clear what it wanted: a flick, or a nudge for the point.
+      if (start.value.turns === 'open' && !flicked(event)) {
+        begin(0, 0, 'point');
+        const up = Math.min(steps, Math.max(-steps, Math.round(y.value) - Math.sign(event.translationY)));
+        y.value = up;
+        scheduleOnRN(pointed, Math.round(x.value), up, up === 0);
+      }
       if (start.value.turns !== 'point') {
         wheeling.value = true;
         const far = Math.round(at.value - (event.velocityY * 0.16) / step);

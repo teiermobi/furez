@@ -254,8 +254,8 @@ final class Tour: XCTestCase {
     shot("instrument-weissabgleich")
 
     // Two values at once: the point follows the finger, wherever that is.
-    turnTo(say("WB-Verschiebung", "White balance shift"))
-    let shift = find(say("WB-Verschiebung", "White balance shift"))
+    turnTo(say("WB-Verschiebung", "WB shift"))
+    let shift = find(say("WB-Verschiebung", "WB shift"))
     settle()
     let field = app.coordinate(withNormalizedOffset: .zero)
       .withOffset(CGVector(dx: shift.frame.width * 0.3, dy: shift.frame.midY + 50))
@@ -431,7 +431,8 @@ final class Tour: XCTestCase {
     XCTAssertEqual(scene, own)
     settle()
     shot("eigenes-foto-leer")
-    find(say("Eigenes Foto wählen", "Choose your own photo")).tap()
+    let choose = find(say("Eigenes Foto wählen", "Choose your own photo"))
+    choose.tap()
     let photo = app.images.matching(NSPredicate(format: "identifier BEGINSWITH 'PXG'")).firstMatch
     if !photo.waitForExistence(timeout: 20) {
       print(app.debugDescription)
@@ -439,7 +440,7 @@ final class Tour: XCTestCase {
     }
     settle()
     photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-    XCTAssertTrue(find(say("Eigenes Foto wählen", "Choose your own photo")).waitForNonExistence(timeout: 30))
+    XCTAssertTrue(choose.waitForNonExistence(timeout: 30))
     settle(1.2)
     shot("eigenes-foto")
     find(say("Mehr", "More")).tap()
@@ -848,7 +849,7 @@ final class Tour: XCTestCase {
         settle(1)
       }
     }
-    turnTo(say("WB-Verschiebung", "White balance shift"))
+    turnTo(say("WB-Verschiebung", "WB shift"))
     let field = band
     timed("plane") {
       for _ in 0..<3 {
@@ -913,7 +914,7 @@ final class Tour: XCTestCase {
     settle(0.8)
     drag(band, -150, 0, .slow, hold: 0.3)
     settle(1.2)
-    turnTo(say("WB-Verschiebung", "White balance shift"))
+    turnTo(say("WB-Verschiebung", "WB shift"))
     drag(band, 70, 30, .slow, hold: 0.3, wait: 0.2)
     settle(1.2)
     turnTo(say("Schatten", "Shadows"))

@@ -79,8 +79,8 @@ export const de = {
     priority: DR_PRIORITY_NAMES,
     settings: {
       ...SETTING_NAMES,
-      'whiteBalance.shiftRed': 'Rot',
-      'whiteBalance.shiftBlue': 'Blau',
+      'whiteBalance.shiftRed': 'WB-Verschiebung Rot',
+      'whiteBalance.shiftBlue': 'WB-Verschiebung Blau',
       'monochromaticColor.warmCool': 'Warm / Kalt',
       'monochromaticColor.magentaGreen': 'Magenta / Grün',
     },

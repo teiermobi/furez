@@ -355,7 +355,7 @@ describe('a recipe in words', () => {
     );
     expect(rows.map((row) => `${row.label}: ${row.before} → ${row.after}`)).toEqual([
       'Filmsimulation: Provia → Acros\u00a0+\u00a0Ye',
-      'Weißabgleich Rot: 0 → +2',
+      'WB-Verschiebung Rot: 0 → +2',
       'Farbtemperatur: – → 5.200\u00a0K',
       'Korngröße: Klein → Groß',
       'Color Chrome: Aus → Stark',

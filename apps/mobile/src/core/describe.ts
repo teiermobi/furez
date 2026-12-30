@@ -176,9 +176,7 @@ const whole = (text: string): string => text.replaceAll(' ', '\u00a0');
 export function changeRows(changes: readonly SettingChange[], t: Strings): ChangeRow[] {
   return changes.map(({ path, before, after }) => ({
     path,
-    label: path.startsWith('whiteBalance.shift')
-      ? `${t.values.settings['whiteBalance.mode']} ${t.values.settings[path]}`
-      : t.values.settings[path],
+    label: t.values.settings[path],
     before: whole(valueText(path, before, t)),
     after: whole(valueText(path, after, t)),
   }));

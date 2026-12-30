@@ -83,10 +83,10 @@ export function recipeLayout(
 
 /** A letter of Geist is about this much of its size wide. */
 const LETTER = 0.54;
-const APART = 18;
-/** Two values are written smaller than one, and never need more letters than this. */
+const APART = 14;
+/** Two values are written smaller than one, and are never wider than so many letters. */
 const TWO = 0.8;
-const TWO_LETTERS = 10;
+const TWO_LETTERS = 8.5;
 
 /** How large a setting and its value are written, so that both have room on one line: at the mark, and beside it. */
 export function lineLetters(
