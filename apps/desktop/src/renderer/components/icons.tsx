@@ -20,6 +20,7 @@ const DRAWINGS = {
     48,
     'M6 16L26.5 16M35.5 16C35.5 18.49 33.49 20.5 31 20.5C28.51 20.5 26.5 18.49 26.5 16C26.5 13.51 28.51 11.5 31 11.5C33.49 11.5 35.5 13.51 35.5 16ZM35.5 16L42 16M6 32L12.5 32M21.5 32C21.5 34.49 19.49 36.5 17 36.5C14.51 36.5 12.5 34.49 12.5 32C12.5 29.51 14.51 27.5 17 27.5C19.49 27.5 21.5 29.51 21.5 32ZM21.5 32L42 32',
   ],
+  list: [48, 'M17 12.5L41 12.5M17 24L41 24M17 35.5L41 35.5M7 12.5L9 12.5M7 24L9 24M7 35.5L9 35.5'],
   playback: [48, 'M13 8L40 24L13 40Z'],
   time: [
     48,
@@ -95,6 +96,7 @@ export function Icon({
 /** What stands for each place, in the sidebar and wherever it is meant. */
 export const PLACE_ICONS: Record<View, IconName> = {
   library: 'image',
+  collection: 'list',
   studio: 'picture',
   camera: 'photo',
   bluetooth: 'bluetooth',

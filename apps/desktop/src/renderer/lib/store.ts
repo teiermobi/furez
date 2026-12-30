@@ -4,7 +4,15 @@ import { saveAccent, savedAccent, wearAccent, type AccentId } from './accent';
 import type { SampleId } from './photo';
 
 export type View =
-  'library' | 'camera' | 'bluetooth' | 'shots' | 'studio' | 'backups' | 'interface' | 'settings';
+  | 'library'
+  | 'collection'
+  | 'camera'
+  | 'bluetooth'
+  | 'shots'
+  | 'studio'
+  | 'backups'
+  | 'interface'
+  | 'settings';
 
 /** How a recipe gets into the camera. */
 export type WriteWay = 'usb' | 'bluetooth';

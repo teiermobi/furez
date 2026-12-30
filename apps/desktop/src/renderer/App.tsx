@@ -7,6 +7,7 @@ import { useUi, type View } from './lib/store';
 import { BackupsView } from './views/BackupsView';
 import { BluetoothView } from './views/BluetoothView';
 import { CameraView } from './views/CameraView';
+import { CollectionView } from './views/CollectionView';
 import { InterfaceView } from './views/InterfaceView';
 import { LibraryView } from './views/LibraryView';
 import { RecoveryDialog } from './views/RecoveryDialog';
@@ -17,6 +18,7 @@ import { WriteSheet } from './views/WriteSheet';
 
 const VIEWS: Record<View, () => React.JSX.Element> = {
   library: LibraryView,
+  collection: CollectionView,
   camera: CameraView,
   bluetooth: BluetoothView,
   shots: ShotsView,

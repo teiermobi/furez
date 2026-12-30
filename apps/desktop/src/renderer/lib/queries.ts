@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Recipe } from '@frs/domain';
+import type { CollectionState } from '@frs/application';
 import type {
   AppInfo,
   Events,
@@ -15,6 +16,7 @@ import { useUi } from './store';
 
 export const KEYS = {
   recipes: ['recipes'],
+  collection: ['collection'],
   info: ['info'],
   settings: ['settings'],
   camera: ['camera'],
@@ -37,9 +39,28 @@ export const shotDetails = (source: string, id: string | undefined) =>
 const CAMERA_SOURCE: ShotSourceView = { id: 'camera', kind: 'camera', name: null };
 
 const CAMERA_POLL_MS = 5000;
+const COLLECTION_POLL_MS = 60 * 60 * 1000;
 
 export function useRecipes() {
   return useQuery({ queryKey: KEYS.recipes, queryFn: () => call('library.list') });
+}
+
+/** The recipes of FUREZ to take from. A newer state shows up as soon as main has it. */
+export function useCollection() {
+  const client = useQueryClient();
+  const onChange = useCallback(
+    (state: Events['collection.changed']) => {
+      client.setQueryData<CollectionState>(KEYS.collection, state);
+    },
+    [client],
+  );
+  useEvent('collection.changed', onChange);
+  return useQuery({
+    queryKey: KEYS.collection,
+    queryFn: () => call('collection.list'),
+    // Main looks for a newer one once a day; whoever leaves the app open for days gets it as well.
+    refetchInterval: COLLECTION_POLL_MS,
+  });
 }
 
 export function useInfo() {
