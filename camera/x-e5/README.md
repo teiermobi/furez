@@ -8,6 +8,9 @@ camera's internal flash, except for the separate card in [`install/`](install/).
 Here are its sources, their build, its checks, and the facts they rely on. To use
 it, take a [ready-made card](https://github.com/teiermobi/furez/releases).
 
+What it looks like, part by part, is shown in
+[`docs/on-the-camera.md`](../../docs/on-the-camera.md).
+
 No Fujifilm firmware, photograph or camera data is included. For the first way to
 start described here you supply Fujifilm's own update file. The build reads no
 firmware, and the card builder checks every word it replaces.
@@ -365,9 +368,10 @@ photographs that matter.
   labels and hints. It holds a checksum of 24 bits in place of the firmware's
   text, and `names.py` refuses a list in which two of them are equal.
 - Some rarely used pages keep parts of the firmware's look: the tone curve, the
-  list of movie settings, a few signs in the quick menu of the movie mode, and
-  the choice of an access point in the network settings. The latter does not
-  pass the function that this interface replaces.
+  list of movie settings, a few signs in the quick menu of the movie mode, the
+  grid for the white balance shift, the frame while the focus area is being
+  placed, and the choice of an access point in the network settings. The latter
+  does not pass the function that this interface replaces.
 - The histogram colours are the firmware's.
 - Playback shows the film of a picture, not the name of the recipe. A picture
   does not store that name.

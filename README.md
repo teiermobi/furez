@@ -27,17 +27,28 @@ Fujifilm's.
 
 ## On the camera
 
+<p align="center">
+  <img src="docs/images/camera/transitions.gif" width="720" alt="From the live view into the menu, through the lists and the quick menu and back; every page fades softly into the next">
+</p>
+
 - **Four categories instead of page after page:** Recipe, Focus, Photo and
-  Setup, with FS1 to FS3 at the very top. "All settings" opens the complete menu
-  in the same design.
-- **A clear live view:** exposure on one line, nothing across the picture.
+  Setup, with FS1 to FS3 at the very top. "All settings" opens the complete menu,
+  more than 100 pages in the same design.
+- **A clear live view:** exposure on one line, nothing across the picture. Faces,
+  eyes and subjects, warnings and the zoom factor have places of their own.
 - **The film dial, redesigned:** large names in place of the wheel, and the names
   of your recipes in place of their film.
+- **C1 to C7, the quick menu and typing:** a list with your names, 16, 12, 8 or 4
+  fields without tiles, and one calm page for every text you enter.
+- **Soft transitions:** pages and the selection fade into each other, nothing slides.
 - **Your accent colour:** gold, red, orange, green, blue or white.
 - **Installed or from a card:** try it from an SD card without changing the
   camera, or install it so that the camera starts with it.
 
 <img src="docs/images/menus.png" width="100%" alt="The four lists Recipe, Focus, Photo and Setup">
+
+**[See every part of the interface](docs/on-the-camera.md)** with pictures, and
+what still looks like Fujifilm's.
 
 **[Download the interface](https://github.com/teiermobi/furez/releases)** with
 step-by-step instructions in English and German. Please read
@@ -154,6 +165,7 @@ the serial number of your camera and the keys of the devices it is paired with.
 | ------------------------------------------------ | -------------------------------------------------------------- |
 | [`camera/x-e5`](camera/x-e5)                     | The interface for the X-E5: sources, build, tests and findings |
 | [`camera/x-e5/install`](camera/x-e5/install)     | The cards to try, install, update and remove it                |
+| [`docs/on-the-camera.md`](docs/on-the-camera.md) | What the interface shows, with pictures                        |
 | [`apps/desktop`](apps/desktop)                   | The Mac app (Electron, React)                                  |
 | [`apps/mobile`](apps/mobile)                     | The phone app (Expo, React Native)                             |
 | [`packages/domain`](packages/domain)             | Recipes, their formats and the layout of the camera's settings |
