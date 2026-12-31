@@ -1,9 +1,9 @@
 # FUREZ on the camera
 
-Everything the interface shows on the X-E5 with firmware 1.12, version 1.1.12. How it is built, and what has been tried on
+Everything the interface shows on the X-E5 with firmware 1.12, version 1.2. How it is built, and what has been tried on
 a real camera, is described in [`camera/x-e5`](../camera/x-e5/README.md).
 
-> Version 1.1.12 has passed its tests in the emulator and is about to be tried on the camera. The download is still 1.1.8,
+> Version 1.2 has passed its tests in the emulator and is about to be tried on the camera. The download is still 1.1.8,
 > which lacks some of the pages shown here.
 
 <p align="center">
@@ -24,13 +24,15 @@ into each other within a fifth of a second. Only a long list rolls, by one row, 
 | [Quick menu](#quick-menu)   | 16, 12, 8 or 4 fields, for photos and movies, and the pages where you choose them                                    |
 | [Live view](#live-view)     | Exposure in one bar, focus frames, face, eye and subject detection, warnings, zoom factor, grid, level and histogram |
 | [Viewfinder](#live-view)    | The same design in its own proportions, and both also with the camera held upright                                   |
+| [Focus area](#focus-area)   | Fine dots for the points, and the frame of the live view                                                             |
 | [Film dial](#film-dial)     | Large names in place of the wheel, with the names of your recipes for FS1 to FS3                                     |
 | [Playback](#playback)       | The exposure data at the same places as in the live view, information pages and histogram                            |
-| [Movies](#movies)           | Format and remaining time in one line, a red dot and a fine red frame while recording                                |
+| [Movies](#movies)           | Format and remaining time in one line, a red dot and a fine red frame while recording, all formats on one page       |
 | [Typing](#typing)           | One page for names, copyright, file and folder names, network keys and addresses                                     |
 | [While it works](#the-rest) | Storing a photo and cleaning the sensor, with one quiet word                                                         |
 | [Start and end](#the-rest)  | A splash screen when switched on, a short goodbye when switched off                                                  |
 | [Accent colour](#the-rest)  | Gold, red, orange, green, blue or white                                                                              |
+| [Updates](#updates)         | A new version comes from the FUREZ app, without a card, and the camera asks before it writes                         |
 | [Languages](#languages)     | English and German; other languages keep Fujifilm's words in the new design                                          |
 
 ## Menus
@@ -49,8 +51,7 @@ MENU opens the start page. Left and right choose a category, and it lights up in
 <img src="images/release/full-menu.png" width="100%" alt="The start page with all seven categories, and the first page of Image">
 
 Nothing is taken away. Image, Focus, Photo, Flash, Movie, Setup and Network hold everything that Fujifilm's menu holds,
-and the pages behind them follow the same design, apart from the
-[few named below](#what-keeps-fujifilms-look).
+and the pages behind them follow the same design.
 
 <img src="images/camera/pages.png" width="100%" alt="The lists Focus, Photo, Flash, Movie, Audio, Setup, Screen, Power and Network">
 
@@ -58,6 +59,11 @@ The larger pages have been redrawn as well: white balance over the live picture,
 bracketing, microphone level, and the lists of "My menu" for photos and movies.
 
 <img src="images/camera/pages-2.png" width="100%" alt="White balance, focus and exposure bracketing, autofocus tracking, the elements of the live view and the function buttons">
+
+The tone curve and the white balance shift lie over the live picture, so you see what they do. The Wi-Fi pages are plain
+lists.
+
+<img src="images/camera/adjust.png" width="100%" alt="The tone curve with highlights at plus one, the grid for the white balance shift, and the list of Wi-Fi networks">
 
 ## C1 to C7
 
@@ -69,7 +75,7 @@ create it.
 ## Quick menu
 
 Names and values without tiles. With 16, 12, 8 or 4 fields it looks the same, and so do the pages where you choose what
-is in it. In movie mode it has fields of its own.
+is in it. In movie mode it has fields of its own; those that the camera sets by itself are dimmed.
 
 ## Live view
 
@@ -92,6 +98,13 @@ is in it. In movie mode it has fields of its own.
 
 <img src="images/release/zoom.png" width="100%" alt="The live view with the 1.4x teleconverter, and the focus check at 3x">
 
+## Focus area
+
+<img src="images/camera/focus-area.png" width="100%" alt="A large focus area over the live picture with fine dots for the points, and a small one in the live view">
+
+While you place the focus area, fine dots show the points, and the frame has the rounded corners it has in the live view.
+Small open arrows show where it can still go. The front dial changes its width, the rear dial its height.
+
 ## Film dial
 
 <img src="images/release/names.png" width="100%" alt="Recipe names in the Recipe list, on the film dial and in the live view">
@@ -110,6 +123,10 @@ Turning the dial shows the films and recipes as a plain list over the picture. T
 Before recording, the format and the remaining time stand beside the battery. While recording, a red dot with the elapsed
 time takes their place, and a fine red frame surrounds the picture.
 
+<img src="images/camera/movie-list.png" width="100%" alt="All movie formats on one page, for the card and for HDMI, and the quick menu of the movie mode">
+
+The list of movie formats shows what goes to the card and what goes out over HDMI, side by side.
+
 ## Typing
 
 Wherever the camera asks for text, the same page appears: the typed text on top, plain letters below, and the character to
@@ -124,6 +141,14 @@ Bluetooth, Wi-Fi and network addresses.
 
 <img src="images/release/start-end.png" width="100%" alt="The splash screen, and the goodbye when the camera is switched off">
 
+## Updates
+
+<img src="images/camera/update.png" width="100%" alt="The page New version, from 1.2.0 to 1.2.1; the page while it writes, with a fine gold line; and the page Installed">
+
+From version 1.2 on, the FUREZ apps for Mac and iPhone send a new version over the cable or Bluetooth. Sending changes
+nothing yet: the camera shows this page, and only MENU/OK writes the new version into its memory. BACK puts it off. The
+first install, and now and then a version that changes the start itself, still need the card.
+
 ## Languages
 
 Menus, hints and questions are complete in English and German, with shorter and clearer names than Fujifilm's in many
@@ -132,10 +157,8 @@ does not have, such as Chinese or Arabic, come from the camera's own font.
 
 ## What keeps Fujifilm's look
 
-- the pages for choosing a Wi-Fi access point
-- the tone curve, the grid for the white balance shift and the frame while you place the focus area
-- the list of all movie settings, and a few signs in the quick menu of the movie mode
 - the colours of the histogram
+- the WPS sign on the page that connects to a router by its button
 
 ## What FUREZ does not touch
 
