@@ -93,7 +93,7 @@ export class UpdateService {
 
   private async deliver(link: UpdateLink, update: Uint8Array): Promise<Result<UpdateAnswer, CameraError>> {
     const total = update.length;
-    const asked = await question(link);
+    const asked = await question(link, update);
     if (!asked.ok) return asked;
     let { file, answer } = asked.value;
     let [size, losses, damages] = [link.largest, 0, 0];
@@ -117,7 +117,7 @@ export class UpdateService {
       // Without an answer the camera was switched off in between: then all of it goes there once more.
       const after = read.value.answer
         ? ok({ file: read.value.file, answer: read.value.answer })
-        : await question(link);
+        : await question(link, update);
       if (!after.ok) return after;
       ({ file, answer } = after.value);
       const arrived = arrivedBytes(answer, update);
@@ -141,13 +141,15 @@ function holds(answer: UpdateAnswer, update: Uint8Array): boolean {
   return answer.state !== 'none' && answer.sum === rotatingSum(update) && hasArrived(answer, update);
 }
 
+/** `about`: the file it is about. Without it, a page for any file opens again. */
 async function question(
   link: UpdateLink,
+  about?: Uint8Array,
 ): Promise<Result<{ file: Uint8Array; answer: UpdateAnswer }, CameraError>> {
   for (let asked = 1; ; asked++) {
     const before = await link.read();
     if (!before.ok) return before;
-    const sent = await link.offer(updateQuestion(before.value.file), () => undefined);
+    const sent = await link.offer(updateQuestion(before.value.file, about), () => undefined);
     const after = await link.read();
     if (!after.ok) return after;
     const { file, answer } = after.value;

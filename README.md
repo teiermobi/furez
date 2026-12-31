@@ -44,7 +44,8 @@ Fujifilm's.
   each other. Nothing slides.
 - **Your accent colour:** gold, red, orange, green, blue or white.
 - **Installed or from a card:** try it from an SD card without changing the
-  camera, or install it so that the camera starts with it.
+  camera, or install it so that the camera starts with it. From version 1.2 on,
+  updates come from the app without a card, and the camera asks before it writes.
 
 <img src="docs/images/menus.png" width="100%" alt="The four lists Recipe, Focus, Photo and Setup">
 

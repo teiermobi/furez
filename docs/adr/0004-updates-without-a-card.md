@@ -17,7 +17,12 @@ firmware and can look at the file at that moment.
   the version that runs, what has arrived in blocks of 4 KB, and what stands in the way. The apps send what is missing
   and give up after a few losses.
 - **Nothing is written by sending.** Once the last block is there and the sum of the whole is right, the camera opens a
-  page of its own. Only MENU/OK on that page writes into the internal memory.
+  page of its own. Only MENU/OK on that page writes into the internal memory, and only once the page has been in sight for
+  0.7 seconds, so a key that was meant for the menu agrees to nothing.
+- A part without bytes is a **question**: it makes the camera answer, and a page that was put off opens again. It names the
+  file it is about, so a page that was put off for another file stays closed. With size 0 it is about any file.
+- **When writing fails**, the camera goes on saying so, even after its page is closed, until it has worked. The new version
+  is still in its memory, so it can try again without another transfer.
 - A backup of all settings comes first. The answer is taken out of every settings file before the app keeps, compares or
   sends it.
 - After that nothing is asked by the clock, because every look makes the camera pack all of its settings while it may be
@@ -39,7 +44,7 @@ Offsets count from the start of the settings file; its head is 168 bytes long. A
 | 176    | size of the whole `FUREZ.BIN`                    |
 | 180    | its rotating sum                                 |
 | 184    | where this part belongs, a multiple of 4096      |
-| 188    | its size, 0 for a question that brings no data   |
+| 188    | its size, 0 for a question                       |
 | 192    | its rotating sum                                 |
 | 424    | the bytes of the part                            |
 | 288    | the sum of the settings, inverted and so refused |
@@ -56,5 +61,5 @@ Over USB a part holds up to 64 KB, over Bluetooth 16 KB. If one does not arrive,
 ## Consequences
 
 - A camera needs version 1.2 from the card once. A version that needs another start block does too.
-- An interface that runs from the card (`try/`) cannot be updated this way.
+- An interface that runs from the card (`try/`) cannot be updated this way, unless the same version is installed as well.
 - Over Bluetooth it takes some minutes, because after every part a whole settings file comes back.

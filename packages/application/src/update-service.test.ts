@@ -118,6 +118,37 @@ describe('an update over the cable', () => {
     expect(offers(camera.calls) - before).toBe(2);
   });
 
+  it('leaves alone what was put off for another file', async () => {
+    const { receiver, cable } = setup();
+    const other = madeUpInterface({ version: '1.2.2', name: 'FUREZ', program: 24_000, piece: 60_000 });
+    await cable.send(update);
+    receiver.putOff();
+    const pages: unknown[] = [];
+    const take = receiver.take.bind(receiver);
+    receiver.take = (file) => {
+      take(file);
+      pages.push(receiver.page);
+    };
+    expect(await cable.send(other)).toMatchObject({ ok: true, value: { sum: rotatingSum(other) } });
+    // The question, all parts but the last, and then the page for the new file.
+    expect(pages.slice(0, -1).every((page) => page === undefined)).toBe(true);
+    expect(pages.at(-1)).toBe('offered');
+  });
+
+  it('keeps saying that writing failed when the page is closed, and opens it again', async () => {
+    const { receiver, cable } = setup();
+    await cable.send(update);
+    receiver.faults.failWriting = 1;
+    receiver.press();
+    receiver.putOff();
+    expect(receiver.page).toBeUndefined();
+    expect(await cable.look()).toMatchObject({ ok: true, value: { state: 'failed' } });
+    expect(await cable.ask()).toMatchObject({ ok: true, value: { state: 'failed' } });
+    expect(receiver.page).toBe('failed');
+    receiver.press();
+    expect(await cable.look()).toMatchObject({ ok: true, value: { state: 'written' } });
+  });
+
   it('tells when the camera could not write it', async () => {
     const { receiver, cable } = setup();
     await cable.send(update);

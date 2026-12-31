@@ -272,7 +272,14 @@ function Page({ page, connected }: { page: UpdatePage; connected: boolean }) {
           back
           title={u.failed}
           picture={<CameraDrawing part="menu" waiting={!working} />}
-          foot={lookButton(u.itSays)}
+          foot={
+            <>
+              {lookButton(u.itSays)}
+              {connected && (
+                <Button kind="quiet" label={u.again} disabled={working} onPress={() => void askVersion()} />
+              )}
+            </>
+          }
         >
           <Text>{u.failedText}</Text>
           {failure}
