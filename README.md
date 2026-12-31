@@ -73,11 +73,11 @@ step-by-step instructions in English and German. Please read
   cable, without one or from a card reader. The app never deletes or changes
   anything on the card.
 - **The interface:** the app prepares the card and guides you through installing
-  or updating it on the camera. From version 1.2 of the interface on, which is
-  not released yet, a new version also goes to the camera over the cable or
-  Bluetooth. The app looks for one once a day, marks it with a dot, tells what is
-  new, and one click brings it to the camera, which asks before it writes. This
-  has run in the emulator and with a simulated camera, not on a real one yet.
+  or updating it on the camera. From version 1.2 of the interface on, a new
+  version also goes to the camera over the cable or Bluetooth. The app looks for
+  one once a day, marks it with a dot, tells what is new, and one click brings it
+  to the camera, which asks before it writes. From the Mac this has run in the
+  emulator and with a simulated camera only, from the iPhone on a real X-E5.
 - **Without a cable:** pair the camera once, and from then on the app finds it by
   itself. Recipes go over Bluetooth, photos over the camera's own Wi-Fi, which the
   app wakes by Bluetooth. Both work on a real X-E5; a RAW of 50 MB takes about
@@ -114,8 +114,8 @@ developer certificate.
 - **Photos without a cable:** see what is on the card, save pictures to Photos or share them with other apps, as JPEG or
   RAW. This works with a real iPhone and a real X-E5: a RAW file of 48.6 MB arrived in 7.8 seconds.
 - **A new interface for the camera, without a card:** a dot says that there is one, the page behind it tells what is new,
-  and one tap brings it over by Bluetooth, once version 1.2 of the interface is on the camera. Not tried on a real camera
-  yet.
+  and one tap brings it over by Bluetooth, once version 1.2 of the interface is on the camera. This works with a real
+  iPhone and a real X-E5.
 
 How to build it and put it on your own iPhone is described [here](apps/mobile/README.md).
 
@@ -127,7 +127,9 @@ How to build it and put it on your own iPhone is described [here](apps/mobile/RE
   to start is erased, and if a check fails at start-up, the camera starts as
   Fujifilm made it. What has been tested, and what has not, is listed
   [here](camera/x-e5/install/README.md#tested).
-- **No warranty, use at your own risk.** Fujifilm
+- **No warranty, use at your own risk.** This is a private project. Nobody is liable
+  if something goes wrong, including damage to the camera or the loss of pictures.
+  Fujifilm
   [states](https://www.fujifilm-x.com/global/news/important-notice-regarding-software-modification-tools/)
   that the camera's own warranty may be void once software from others is
   installed.
@@ -167,9 +169,19 @@ are named in [THIRD-PARTY.md](THIRD-PARTY.md).
    models. Each needs its own findings about its firmware and someone who tests on
    a real camera, so this takes time.
 
-Reports from other X-E5 owners help most right now. Please open an
-[issue](https://github.com/teiermobi/furez/issues) and say which firmware the
-camera has. Leave out serial numbers and settings files: a settings file contains
+### Help bring it to your camera
+
+This is where help is needed most. You are welcome if you
+
+- **own another Fujifilm camera** with an X-Processor 5 and would try a card on it,
+  knowing that this is at your own risk,
+- **read ARM code or like taking firmware apart:** [a tool](camera/port/README.md)
+  compares the firmware of your camera with that of the X-E5 and lists what still
+  has to be found, without touching a camera,
+- **own an X-E5** and tell how it runs there.
+
+Please open an [issue](https://github.com/teiermobi/furez/issues) and say which
+camera and which firmware you have. Leave out serial numbers and settings files: a settings file contains
 the serial number of your camera and the keys of the devices it is paired with.
 
 ## Repository

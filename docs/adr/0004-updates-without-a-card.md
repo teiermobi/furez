@@ -1,6 +1,6 @@
 # 4. A new interface reaches the camera as settings files
 
-2026-12-30, accepted; tested in the emulator and with a simulated camera, not on a camera yet
+2026-12-30, accepted; tested in the emulator, with a simulated camera, and since 2026-12-31 over Bluetooth on an X-E5
 
 ## Context
 

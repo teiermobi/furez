@@ -42,7 +42,7 @@ Some numbers stand for more than one thing, and each kind breaks differently:
 
 ## How often it is wrong
 
-Counted on the answers that need nobody, with the sources of version 1.2:
+Counted on the answers that need nobody, with the sources of version 1.2.0:
 
 - X-E5 1.12 against itself: 2662 of 2662 the same. A build with `--firmware` is
   the same, byte for byte, as one without, for the 1 GB card, for the small card

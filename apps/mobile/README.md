@@ -29,7 +29,8 @@ code is the same for Android, where the way to the camera is still missing.
 > the app reconnects by itself. Still open is whether iOS asks again before it rejoins the camera's Wi-Fi, and whether the
 > other app is online while the phone is still on it.
 >
-> Not tried on a real camera yet: sending it a new interface. That has run with the simulated camera only.
+> Tried on 31 December 2026: a new interface, sent over Bluetooth and installed with MENU/OK on the camera. It runs once
+> the camera has been switched off and on.
 >
 > With every new camera the app goes through a trial first: it saves all settings, sends them back unchanged, asks you to
 > switch the camera off and on, and compares. Only then does it write recipes. It works with the X-E5 and firmware 1.12

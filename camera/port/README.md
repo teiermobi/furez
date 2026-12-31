@@ -1,7 +1,7 @@
 # Another firmware, another camera
 
 The interface in [`camera/x-e5`](../x-e5/) is made for one firmware, that of the
-X-E5 1.12. It uses 2662 numbers that belong to that firmware: addresses of
+X-E5 1.12. It uses 2673 numbers that belong to that firmware: addresses of
 functions, numbers of texts, pictures, menu rows and keys. In any other firmware
 most of them are different.
 
@@ -28,7 +28,7 @@ this repository.
 
 The first line of `report.md` is the answer, here for the X-T30 III:
 
-> **2604 of 2662 places fit, 58 need you.** Also look at 29 rules for drawing
+> **2609 of 2673 places fit, 64 need you.** Also look at 29 rules for drawing
 > templates that changed and 250 rows of the menu that differ. build.py refuses
 > this firmware until each has a decision.
 
@@ -41,7 +41,7 @@ The first line of `report.md` is the answer, here for the X-T30 III:
 | Room for version 1.2 | How large the three places are that the interface takes in the memory and the flash, and who else may use them. |
 
 > **A place that fits is no promise that it runs.** The tool compares two files.
-> It starts nothing, sees no screen and presses no key. Even with 2662 of 2662
+> It starts nothing, sees no screen and presses no key. Even with 2673 of 2673
 > the next step is the emulator, then a card in a real camera, never the flash.
 
 ## After a Fujifilm update
@@ -103,23 +103,23 @@ this up first, in this order:
 
 ### Ten firmwares
 
-Measured with the sources of version 1.2, on 31 December 2026. As far as we know,
+Measured with the sources of version 1.2.2, on 31 December 2026. As far as we know,
 nobody has started the interface on a real camera other than the X-E5. On the
 X-T50 it ran [in the emulator](#first-try-the-x-t50). Film dial means that the menu
 of that firmware has the film dial's settings FS1 to FS3.
 
 | Camera and firmware | Places that fit | Need a person | Groups of templates that differ, of 125 | Free memory, 1.2 needs 72 KB | Film dial |
 | ------------------- | --------------: | ------------: | --------------------------------------: | ---------------------------: | --------- |
-| X-E5 1.12           |    2662 (100 %) |             0 |                                       0 |                        80 KB | yes       |
-| X-T30 III 1.10      |   2604 (97.8 %) |            58 |                                      29 |                        72 KB | yes       |
-| X-T50 1.32          |   2534 (95.2 %) |           128 |                                      52 |                       532 KB | yes       |
-| X-M5 1.30           |   2531 (95.1 %) |           131 |                                      48 |                    **60 KB** | yes       |
-| GFX100RF 1.13       |   2480 (93.2 %) |           182 |                                      61 |                       232 KB | no        |
-| X100VI 1.31         |   2467 (92.7 %) |           195 |                                      61 |                     1,548 KB | no        |
-| X-S20 3.30          |   2400 (90.2 %) |           262 |                                      96 |                     1,736 KB | no        |
-| X-T5 4.32           |   2392 (89.9 %) |           270 |                                      94 |                     1,792 KB | no        |
-| X-H2 5.30           |   2365 (88.8 %) |           297 |                                      96 |                     1,736 KB | no        |
-| X-H2S 7.30          |   2348 (88.2 %) |           314 |                                      99 |                     1,820 KB | no        |
+| X-E5 1.12           |    2673 (100 %) |             0 |                                       0 |                        80 KB | yes       |
+| X-T30 III 1.10      |   2609 (97.6 %) |            64 |                                      29 |                        72 KB | yes       |
+| X-T50 1.32          |   2539 (95.0 %) |           134 |                                      52 |                       532 KB | yes       |
+| X-M5 1.30           |   2536 (94.9 %) |           137 |                                      48 |                    **60 KB** | yes       |
+| GFX100RF 1.13       |   2485 (93.0 %) |           188 |                                      61 |                       232 KB | no        |
+| X100VI 1.31         |   2472 (92.5 %) |           201 |                                      61 |                     1,548 KB | no        |
+| X-S20 3.30          |   2405 (90.0 %) |           268 |                                      96 |                     1,736 KB | no        |
+| X-T5 4.32           |   2397 (89.7 %) |           276 |                                      94 |                     1,792 KB | no        |
+| X-H2 5.30           |   2370 (88.7 %) |           303 |                                      96 |                     1,736 KB | no        |
+| X-H2S 7.30          |   2353 (88.0 %) |           320 |                                      99 |                     1,820 KB | no        |
 
 The **X-T30 III** is the nearest. It has the same start-up code as the X-E5, a
 film dial and just enough memory. In the last four the firmware is laid out
