@@ -76,7 +76,7 @@ function setup(options: Partial<SimulatorOptions> = {}) {
   };
 }
 
-const offers = (calls: readonly string[]): number => calls.filter((call) => call === 'offer').length;
+const offers = (calls: readonly string[]): number => calls.filter((call) => call.startsWith('offer')).length;
 
 describe('an update over the cable', () => {
   it('goes from the question to the page, and runs after switching off and on', async () => {
@@ -177,8 +177,8 @@ describe('an update over the cable', () => {
     await cable.ask();
     receiver.faults.loseParts = 2;
     expect(await cable.send(update)).toMatchObject({ ok: true, value: { state: 'offered' } });
-    // Lost with 64 and 32 KB, then six times 16 KB; a question before each of the two.
-    expect(offers(camera.calls)).toBe(2 + 2 + 6);
+    // Two parts of up to 64 KB, both lost, then three of up to 32 KB; a question before each of the two.
+    expect(offers(camera.calls)).toBe(2 + 2 + 3);
   });
 
   it('gives up when nothing arrives', async () => {
@@ -288,6 +288,37 @@ describe('an update over Bluetooth', () => {
     expect(backups.backups.map(({ reason }) => reason)).toEqual([
       'Vor dem Aktualisieren von FUREZ über Bluetooth',
     ]);
+  });
+
+  it('asks only at the end what has arrived, and sends large pieces to a camera that takes them', async () => {
+    for (const [interfaceVersion, part] of [
+      ['1.2.3', 'offer'],
+      ['1.2.4', 'offer fast'],
+    ] as const) {
+      const { radio, air, connect } = setup({ interfaceVersion });
+      await connect();
+      radio.calls.length = 0;
+      await air.send(update);
+      expect(radio.calls.filter((call) => call === 'backup' || call.startsWith('offer'))).toEqual([
+        ...['backup', 'offer', 'backup'],
+        ...Array.from({ length: 6 }, () => part),
+        'backup',
+      ]);
+    }
+  });
+
+  it('goes slowly where large pieces do not get through', async () => {
+    for (const faults of [{ refusesFast: true }, { losesFast: true }]) {
+      const { radio, receiver, air, connect, progress } = setup({ interfaceVersion: '1.2.4' });
+      await connect();
+      radio.faults = faults;
+      expect(await air.send(update)).toMatchObject({ ok: true, value: { state: 'offered' } });
+      const fast = radio.calls.filter((call) => call === 'offer fast').length;
+      expect(fast).toBe(faults.refusesFast ? 1 : 6);
+      expect(offers(radio.calls)).toBe(1 + fast + 6);
+      expect(receiver.page).toBe('offered');
+      expect(progress.at(-1)).toEqual({ sent: update.length, total: update.length });
+    }
   });
 
   it('comes through dropped links, a menu that is open, and lost parts', async () => {

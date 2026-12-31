@@ -22,7 +22,7 @@ export interface CameraLink {
   backup(): Promise<LinkAnswer<{ size: number; wire: string }>>;
   restore(wire: string): Promise<LinkAnswer<true>>;
   /** A part of an update for FUREZ. The camera refuses it as settings, which is what the answer says. */
-  offer(wire: string): Promise<LinkAnswer<boolean>>;
+  offer(wire: string, fast: boolean): Promise<LinkAnswer<boolean>>;
   /**
    * The last hundred steps of the connection and those of the session before, without a name, an id or a value of the
    * camera.

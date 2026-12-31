@@ -52,12 +52,13 @@ class NativeBluetooth implements BluetoothPort {
   async offer(
     wire: Uint8Array,
     progress: (share: number) => void = () => undefined,
+    fast = false,
   ): Promise<Result<true, CameraError>> {
     const heard = this.link.addListener('offered', ({ sent, total }) => {
       if (total > 0) progress(sent / total);
     });
     try {
-      const answer = result(await this.link.offer(toBase64(wire)));
+      const answer = result(await this.link.offer(toBase64(wire), fast));
       return answer.ok ? ok(true) : answer;
     } finally {
       heard.remove();

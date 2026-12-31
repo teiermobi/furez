@@ -434,13 +434,17 @@ export class BridgeBluetooth implements BluetoothPort {
     return reply.ok ? ok(true) : reply;
   }
 
-  async offer(wire: Uint8Array, progress?: (share: number) => void): Promise<Result<true, CameraError>> {
+  async offer(
+    wire: Uint8Array,
+    progress?: (share: number) => void,
+    fast = false,
+  ): Promise<Result<true, CameraError>> {
     const report = (sent: number, total: number): void => progress?.(sent / total);
     this.bridge.on('bluetoothProgress', report);
     try {
       const reply = await this.bridge.request(
         'bluetooth.offer',
-        { base64: base64(wire), confirm: true },
+        { base64: base64(wire), confirm: true, fast },
         TIMEOUT.offer,
       );
       return reply.ok ? ok(true) : reply;

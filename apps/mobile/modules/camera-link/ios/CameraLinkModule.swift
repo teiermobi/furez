@@ -63,13 +63,13 @@ public final class CameraLinkModule: Module {
 
     // A part of an update for FUREZ. The camera refuses it as settings, FUREZ on the camera collects it; what has
     // arrived stands in the next backup.
-    AsyncFunction("offer") { [weak self] (wire: String) async -> [String: Any] in
+    AsyncFunction("offer") { [weak self] (wire: String, fast: Bool) async -> [String: Any] in
       guard let bytes = Data(base64Encoded: wire), bytes.starts(with: [0x78, 0x9C]) else {
         return CameraAnswer.failure(BridgeError.invalidParams("keine gepackte Einstellungsdatei"))
       }
       return await Self.whileInBackground {
         await CameraAnswer.of {
-          try await Camera.session.offer(bytes) { [weak self] sent, total in
+          try await Camera.session.offer(bytes, fast: fast) { [weak self] sent, total in
             self?.sendEvent("offered", ["sent": sent, "total": total])
           }
         }

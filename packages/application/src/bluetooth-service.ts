@@ -175,10 +175,10 @@ const LARGEST_FILE = 4 * 1024 * 1024;
 /** Links drop after a restore; the camera is given this many chances to come back. */
 const RECONNECTS = 3;
 const SERIAL_VISIBLE_CHARACTERS = 4;
-/** A camera that is busy is asked this often again: with the pauses of a transfer, about two minutes. */
+/** A camera that is busy is asked this often again: with the pauses of a transfer, two to three minutes. */
 const BUSY_ASKS = 30;
 const BUSY_PAUSE_MS = 1_000;
-/** A part of an update takes about a minute at most, so that little is lost when the link drops. */
+/** A part of an update takes about twenty seconds at most, so that little is lost when the link drops. */
 const LARGEST_PART = 16 * 1024;
 const LEAST_PART = 4 * 1024;
 
@@ -531,9 +531,9 @@ export class BluetoothService {
         largest: LARGEST_PART,
         least: LEAST_PART,
         read: () => this.readForUpdate(),
-        offer: async (file, progress) => {
+        offer: async (file, progress, fast) => {
           const wire = await this.pack(file);
-          return wire.ok ? this.patiently(() => this.deps.bluetooth.offer(wire.value, progress)) : wire;
+          return wire.ok ? this.patiently(() => this.deps.bluetooth.offer(wire.value, progress, fast)) : wire;
         },
       });
     });

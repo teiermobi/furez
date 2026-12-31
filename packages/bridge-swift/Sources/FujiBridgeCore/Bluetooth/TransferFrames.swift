@@ -3,11 +3,16 @@ import Foundation
 /// How the camera cuts a file into pieces: `u16 sequence | u32 size | data | u16 trailer`, all little-endian. The last
 /// piece has sequence 0xFFFF and ends with the byte sum of the whole file.
 public enum TransferFrames {
+    /// What Fujifilm's app asks for. The firmware refuses a piece that names more, the sum in the last one included.
     public static let pieceSize = 120
+    /// A FUREZ on the camera can lift that to the 240 bytes that Fujifilm's buffer has room for. This many, with
+    /// everything around them, fit into one packet of 247, the most that Bluetooth LE carries at once.
+    public static let largestPiece = 234
     public static let lastSequence: UInt16 = 0xFFFF
     public static let informationSize = 44
-    /// Header, a full piece, the sum and the trailer.
-    public static let largestFrame = 6 + pieceSize + 4
+    /// Header, sum and trailer.
+    static let around = 6 + 4
+    public static let largestFrame = pieceSize + around
     /// A packed X-E5 settings file has about 1.6 KB; anything near this is not one.
     public static let largestFile = 128 * 1024
     static let nameSize = 40
@@ -16,16 +21,22 @@ public enum TransferFrames {
         data.reduce(0) { $0 &+ UInt16($1) }
     }
 
+    /// The largest piece a connection carries whole.
+    static func piece(within limit: Int) -> Int {
+        min(largestPiece, max(pieceSize, limit - around))
+    }
+
     /// The frames that carry `file` to the camera.
-    public static func frames(for file: Data) throws -> [Data] {
+    public static func frames(for file: Data, pieceSize: Int = pieceSize) throws -> [Data] {
         guard !file.isEmpty, file.count <= largestFile else {
             throw BridgeError.invalidParams("Die Datei hat \(file.count) Bytes")
         }
         let bytes = [UInt8](file)
         let sum = sum(file)
-        return stride(from: 0, to: bytes.count, by: pieceSize).enumerated().map { index, start in
-            let piece = bytes[start..<min(start + pieceSize, bytes.count)]
-            let isLast = start + pieceSize >= bytes.count
+        // Where the sum finds no room behind the last bytes, it gets a piece of its own.
+        return stride(from: 0, to: bytes.count + 2, by: pieceSize).enumerated().map { index, start in
+            let piece = bytes[min(start, bytes.count)..<min(start + pieceSize, bytes.count)]
+            let isLast = start + pieceSize >= bytes.count + 2
             var frame = ByteWriter()
             frame.u16(isLast ? lastSequence : UInt16(index))
             frame.u32(UInt32(piece.count + (isLast ? 2 : 0)))

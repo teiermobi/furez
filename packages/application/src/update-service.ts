@@ -2,8 +2,9 @@ import {
   arrivedBytes,
   compareVersions,
   err,
+  FIRST_WITH_LARGE_PIECES,
   hasArrived,
-  nextPart,
+  missingParts,
   ok,
   readInterfaceFile,
   rotatingSum,
@@ -27,7 +28,12 @@ export interface UpdateLink {
   readonly largest: number;
   readonly least: number;
   read(): Promise<Result<UpdateReading, CameraError>>;
-  offer(file: Uint8Array, progress: (share: number) => void): Promise<Result<true, CameraError>>;
+  /** `fast`: in larger pieces than settings, for a camera whose FUREZ takes them. */
+  offer(
+    file: Uint8Array,
+    progress: (share: number) => void,
+    fast: boolean,
+  ): Promise<Result<true, CameraError>>;
 }
 
 export type UpdateWay = <T>(
@@ -45,7 +51,7 @@ export interface UpdateServiceDeps {
   progress: (progress: UpdateProgress) => void;
 }
 
-/** So many parts in a row may get lost, each half the size of the one before. */
+/** So often in a row nothing may arrive, each time in parts half the size of those before, once fast is off. */
 const LOSSES = 4;
 /** The camera found every part right and the whole wrong: that can happen once. */
 const DAMAGES = 1;
@@ -108,21 +114,29 @@ export class UpdateService {
     let { file, answer } = asked.value;
     if (newer !== undefined && compareVersions(newer, answer.version) <= 0) return ok(answer);
     let [size, losses, damages] = [link.largest, 0, 0];
+    let fast = compareVersions(answer.version, FIRST_WITH_LARGE_PIECES) >= 0;
     for (;;) {
       if (holds(answer, update)) {
         this.deps.progress({ sent: total, total });
         return ok(answer);
       }
-      if (this.stopped)
-        return err(cameraError('UPDATE_STOPPED', 'Angehalten. In der Kamera hat sich nichts geändert.'));
-      const part = nextPart(answer, update, size);
-      if (!part) return err(incomplete(answer, update));
       const before = arrivedBytes(answer, update);
-      const progress = (share: number): void => {
-        this.deps.progress({ sent: before + Math.round(part.size * share), total });
-      };
-      progress(0);
-      const sent = await link.offer(updatePart(file, update, part), progress);
+      // All that is missing goes out in one go; what has arrived is asked only then, for that takes as long as a part.
+      let sent: Result<true, CameraError> | undefined;
+      let gone = before;
+      for (const part of missingParts(answer, update, size)) {
+        if (this.stopped)
+          return err(cameraError('UPDATE_STOPPED', 'Angehalten. In der Kamera hat sich nichts geändert.'));
+        if (sent && !sent.ok) break;
+        const from = gone;
+        const progress = (share: number): void => {
+          this.deps.progress({ sent: from + Math.round(part.size * share), total });
+        };
+        progress(0);
+        sent = await link.offer(updatePart(file, update, part), progress, fast);
+        gone += part.size;
+      }
+      if (!sent) return err(incomplete(answer, update));
       const read = await link.read();
       if (!read.ok) return read;
       // Without an answer the camera was switched off in between: then all of it goes there once more.
@@ -140,9 +154,11 @@ export class UpdateService {
       else {
         losses += 1;
         // Less than before: the camera was switched off in between, and the part was not too large.
-        if (arrived === before) size = Math.max(link.least, size / 2);
+        if (arrived === before && !fast) size = Math.max(link.least, size / 2);
         if (losses > LOSSES) return err(sent.ok ? incomplete(answer, update) : sent.error);
       }
+      // Whatever did not get through the first time goes the way that settings go.
+      fast = false;
     }
   }
 }
@@ -160,7 +176,7 @@ async function question(
   for (let asked = 1; ; asked++) {
     const before = await link.read();
     if (!before.ok) return before;
-    const sent = await link.offer(updateQuestion(before.value.file, about), () => undefined);
+    const sent = await link.offer(updateQuestion(before.value.file, about), () => undefined, false);
     const after = await link.read();
     if (!after.ok) return after;
     const { file, answer } = after.value;

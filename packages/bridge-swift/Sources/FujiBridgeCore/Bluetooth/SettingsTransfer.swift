@@ -48,25 +48,33 @@ struct SettingsTransfer: Sendable {
 
     /// Returns once the camera has taken the whole file. Whether it kept it only a new download shows.
     func upload(_ wire: Data) async throws {
-        try await upload(wire, mayBeRefused: false, progress: { _, _ in })
+        try await upload(wire, fast: false, mayBeRefused: false, progress: { _, _ in })
     }
 
     /// The same for a file the camera has to refuse as settings (a part of an update): once every piece is there, a "no"
-    /// is as good as a "yes". `progress` counts the bytes the camera has taken. Returns whether it said yes.
+    /// is as good as a "yes". `fast`: in pieces as large as the connection carries. `progress` counts the bytes the
+    /// camera has taken. Returns whether it said yes.
     @discardableResult
-    func offer(_ wire: Data, progress: @Sendable (Int, Int) -> Void) async throws -> Bool {
-        try await upload(wire, mayBeRefused: true, progress: progress)
+    func offer(_ wire: Data, fast: Bool, progress: @Sendable (Int, Int) -> Void) async throws -> Bool {
+        try await upload(wire, fast: fast, mayBeRefused: true, progress: progress)
     }
 
     @discardableResult
-    private func upload(_ wire: Data, mayBeRefused: Bool, progress: @Sendable (Int, Int) -> Void) async throws -> Bool {
-        let frames = try TransferFrames.frames(for: wire)
+    private func upload(
+        _ wire: Data,
+        fast: Bool,
+        mayBeRefused: Bool,
+        progress: @Sendable (Int, Int) -> Void
+    ) async throws -> Bool {
         let limit = await link.writeLimit
         guard limit >= TransferFrames.largestFrame else {
             throw BridgeError.transferFailed("Die Verbindung trägt nur \(limit) Bytes auf einmal")
         }
+        let pieceSize = fast ? TransferFrames.piece(within: limit) : TransferFrames.pieceSize
+        let frames = try TransferFrames.frames(for: wire, pieceSize: pieceSize)
+        note("Bluetooth sends \(wire.count) bytes in \(frames.count) pieces of \(pieceSize), the connection carries \(limit)")
         do {
-            return try await send(wire, frames: frames, mayBeRefused: mayBeRefused, progress: progress)
+            return try await send(wire, frames: frames, pieceSize: pieceSize, mayBeRefused: mayBeRefused, progress: progress)
         } catch {
             let refused = (error as? UnexpectedState)?.state == State.failed
             try? await link.write(refused ? Outcome.failed : Outcome.cancelled, to: .transferResult)
@@ -75,7 +83,7 @@ struct SettingsTransfer: Sendable {
     }
 
     private func receive() async throws -> BluetoothFile {
-        try await prepare(request: .backupRequest, state: .backupState)
+        try await prepare(request: .backupRequest, state: .backupState, pieceSize: TransferFrames.pieceSize)
         var assembler = ChunkAssembler()
         do {
             for _ in 0..<(TransferFrames.largestFile / TransferFrames.pieceSize) {
@@ -102,17 +110,18 @@ struct SettingsTransfer: Sendable {
     private func send(
         _ wire: Data,
         frames: [Data],
+        pieceSize: Int,
         mayBeRefused: Bool,
         progress: @Sendable (Int, Int) -> Void
     ) async throws -> Bool {
-        try await prepare(request: .restoreRequest, state: .restoreState)
+        try await prepare(request: .restoreRequest, state: .restoreState, pieceSize: pieceSize)
         try await link.write(TransferFrames.information(name: "backup.dat", size: wire.count), to: .fileInformation)
         try await expect(State.started)
         for (index, frame) in frames.enumerated() {
             do {
                 try await link.write(frame, to: .chunk)
                 try await expect(index == frames.count - 1 ? State.finished : State.running)
-                progress(min((index + 1) * TransferFrames.pieceSize, wire.count), wire.count)
+                progress(min((index + 1) * pieceSize, wire.count), wire.count)
             } catch let error as UnexpectedState where mayBeRefused && index == frames.count - 1 && error.state == State.failed {
                 progress(wire.count, wire.count)
                 try await link.write(Outcome.failed, to: .transferResult)
@@ -126,7 +135,7 @@ struct SettingsTransfer: Sendable {
         return true
     }
 
-    private func prepare(request: FujiCharacteristic, state: FujiCharacteristic) async throws {
+    private func prepare(request: FujiCharacteristic, state: FujiCharacteristic, pieceSize: Int) async throws {
         try await link.subscribe(to: .transferState)
         try await link.subscribe(to: state)
         // Whatever came until now belongs to nothing that was asked for.
@@ -135,7 +144,7 @@ struct SettingsTransfer: Sendable {
         try await link.write(Data([0x01, 0x00]), to: request)
         guard try Self.word(try await link.next(state, within: patience)) == 1 else { throw BridgeError.bluetoothBusy }
         var size = ByteWriter()
-        size.u32(UInt32(TransferFrames.pieceSize))
+        size.u32(UInt32(pieceSize))
         try await link.write(size.data, to: .chunkSize)
         try await link.write(Data(count: 4), to: .fileIndex)
     }

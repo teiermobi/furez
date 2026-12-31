@@ -28,7 +28,7 @@ public protocol CameraProvider: Sendable {
 /// | bluetooth.disconnect         | –                              | {}                  |
 /// | bluetooth.backup             | –                              | BluetoothPayload    |
 /// | bluetooth.restore            | { base64, confirm: true }      | {}                  |
-/// | bluetooth.offer              | { base64, confirm: true }      | OfferResult         |
+/// | bluetooth.offer              | { base64, confirm: true, fast? } | OfferResult       |
 /// | photos.open                  | –                              | PhotosOpened        |
 /// | photos.close                 | –                              | {}                  |
 /// | photos.list                  | { start, count }               | PhotoPage           |
@@ -174,8 +174,9 @@ public final class BridgeService: Sendable {
             return Nothing()
         case "bluetooth.offer":
             let wire = try Self.packed(try Self.file(from: line))
+            let fast = try Self.params(OfferParams.self, from: line)?.fast ?? false
             let report = onOffer
-            return OfferResult(taken: try await requireBluetooth().offer(wire) { report(OfferProgress(sent: $0, total: $1)) })
+            return OfferResult(taken: try await requireBluetooth().offer(wire, fast: fast) { report(OfferProgress(sent: $0, total: $1)) })
         case "photos.open":
             return PhotosOpened(total: try await requirePhotos().open())
         case "photos.close":
@@ -312,6 +313,10 @@ struct WriteSlotParams: Decodable {
 struct RestoreParams: Decodable {
     var base64: String
     var confirm: Bool
+}
+
+struct OfferParams: Decodable {
+    var fast: Bool?
 }
 
 struct ThumbnailParams: Decodable {

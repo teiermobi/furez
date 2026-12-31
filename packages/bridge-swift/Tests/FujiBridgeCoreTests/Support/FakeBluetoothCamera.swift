@@ -68,6 +68,10 @@ actor FakeBluetoothCamera: GattLink {
     private var pieces: [Data] = []
     private var incoming = Data()
     private var expected = 0
+    /// How large a full piece is, as the client said last.
+    private(set) var pieceSize = 120
+    /// Takes no larger ones.
+    var largestPiece = 240
     private var isUploading = false
 
     init(file: Data) { self.file = file }
@@ -146,6 +150,7 @@ actor FakeBluetoothCamera: GattLink {
             for state in states { reports[.accessPointState]?.append(Data([UInt8(state & 0xFF), UInt8(state >> 8)])) }
         case .backupRequest: request(.backupState, uploading: false)
         case .restoreRequest: request(.restoreState, uploading: true)
+        case .chunkSize: pieceSize = data.enumerated().reduce(0) { $0 | Int($1.element) << ($1.offset * 8) }
         case .fileIndex where !isUploading:
             cut()
             announce(1)
@@ -218,15 +223,19 @@ actor FakeBluetoothCamera: GattLink {
             isOpen = false
             return
         }
-        if refusesFrame == frames.count { return announce(0) }
+        if refusesFrame == frames.count || pieceSize > largestPiece { return announce(0) }
         let bytes = [UInt8](frame)
         let index = frames.count
         frames.append(frame)
         let left = expected - incoming.count
-        if left > 120 {
-            guard bytes.count == 128, Data(bytes[0..<6]) == Data([UInt8(index % 256), UInt8(index / 256), 120, 0, 0, 0]),
-                  bytes[126] == 0, bytes[127] == 0 else { return announce(0) }
-            incoming.append(Data(bytes[6..<126]))
+        if left > pieceSize - 2 {
+            // A full piece, or the last bytes when they leave no room for the sum.
+            let size = min(left, pieceSize)
+            let end = 6 + size
+            guard bytes.count == end + 2,
+                  Data(bytes[0..<6]) == Data([UInt8(index % 256), UInt8(index / 256), UInt8(size), 0, 0, 0]),
+                  bytes[end] == 0, bytes[end + 1] == 0 else { return announce(0) }
+            incoming.append(Data(bytes[6..<end]))
             announce(2)
         } else {
             guard bytes.count == left + 10, bytes[0] == 0xFF, bytes[1] == 0xFF, Int(bytes[2]) == left + 2 else { return announce(0) }

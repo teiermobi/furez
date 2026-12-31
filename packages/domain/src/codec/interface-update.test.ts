@@ -3,7 +3,7 @@ import { rotatingSum } from './interface-file';
 import {
   arrivedBytes,
   hasArrived,
-  nextPart,
+  missingParts,
   readUpdateAnswer,
   updatePart,
   updateQuestion,
@@ -127,15 +127,21 @@ describe('what is still missing', () => {
   });
 
   it('goes block by block, side by side, up to the size that fits', () => {
-    expect(nextPart(answer(0), update, 65_536)).toEqual({ at: 0, size: 65_536 });
-    expect(nextPart(answer(0xffff), update, 65_536)).toEqual({ at: 65_536, size: 25_412 });
-    expect(nextPart(answer(0x7ffff7), update, 65_536)).toEqual({ at: 12_288, size: 4096 });
-    expect(nextPart(answer(0x3fffff), update, 16_384)).toEqual({ at: 90_112, size: 836 });
-    expect(nextPart(answer(0x7fffff), update, 16_384)).toBeUndefined();
+    expect(missingParts(answer(0), update, 65_536)[0]).toEqual({ at: 0, size: 65_536 });
+    expect(missingParts(answer(0xffff), update, 65_536)[0]).toEqual({ at: 65_536, size: 25_412 });
+    expect(missingParts(answer(0x7ffff7), update, 65_536)[0]).toEqual({ at: 12_288, size: 4096 });
+    expect(missingParts(answer(0x3fffff), update, 16_384)[0]).toEqual({ at: 90_112, size: 836 });
+    expect(missingParts(answer(0x7fffff), update, 16_384)[0]).toBeUndefined();
   });
 
   it('is everything when the camera holds parts of another file', () => {
-    expect(nextPart(answer(0x7fffff, 1), update, 16_384)).toEqual({ at: 0, size: 16_384 });
+    expect(missingParts(answer(0x7fffff, 1), update, 16_384)[0]).toEqual({ at: 0, size: 16_384 });
+    // Everything at once, with a gap that already arrived.
+    expect(missingParts(answer(0x00000c), update, 65_536)).toEqual([
+      { at: 0, size: 8192 },
+      { at: 16_384, size: 65_536 },
+      { at: 81_920, size: 9028 },
+    ]);
     expect(arrivedBytes(answer(0x7fffff, 1), update)).toBe(0);
   });
 
@@ -150,6 +156,6 @@ describe('what is still missing', () => {
     const largest = new Uint8Array(131_072).fill(3);
     const sum = rotatingSum(largest);
     expect(hasArrived(answer(0xffffffff, sum), largest)).toBe(true);
-    expect(nextPart(answer(0x7fffffff, sum), largest, 65_536)).toEqual({ at: 126_976, size: 4096 });
+    expect(missingParts(answer(0x7fffffff, sum), largest, 65_536)[0]).toEqual({ at: 126_976, size: 4096 });
   });
 });

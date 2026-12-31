@@ -60,11 +60,15 @@ function linkTo(port: BluetoothPort): CameraLink {
     disconnect: () => port.disconnect(),
     backup: () => answer(port.backup(), ({ size, wire }) => ({ size, wire: toBase64(wire) })),
     restore: (wire) => answer(port.restore(fromBase64(wire)), () => true as const),
-    offer: (wire) =>
+    offer: (wire, fast) =>
       answer(
-        port.offer(fromBase64(wire), (share) => {
-          for (const listener of listeners) listener({ sent: Math.round(share * 1000), total: 1000 });
-        }),
+        port.offer(
+          fromBase64(wire),
+          (share) => {
+            for (const listener of listeners) listener({ sent: Math.round(share * 1000), total: 1000 });
+          },
+          fast,
+        ),
         // The camera refuses every part as settings.
         () => false,
       ),

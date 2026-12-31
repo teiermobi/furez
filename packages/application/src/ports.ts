@@ -199,8 +199,15 @@ export interface BluetoothPort {
   disconnect(): Promise<void>;
   backup(): Promise<Result<BluetoothBackup, CameraError>>;
   restore(wire: Uint8Array): Promise<Result<true, CameraError>>;
-  /** As `offerSettingsFile` over the cable. `progress` tells which share of it is on the camera, from 0 to 1. */
-  offer(wire: Uint8Array, progress?: (share: number) => void): Promise<Result<true, CameraError>>;
+  /**
+   * As `offerSettingsFile` over the cable. `progress` tells which share of it is on the camera, from 0 to 1. `fast`: in
+   * pieces as large as the connection carries, which only a camera with a FUREZ of its own takes.
+   */
+  offer(
+    wire: Uint8Array,
+    progress?: (share: number) => void,
+    fast?: boolean,
+  ): Promise<Result<true, CameraError>>;
 }
 
 /** zlib, level 6, as the camera packs its settings file. */

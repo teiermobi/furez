@@ -19,6 +19,10 @@ export interface BluetoothFaults {
   menuOpen?: number;
   /** The link drops during this many parts of an update. */
   cutOffers?: number;
+  /** Wants no large pieces, */
+  refusesFast?: boolean;
+  /** or takes them and nothing arrives. */
+  losesFast?: boolean;
   /** The next backup arrives damaged. */
   damageBackup?: boolean;
 }
@@ -137,8 +141,12 @@ export class SimulatedBluetooth implements BluetoothPort {
     return ok(true);
   }
 
-  async offer(wire: Uint8Array, progress?: (share: number) => void): Promise<Result<true, CameraError>> {
-    this.calls.push('offer');
+  async offer(
+    wire: Uint8Array,
+    progress?: (share: number) => void,
+    fast = false,
+  ): Promise<Result<true, CameraError>> {
+    this.calls.push(fast ? 'offer fast' : 'offer');
     const closed = await this.closed();
     if (closed) return closed;
     for (let step = 1; step <= OFFER_STEPS; step++) {
@@ -148,8 +156,11 @@ export class SimulatedBluetooth implements BluetoothPort {
         this.linked = false;
         return err(cameraError('DISCONNECTED', 'Die Verbindung ist abgerissen.'));
       }
+      if (fast && this.faults.refusesFast)
+        return err(cameraError('TRANSFER_FAILED', 'Die Verbindung ist abgerissen.'));
       progress?.(step / OFFER_STEPS);
     }
+    if (fast && this.faults.losesFast) return ok(true);
     this.camera.receiver?.take(await this.compressor.inflate(wire, this.camera.peekFile().length));
     return ok(true);
   }

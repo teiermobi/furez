@@ -23,6 +23,7 @@ final class BluetoothTests: XCTestCase {
         timing.scan = .zero
         timing.pairing = .milliseconds(200)
         timing.pause = pause
+        timing.moment = min(pause, .milliseconds(20))
         return BluetoothSession(radio: FakeRadio(state: power, camera: camera), timing: timing, clientName: clientName, note: note)
     }
 
@@ -45,9 +46,11 @@ final class BluetoothTests: XCTestCase {
         XCTAssertEqual(Array(frames[12].prefix(6)), [0xFF, 0xFF, 25, 0, 0, 0])
     }
 
-    func testAFullLastPieceStaysOneFrame() throws {
-        XCTAssertEqual(try TransferFrames.frames(for: Self.wire(240)).map(\.count), [128, 130])
-        XCTAssertEqual(try TransferFrames.frames(for: Self.wire(120)).map(\.count), [TransferFrames.largestFrame])
+    func testTheSumGetsAPieceOfItsOwnWhereItFindsNoRoom() throws {
+        // With the sum, no piece may name more than 120 bytes.
+        XCTAssertEqual(try TransferFrames.frames(for: Self.wire(240)).map(\.count), [128, 128, 10])
+        XCTAssertEqual(try TransferFrames.frames(for: Self.wire(119)).map(\.count), [127, 10])
+        XCTAssertEqual(try TransferFrames.frames(for: Self.wire(118)).map(\.count), [128])
         XCTAssertThrowsError(try TransferFrames.frames(for: Data()))
         XCTAssertThrowsError(try TransferFrames.frames(for: Data(count: TransferFrames.largestFile + 1)))
     }
@@ -243,13 +246,15 @@ final class BluetoothTests: XCTestCase {
         XCTAssertEqual(reads.filter { $0 == .pairingStatus }.count, 1)
     }
 
-    /// Asked again in the same second, the camera answers "busy".
+    /// Asked again in the same second, the camera answers "busy". That happens once, then the session knows.
     func testGivesTheCameraABreakBetweenTransfers() async throws {
         let camera = FakeBluetoothCamera(file: Self.wire(300))
         await camera.configure { $0.isBusyAfterTransfer = true }
         let subject = session(camera, pause: .milliseconds(150))
         _ = try await subject.connect(to: Self.id)
-        for _ in 0..<3 { _ = try await subject.backup() }
+        for _ in 0..<4 { _ = try await subject.backup() }
+        let asked = await camera.log.filter { $0.hasPrefix("backupRequest") }.count
+        XCTAssertEqual(asked, 5)
     }
 
     // MARK: - Notes for the log
@@ -351,6 +356,17 @@ final class BluetoothTests: XCTestCase {
         }
     }
 
+    func testAFileOfAnyLengthArrives() async throws {
+        for length in [10, 117, 118, 119, 120, 121, 238, 239, 240, 241] {
+            let camera = FakeBluetoothCamera(file: Self.wire(300))
+            let subject = session(camera)
+            _ = try await subject.connect(to: Self.id)
+            try await subject.restore(Self.wire(length))
+            let kept = await camera.file
+            XCTAssertEqual(kept, Self.wire(length))
+        }
+    }
+
     // MARK: - Parts of an update
 
     func testAnOfferIsOverWhenTheCameraRefusesTheFile() async throws {
@@ -373,6 +389,41 @@ final class BluetoothTests: XCTestCase {
             XCTAssertEqual(refused, refuses ? Self.wire(1_463) : nil)
             XCTAssertEqual(result, Data([refuses ? 0 : 3, 0]))
         }
+    }
+
+    /// A packet of 247 bytes has room for 244, and a phone may agree on less with the camera.
+    func testAFastOfferFillsWhatTheConnectionCarries() async throws {
+        for (limit, piece) in [(512, 234), (244, 234), (182, 172), (130, 120)] {
+            let camera = FakeBluetoothCamera(file: Self.wire(300))
+            await camera.configure { ($0.refusesFile, $0.writeLimit) = (true, limit) }
+            let subject = session(camera)
+            _ = try await subject.connect(to: Self.id)
+            let taken = try await subject.offer(Self.wire(16_400), fast: true)
+            XCTAssertFalse(taken)
+            let (told, refused, frames) = (await camera.pieceSize, await camera.refusedFile, await camera.frames)
+            XCTAssertEqual(told, piece)
+            XCTAssertEqual(refused, Self.wire(16_400))
+            XCTAssertEqual(frames.count, (16_400 + piece - 1) / piece)
+            XCTAssertLessThanOrEqual(frames.map(\.count).max() ?? 0, limit)
+            // Settings go as they always went, also right after it.
+            await camera.configure { $0.refusesFile = false }
+            try await subject.restore(Self.wire(1_463))
+            let after = await camera.pieceSize
+            XCTAssertEqual(after, 120)
+        }
+    }
+
+    func testACameraThatWantsNoLargePiecesSaysSo() async throws {
+        let camera = FakeBluetoothCamera(file: Self.wire(300))
+        await camera.configure { ($0.refusesFile, $0.largestPiece) = (true, 120) }
+        let subject = session(camera)
+        _ = try await subject.connect(to: Self.id)
+        let kind = await kind { try await subject.offer(Self.wire(1_463), fast: true) }
+        XCTAssertEqual(kind, "TRANSFER_FAILED")
+        let taken = try await subject.offer(Self.wire(1_463))
+        XCTAssertFalse(taken)
+        let refused = await camera.refusedFile
+        XCTAssertEqual(refused, Self.wire(1_463))
     }
 
     func testAnOfferThatBreaksOffIsAFailure() async throws {

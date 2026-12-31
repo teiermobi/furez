@@ -13,7 +13,9 @@ public actor BluetoothSession {
         public var retry: Duration = .seconds(1)
         /// The camera needs a moment after connecting before it hands over settings.
         public var settle: Duration = .seconds(3)
-        /// Asked for the next transfer in the same second, the camera answers "busy".
+        /// Asked for the next transfer in the same second, the camera answers "busy". `pause` has always been enough.
+        /// `moment` is tried first, and no more once it was too short.
+        public var moment: Duration = .seconds(1)
         public var pause: Duration = .seconds(3)
 
         public init() {}
@@ -34,6 +36,7 @@ public actor BluetoothSession {
     private var identity: BluetoothIdentity?
     private var step = "opening"
     private var lastTransfer: ContinuousClock.Instant?
+    private var needsPause = false
     /// What the camera called this client the last time, to say in the log whether that changed.
     private var lastStatus: Data?
 
@@ -115,9 +118,13 @@ public actor BluetoothSession {
 
     /// Hands the camera a part of an update for FUREZ, which it refuses as settings. See `SettingsTransfer.offer`.
     @discardableResult
-    public func offer(_ wire: Data, progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> Bool {
+    public func offer(
+        _ wire: Data,
+        fast: Bool = false,
+        progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }
+    ) async throws -> Bool {
         try await lock.withLock {
-            try await self.transfer("offer") { try await $0.offer(wire, progress: progress) }
+            try await self.transfer("offer") { try await $0.offer(wire, fast: fast, progress: progress) }
         }
     }
 
@@ -243,7 +250,8 @@ public actor BluetoothSession {
         _ move: @Sendable (SettingsTransfer) async throws -> T
     ) async throws -> T {
         try await requirePower()
-        if let lastTransfer { try await Task.sleep(until: lastTransfer + timing.pause) }
+        let mayBeEarly = lastTransfer != nil && !needsPause
+        if let lastTransfer { try await Task.sleep(until: lastTransfer + (needsPause ? timing.pause : timing.moment)) }
         guard let link, await link.isOpen else {
             note("Bluetooth \(name): the link was closed before")
             throw BridgeError.bluetoothLost
@@ -251,7 +259,17 @@ public actor BluetoothSession {
         let start = ContinuousClock.now
         defer { lastTransfer = .now }
         do {
-            let result = try await move(SettingsTransfer(link: link, patience: timing.answer, note: note))
+            let transfer = SettingsTransfer(link: link, patience: timing.answer, note: note)
+            let result: T
+            do {
+                result = try await move(transfer)
+            } catch BridgeError.bluetoothBusy where mayBeEarly {
+                // Busy means that nothing has moved. An open menu is another reason for it, and that takes no pause.
+                note("Bluetooth \(name): busy, once more after a pause")
+                try await Task.sleep(for: timing.pause)
+                result = try await move(transfer)
+                needsPause = true
+            }
             note("Bluetooth \(name): whole after \(Self.seconds(since: start))")
             return result
         } catch {

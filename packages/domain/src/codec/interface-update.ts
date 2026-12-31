@@ -11,6 +11,9 @@ import { applyEdits, SETTINGS_FILE } from './settings-file';
 /** The first version that takes the next one without a card. */
 export const FIRST_RECEIVER = '1.2.0';
 
+/** The first version whose camera takes pieces over Bluetooth that are twice as large as Fujifilm's. */
+export const FIRST_WITH_LARGE_PIECES = '1.2.4';
+
 const PART_MARK = 0x31505a46;
 const ANSWER_MARK = 0x31415a46;
 /** What lies before the settings themselves, and what of them the camera's sum covers. */
@@ -103,7 +106,7 @@ export function updatePart(settings: Uint8Array, update: Uint8Array, part: Updat
 
 /** Whether the camera holds all of `update`. */
 export function hasArrived(answer: UpdateAnswer, update: Uint8Array): boolean {
-  return nextPart(answer, update, UPDATE_BLOCK) === undefined;
+  return missingBlocks(answer, update).length === 0;
 }
 
 /** How many bytes of `update` the camera holds. */
@@ -112,16 +115,15 @@ export function arrivedBytes(answer: UpdateAnswer, update: Uint8Array): number {
   return update.length - blocks.reduce((sum, block) => sum + blockSize(block, update), 0);
 }
 
-/** The first missing blocks that lie side by side, at most `largest` bytes of them. */
-export function nextPart(answer: UpdateAnswer, update: Uint8Array, largest: number): UpdatePart | undefined {
-  const missing = missingBlocks(answer, update);
-  const [first] = missing;
-  if (first === undefined) return undefined;
-  const blocks = missing.filter(
-    (block, index) => block === first + index && (index + 1) * UPDATE_BLOCK <= largest,
-  );
-  const size = blocks.reduce((sum, block) => sum + blockSize(block, update), 0);
-  return { at: first * UPDATE_BLOCK, size };
+/** All that is missing, in parts of at most `largest` bytes that each lie in one piece. */
+export function missingParts(answer: UpdateAnswer, update: Uint8Array, largest: number): UpdatePart[] {
+  const parts: UpdatePart[] = [];
+  for (const block of missingBlocks(answer, update)) {
+    const [at, size, last] = [block * UPDATE_BLOCK, blockSize(block, update), parts.at(-1)];
+    if (last && last.at + last.size === at && last.size + size <= largest) last.size += size;
+    else parts.push({ at, size });
+  }
+  return parts;
 }
 
 function missingBlocks({ sum, arrived }: UpdateAnswer, update: Uint8Array): number[] {
