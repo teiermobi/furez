@@ -357,6 +357,8 @@ One X-E5 with factory 1.12 firmware:
   the phone as described above, and the owner found no fault in it. In the film they made
   of it, the last row of the full Setup list has a wrong name: the end of a long
   text from Photo had run into it. Version 1.2.3 corrects that as well.
+- **2026-12-31, version 1.2.3, installed over Bluetooth:** with the iPhone app that sends
+  all parts in one go, the transfer took about two minutes.
 
 Version 1.0 differed from [`8be307d0`] only in the version number on the splash
 screen. Version 1.1.1 also corrects two faults of version 1.1 that only the
@@ -539,12 +541,11 @@ own. Every other page behind the simple menu was measured as well: 40 to 70 ms, 
 to 120 where the firmware applies each choice at once, for example the stabilizer,
 which is the same in Fujifilm's menu.
 
-**Not tested on a camera:** versions 1.2.3 and 1.2.4 in their final form, an update
-over the cable, a full session of shooting or recording, every single page of the menu,
-and other lenses than the owner's. The camera ran in
-German; the emulator also in English and with single pages in Spanish, Chinese
-and Arabic. The remaining languages are untested. Do not rely on this for
-photographs that matter.
+**Not tested on a camera:** version 1.2.4, an update over the cable, a full session of
+shooting or recording, every single page of the menu, and other lenses than the
+owner's. The camera ran in German; the emulator also in English and with single pages
+in Spanish, Chinese and Arabic. The remaining languages are untested. Do not rely on
+this for photographs that matter.
 
 ## Known limits
 
