@@ -15,6 +15,9 @@ public enum TransferFrames {
     public static let largestFrame = pieceSize + around
     /// A packed X-E5 settings file has about 1.6 KB; anything near this is not one.
     public static let largestFile = 128 * 1024
+    /// The room an X-E5 with firmware 1.12 has for a file it takes. It checks no length, and behind the room lie other
+    /// values of its Bluetooth code.
+    public static let roomInCamera = 35_264
     static let nameSize = 40
 
     public static func sum(_ data: Data) -> UInt16 {
@@ -28,7 +31,7 @@ public enum TransferFrames {
 
     /// The frames that carry `file` to the camera.
     public static func frames(for file: Data, pieceSize: Int = pieceSize) throws -> [Data] {
-        guard !file.isEmpty, file.count <= largestFile else {
+        guard !file.isEmpty, file.count <= roomInCamera else {
             throw BridgeError.invalidParams("Die Datei hat \(file.count) Bytes")
         }
         let bytes = [UInt8](file)

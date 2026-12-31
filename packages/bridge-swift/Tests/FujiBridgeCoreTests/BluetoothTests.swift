@@ -52,7 +52,8 @@ final class BluetoothTests: XCTestCase {
         XCTAssertEqual(try TransferFrames.frames(for: Self.wire(119)).map(\.count), [127, 10])
         XCTAssertEqual(try TransferFrames.frames(for: Self.wire(118)).map(\.count), [128])
         XCTAssertThrowsError(try TransferFrames.frames(for: Data()))
-        XCTAssertThrowsError(try TransferFrames.frames(for: Data(count: TransferFrames.largestFile + 1)))
+        XCTAssertNoThrow(try TransferFrames.frames(for: Data(count: TransferFrames.roomInCamera)))
+        XCTAssertThrowsError(try TransferFrames.frames(for: Data(count: TransferFrames.roomInCamera + 1)))
     }
 
     func testSumWrapsAround() {

@@ -141,8 +141,9 @@ POINTERS = [
 # Comparisons with another number: address, stock word (cmp with a constant), our constant.
 LIMITS = [
     # A piece of a settings file that comes over Bluetooth may name 240 bytes and not only 120: the buffer behind this
-    # check has always had room for them. An update takes half the time that way (packages/bridge-swift, TransferFrames).
-    (0x32913AC, 0x7101E03F, 240),
+    # check has always had room for them (packages/bridge-swift, TransferFrames). The firmware has the same check twice;
+    # this one is behind the request 1, which the apps send. The one at 0x32913AC is behind the request 2.
+    (0x3290790, 0x7101E03F, 240),
 ]
 # Colours of the menu palette as 0xRRGGBB: number, stock colours in the normal, the second and the dimmed palette, our
 # colour. The dimmed palette gets 70 % of it; the fourth palette (night red) stays stock.

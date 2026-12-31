@@ -274,8 +274,11 @@ Bluetooth carries a file in pieces, and the camera confirms each one. Fujifilm's
 has room for 240 bytes in a piece and refuses more than 120. Since version 1.2.4 the
 interface changes that one number (`LIMITS` in `build.py`), and the apps send pieces of
 up to 234 bytes to a camera that runs it; with what surrounds them, these just fit into
-one packet. That was checked with Fujifilm's own code for these pieces, taken from the
-memory image and run by itself, and not yet on a camera.
+one packet. The firmware has two ways to take a file, each with a check of its own; the
+one that counts is behind the request 1, which the apps send. A whole file has room for
+35,264 bytes there, and since the firmware does not check that, the apps do. All this ran
+with Fujifilm's own code, taken from the memory image, from the phone's request to the
+last piece, and not yet on a camera.
 
 While the menu is open, a phone that asks for the settings hears "not now" and asks
 again (`menu_in_use()`). Up to version 1.2.2 the firmware said yes: a list that was
