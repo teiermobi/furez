@@ -539,8 +539,8 @@ function createHandlers(context: AppContext): Handlers {
     'interface.status': () => told(context, () => context.interface.status()),
     'interface.check': () => told(context, () => context.interface.check()),
     'interface.news': () => {
-      // What is known comes at once; a newer version, once a day, follows as an event.
-      void context.interface.checkOnceADay();
+      // What is known comes at once; a newer version, once an hour, follows as an event.
+      void context.interface.checkByItself();
       return told(context, () => context.interface.news());
     },
     'interface.see': (input) =>

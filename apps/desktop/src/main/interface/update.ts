@@ -148,8 +148,15 @@ export class CameraUpdate {
       } finally {
         this.busy = undefined;
       }
-      if (this.heard) await this.deps.service.heard(this.heard.version);
-      return ok(await this.view());
+      const view = await this.view();
+      // What was written there runs after the next start, and is nothing new any more.
+      if (view.camera) {
+        const { version, state, ours } = view.camera;
+        await this.deps.service.heard(
+          state === 'written' && ours && view.offered ? view.offered.version : version,
+        );
+      }
+      return ok(view);
     });
     this.queue = turn.catch(() => undefined);
     return turn;

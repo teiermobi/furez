@@ -283,7 +283,10 @@ export async function askVersion(): Promise<void> {
 /** The camera has said which FUREZ it runs, and what has become of a new one. */
 async function heardFrom(update: UpdateAnswer): Promise<void> {
   set({ update });
-  await news.onCamera(update.version);
+  // What was written there runs after the next start, and is nothing new any more.
+  const { sent } = camera();
+  const written = update.state === 'written' && sent?.sum === update.sum;
+  await news.onCamera(written ? sent.version : update.version);
 }
 
 /** What has become of the page on the camera. After switching off and on it says nothing, until it is asked again. */
@@ -293,8 +296,11 @@ export async function lookAtUpdate(): Promise<void> {
     return answer.ok ? ok({ update: answer.value }) : answer;
   });
   if (!seen) return;
-  set(seen);
-  if (!seen.update) await askVersion();
+  if (seen.update) await heardFrom(seen.update);
+  else {
+    set(seen);
+    await askVersion();
+  }
 }
 
 /** Sends a new FUREZ. The camera writes it into its memory only after MENU/OK there. */

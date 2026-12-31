@@ -146,7 +146,8 @@ export function Sidebar() {
   const { fits } = useFirmware();
   const news: Partial<Record<View, string>> = {
     ...(recipes?.fresh.length ? { collection: t.collection.news } : {}),
-    ...(fits && version?.fresh && version.version !== null
+    // The dot stays until the camera has it, not only until somebody has read about it.
+    ...(fits && version != null && version.version !== null
       ? { interface: t.interface.news(version.version) }
       : {}),
   };

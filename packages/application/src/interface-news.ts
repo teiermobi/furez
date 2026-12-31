@@ -56,10 +56,9 @@ export interface InterfaceNewsDeps {
 }
 
 const HOUR_MS = 60 * 60 * 1000;
-const DAY_MS = 24 * HOUR_MS;
 
 /**
- * Tells that there is a new version for the camera, and what is new in it. Looks by itself at most once a day. It only
+ * Tells that there is a new version for the camera, and what is new in it. Looks by itself at most once an hour. It only
  * reads: a version is loaded when somebody asks for it, and it is sent when somebody says so.
  */
 export class InterfaceNews {
@@ -118,11 +117,11 @@ export class InterfaceNews {
     }));
   }
 
-  /** The same when a day has gone by, and never with a failure: without a network it tries again an hour later. */
-  async lookOnceADay(): Promise<void> {
+  /** The same when an hour has gone by, with an answer or without one, and never with a failure. */
+  async lookByItself(): Promise<void> {
     const now = this.deps.clock.now().getTime();
     const { checkedAt } = await this.memory();
-    if (!passed(checkedAt === undefined ? undefined : Date.parse(checkedAt), now, DAY_MS)) return;
+    if (!passed(checkedAt === undefined ? undefined : Date.parse(checkedAt), now, HOUR_MS)) return;
     if (!passed(this.triedAt, now, HOUR_MS)) return;
     this.triedAt = now;
     await this.look().catch(() => undefined);

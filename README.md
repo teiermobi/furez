@@ -75,7 +75,7 @@ step-by-step instructions in English and German. Please read
 - **The interface:** the app prepares the card and guides you through installing
   or updating it on the camera. From version 1.2 of the interface on, a new
   version also goes to the camera over the cable or Bluetooth. The app looks for
-  one once a day, marks it with a dot, tells what is new, and one click brings it
+  one every hour, marks it with a dot, tells what is new, and one click brings it
   to the camera, which asks before it writes. From the Mac this has run in the
   emulator and with a simulated camera only, from the iPhone on a real X-E5.
 - **Without a cable:** pair the camera once, and from then on the app finds it by

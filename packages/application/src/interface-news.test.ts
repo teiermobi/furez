@@ -53,7 +53,7 @@ describe('a new version for the camera', () => {
   it('is told with everything it brings, until it is on the camera', async () => {
     const { news, github } = setup(on('1.1.12'));
     expect(await news.view()).toMatchObject({ version: null, fresh: false, changes: [] });
-    await news.lookOnceADay();
+    await news.lookByItself();
     const told = await news.view();
     expect(told).toMatchObject({ version: '1.2.1', fresh: true, installed: '1.1.12', newest: '1.2.1' });
     expect(told.changes.map(({ version }) => version)).toEqual(['1.2.1', '1.2.0']);
@@ -111,22 +111,22 @@ describe('a new version for the camera', () => {
 });
 
 describe('looking for it', () => {
-  it('happens once a day by itself, and an hour later without a network', async () => {
+  it('happens once an hour by itself, with a network or without', async () => {
     const { news, asked, github, wait, changes } = setup(on('1.2.0'));
     const looks = () => asked.filter((what) => what === 'newest').length;
     github.down = true;
-    await news.lookOnceADay();
-    await news.lookOnceADay();
+    await news.lookByItself();
+    await news.lookByItself();
     expect([looks(), changes()]).toEqual([1, 0]);
     wait(1);
     github.down = false;
-    await news.lookOnceADay();
+    await news.lookByItself();
     expect([looks(), changes()]).toEqual([2, 1]);
-    wait(23);
-    await news.lookOnceADay();
+    wait(0.9);
+    await news.lookByItself();
     expect(looks()).toBe(2);
-    wait(1);
-    await news.lookOnceADay();
+    wait(0.1);
+    await news.lookByItself();
     expect(looks()).toBe(3);
   });
 

@@ -18,12 +18,14 @@ import { getReady } from '../../look/photos';
 import { useSceneStep, useSceneTurn, useStage } from '../../look/stage';
 import { THUMB } from '../../look/thumbs';
 import { useCollection } from '../../state/collection';
+import { useNews } from '../../state/news';
 import { addStarters, begin, prefer, useApp, useStrings } from '../../state/library';
 import { Dial, lettersOf, type DialName } from '../../ui/Dial';
 import { GlassButton } from '../../ui/Glass';
 import { GLASS_EDGE, useEdges } from '../../ui/Head';
 import { FurezMark } from '../../ui/Icon';
 import { nameEnd, recipePhotoSize } from '../../ui/layout';
+import { NewsLine, NEWS_ROOM } from '../../ui/NewsLine';
 import { Button } from '../../ui/Press';
 import { RecipeList } from '../../ui/RecipeList';
 import { SceneSign } from '../../ui/SceneSign';
@@ -63,6 +65,9 @@ export default function Recipes() {
   const { lastRecipe, onCamera, sent, view } = useApp((state) => state.preferences);
   const notice = useApp((state) => state.notice !== undefined);
   const news = useCollection((state) => state.fresh.length > 0);
+  const release = useNews((state) => (state.fresh ? state.version : null));
+  /** Where the page begins below the head. */
+  const under = head + TARGET + (release === null ? 0 : NEWS_ROOM);
 
   const settings = useMemo(() => recipes.map((recipe) => recipe.settings), [recipes]);
   const wanted = clampIndex(
@@ -172,7 +177,7 @@ export default function Recipes() {
     <View style={styles.page}>
       <LookPhoto looks={looks} size={size} stage={stage} names={ends} style={StyleSheet.absoluteFill} />
       {/* The sign of the scenes stands one line further down here. */}
-      <Sky top={head + TARGET} />
+      <Sky top={under} />
       {!empty ? (
         <Animated.View
           key="dial"
@@ -194,7 +199,7 @@ export default function Recipes() {
             onCome={come}
             onOpen={open}
           />
-          <View style={[styles.sign, { top: head + TARGET + 14 }]} pointerEvents="none">
+          <View style={[styles.sign, { top: under + 14 }]} pointerEvents="none">
             <SceneSign stage={stage} hint={hint.shown ? t.recipe.swipe : undefined} />
           </View>
           {/* A message stands in the same place. */}
@@ -217,7 +222,7 @@ export default function Recipes() {
       ) : (
         <Animated.View key="empty" entering={FadeIn.duration(FADE_MS)} style={StyleSheet.absoluteFill}>
           <ScrollView
-            contentContainerStyle={[styles.empty, { paddingTop: head + 64, paddingBottom: foot }]}
+            contentContainerStyle={[styles.empty, { paddingTop: under + 20, paddingBottom: foot }]}
             alwaysBounceVertical={false}
           >
             <Txt kind="title" style={ON_PHOTO}>
@@ -241,7 +246,7 @@ export default function Recipes() {
             recipes={recipes}
             at={wanted}
             seen={inList}
-            top={head + TARGET}
+            top={under}
             foot={foot}
             onOpen={openFromList}
           />
@@ -252,6 +257,7 @@ export default function Recipes() {
           <ViewSwitch view={view} part={part} onChange={change} />
         </Animated.View>
       )}
+      {release !== null && <NewsLine version={release} top={head + TARGET + 10} />}
       <View style={[styles.head, { top: head }]} pointerEvents="box-none">
         <FurezMark height={26} />
         <View style={styles.space} />

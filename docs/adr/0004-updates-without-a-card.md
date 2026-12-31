@@ -29,7 +29,8 @@ firmware and can look at the file at that moment.
   writing. The app looks when somebody says that the camera shows "Installed", or when it is connected again.
 - The newest version comes from the releases of this repository, checked against the published checksums. A test version
   can be taken from a file. No app holds a key or a token.
-- **The apps look for a new version once a day** and mark it with a dot. What they load is the list of releases and
+- **The apps look for a new version once an hour** while they are open, and mark it with a dot until the camera has it.
+  The iPhone app also says so on its first page. What they load is the list of releases and
   `camera/x-e5/changes.json`, as it was in the source of that version; nothing about the person or the camera is sent. The
   version itself is loaded when somebody wants it on the camera.
 - One press then does all of it: find the camera, load, check, send. A camera that already runs this version or a later one

@@ -65,7 +65,7 @@ export function useCollection() {
   });
 }
 
-/** Whether there is a new version for the camera. Main looks for one once a day, and says so when it finds one. */
+/** Whether there is a new version for the camera. Main looks for one once an hour, and says so when it finds one. */
 export function useInterfaceNews() {
   const client = useQueryClient();
   const onChange = useCallback(() => {

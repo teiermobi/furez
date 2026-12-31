@@ -61,9 +61,9 @@ export class InterfaceService {
     return this.status();
   }
 
-  /** The same by itself, at most once a day. */
-  checkOnceADay(): Promise<void> {
-    return this.deps.news.lookOnceADay();
+  /** The same by itself, at most once an hour. */
+  checkByItself(): Promise<void> {
+    return this.deps.news.lookByItself();
   }
 
   /** Somebody has read what is new in this version. */

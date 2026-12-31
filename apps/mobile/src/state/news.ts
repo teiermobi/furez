@@ -28,8 +28,8 @@ async function showNews(): Promise<void> {
   useNews.setState(await news.view());
 }
 
-/** What the phone knows at once, and then what GitHub says, if a day has gone by. */
+/** What the phone knows at once, and then what GitHub says, if an hour has gone by. */
 export async function lookForVersion(): Promise<void> {
   await showNews();
-  await news.lookOnceADay();
+  await news.lookByItself();
 }

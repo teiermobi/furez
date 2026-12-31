@@ -18,7 +18,8 @@ const SETTINGS = require('../../../assets/tabs/settings.png') as ImageSourceProp
 export default function Places() {
   const t = useStrings();
   const accent = useAccent();
-  const fresh = useNews((state) => (state.fresh ? state.version : null));
+  // The dot stays until the camera has it, not only until somebody has read about it.
+  const version = useNews((state) => state.version);
   return (
     <NativeTabs
       tintColor={accent}
@@ -44,11 +45,13 @@ export default function Places() {
         name="camera"
         contentStyle={BLACK}
         disableAutomaticContentInsets
-        accessibilityLabel={fresh === null ? t.tabs.camera : `${t.tabs.camera}, ${t.update.newsTitle(fresh)}`}
+        accessibilityLabel={
+          version === null ? t.tabs.camera : `${t.tabs.camera}, ${t.update.newsTitle(version)}`
+        }
       >
         <NativeTabs.Trigger.Icon src={CAMERA} renderingMode="template" />
         <NativeTabs.Trigger.Label>{t.tabs.camera}</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Badge hidden={fresh === null} />
+        <NativeTabs.Trigger.Badge hidden={version === null} />
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="settings" contentStyle={BLACK} disableAutomaticContentInsets>
         <NativeTabs.Trigger.Icon src={SETTINGS} renderingMode="template" />

@@ -148,7 +148,10 @@ describe('the camera without a card', () => {
     expect((await service.status()).installed?.version).toBe('1.2.0');
 
     simulator.receiver?.press();
+    expect((await service.news()).version).toBe('1.2.1');
     expect(await update.look()).toMatchObject({ value: { camera: { state: 'written', ours: true } } });
+    // It is in the camera now, and runs after the restart: nothing is new any more.
+    expect(await service.news()).toMatchObject({ version: null, installed: '1.2.1' });
     simulator.receiver?.restart();
     expect(await update.look()).toMatchObject({ value: { camera: null } });
     expect(await update.ask()).toMatchObject({ value: { camera: { version: '1.2.1', state: 'none' } } });
@@ -159,7 +162,7 @@ describe('the camera without a card', () => {
   it('fetches a newer public version and brings it to the camera in one go', async () => {
     const { simulator, service, update } = await setup({ version: '1.1.8', online: '1.2.2' });
     await service.heard('1.2.0');
-    await service.checkOnceADay();
+    await service.checkByItself();
     expect(await service.news()).toMatchObject({ version: '1.2.2', fresh: true, installed: '1.2.0' });
     expect((await update.view()).offered).toEqual({ version: '1.2.2', file: false, here: false });
     expect(await update.send()).toMatchObject({
