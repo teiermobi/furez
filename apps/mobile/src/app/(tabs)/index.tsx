@@ -23,10 +23,11 @@ import { Dial, lettersOf, type DialName } from '../../ui/Dial';
 import { GlassButton } from '../../ui/Glass';
 import { GLASS_EDGE, useEdges } from '../../ui/Head';
 import { FurezMark } from '../../ui/Icon';
-import { nameEnds, recipePhotoSize } from '../../ui/layout';
+import { nameEnd, recipePhotoSize } from '../../ui/layout';
 import { Button } from '../../ui/Press';
 import { RecipeList } from '../../ui/RecipeList';
 import { SceneSign } from '../../ui/SceneSign';
+import { Sky } from '../../ui/Sky';
 import { COLOR, FADE_MS, LARGEST_DIAL_TEXT, MARGIN, ON_PHOTO, TARGET } from '../../ui/theme';
 import { Txt } from '../../ui/Txt';
 import { useHint } from '../../ui/useHint';
@@ -69,7 +70,6 @@ export default function Recipes() {
     recipes.length,
   );
   const looks = useLooks(settings, wanted);
-  const turning = useSharedValue(0);
   // The dial says where it goes. Only a change from elsewhere moves it: a new recipe, or one that is gone.
   const shown = useRef({ settings, last: lastRecipe });
   useEffect(() => {
@@ -131,7 +131,7 @@ export default function Recipes() {
   );
   const grown = Math.min(LARGEST_DIAL_TEXT, window.fontScale);
   const ends = useMemo(
-    () => names.map((name) => nameEnds(lettersOf(name), size.width, grown)),
+    () => names.map((name) => nameEnd(lettersOf(name), size.width, grown)),
     [names, size.width, grown],
   );
   const come = useCallback(
@@ -170,14 +170,8 @@ export default function Recipes() {
 
   return (
     <View style={styles.page}>
-      <LookPhoto
-        looks={looks}
-        size={size}
-        stage={stage}
-        names={ends}
-        turning={turning}
-        style={StyleSheet.absoluteFill}
-      />
+      <LookPhoto looks={looks} size={size} stage={stage} names={ends} style={StyleSheet.absoluteFill} />
+      <Sky top={head} />
       {!empty ? (
         <Animated.View
           key="dial"
@@ -190,7 +184,6 @@ export default function Recipes() {
           <Dial
             names={names}
             position={looks.position}
-            turning={turning}
             at={wanted}
             height={size.height}
             beside={swipe}

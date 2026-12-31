@@ -8,18 +8,8 @@ import { de } from '../i18n/de';
 import { en } from '../i18n/en';
 import { languageOf } from '../i18n/strings';
 import { cover } from '../look/cover';
-import {
-  asLetters,
-  BRIGHTEST,
-  brightnessOf,
-  LEFT,
-  lightFor,
-  reachAt,
-  SEEN,
-  SEEN_AT_REST,
-  seenAt,
-} from '../look/legible';
-import { nameEnds } from '../ui/layout';
+import { asLetters, brightnessOf, LEFT, lightFor, reachAt, SEEN, seenAt } from '../look/legible';
+import { nameEnd } from '../ui/layout';
 import { fromBase64, toBase64 } from './base64';
 import { changeRows, kelvin, moment, neutral, rowsOf, signed, valueText } from './describe';
 import { approach, clampIndex, DETENT, mixedAt } from './dial';
@@ -124,50 +114,42 @@ describe('names on a photo', () => {
   });
 
   it('takes away just as much light as the writing needs', () => {
-    expect(lightFor(0)).toBe(BRIGHTEST);
-    expect(lightFor(brightnessOf(plain(60)))).toBe(BRIGHTEST);
+    expect(lightFor(0)).toBe(1);
+    expect(lightFor(brightnessOf(plain(60)))).toBe(1);
     expect(lightFor(0.4)).toBeLessThan(lightFor(0.3));
     for (const brightness of [0.3, 1]) expect(brightness * lightFor(brightness) ** 2.2).toBeCloseTo(LEFT);
   });
 
   it('knows how far to the right there is writing, and never less than on the way', () => {
-    const [short, long] = [nameEnds(5, 402, 1), nameEnds(30, 402, 1)];
-    expect(long.map((end) => Number(end.toFixed(2)))).toEqual([0.93, 0.71]);
+    const [short, long] = [nameEnd(5, 402, 1), nameEnd(30, 402, 1)];
+    expect(long).toBeCloseTo(0.93);
     const ends = [short, short, short, long, short];
-    expect(reachAt(ends, 0)).toEqual([0.46, 0.46]);
-    expect(reachAt(ends, 1)[1]).toBeCloseTo(long[1]!);
-    expect(reachAt(ends, 3)).toEqual(long);
+    // The small line under a short name goes further than the name.
+    expect(reachAt(ends, 0)).toBe(0.46);
+    expect(reachAt(ends, 2)).toBe(0.46);
+    expect(reachAt(ends, 3)).toBe(long);
     // Half way it is still written, or already.
-    expect(reachAt(ends, 2.5)).toEqual(long);
-    expect(reachAt(ends, 3.5)).toEqual(long);
+    expect(reachAt(ends, 2.5)).toBe(long);
+    expect(reachAt(ends, 3.5)).toBe(long);
     let before = reachAt(ends, 0);
     for (let position = 0; position <= 4; position += 0.02) {
       const now = reachAt(ends, position);
-      expect(Math.max(...now.map((end, at) => Math.abs(end - before[at]!)))).toBeLessThan(0.05);
+      expect(Math.abs(now - before)).toBeLessThan(0.05);
       before = now;
     }
-    // Without a recipe the page has words from one side to the other.
-    expect(reachAt([], 0)).toEqual([1, 1]);
   });
 
-  it('shows the others clearly while the dial turns, and quietly at rest', () => {
-    const row = (turning: number, small = false) =>
-      [0, 1, 2, 3, 4].map((away) => seenAt(away, turning, small));
-    expect(row(1)).toEqual([...SEEN, 0, 0]);
-    expect(row(0)).toEqual([...SEEN_AT_REST, 0, 0]);
-    // On the way there, too, the one at the mark stays as it is, and each is quieter than the one before.
-    const [mark, beside, further] = row(0.5) as [number, number, number];
-    expect(mark).toBe(1);
-    expect(beside).toBeCloseTo((SEEN[1]! + SEEN_AT_REST[1]!) / 2);
-    expect(further).toBeLessThan(beside);
+  it('shows the name at the mark, and the others quietly', () => {
+    const row = (small: boolean) => [0, 1, 2, 3, 4].map((away) => seenAt(away, small));
+    expect(row(false)).toEqual([...SEEN, 0, 0]);
     // A small phone has room for one on each side.
-    for (const turning of [0, 0.5, 1]) expect(row(turning, true)).toEqual([1, row(turning)[1], 0, 0, 0]);
-    // Between two places as well, and nothing jumps.
-    for (const turning of [0, 0.5, 1])
-      for (let away = 0.02; away < 4; away += 0.02)
-        expect(Math.abs(seenAt(away, turning, false) - seenAt(away - 0.02, turning, false))).toBeLessThan(
-          0.02,
-        );
+    expect(row(true)).toEqual([1, SEEN[1], 0, 0, 0]);
+    // Each is quieter than the one before, and between two places nothing jumps.
+    for (let away = 0.02; away < 4; away += 0.02) {
+      const less = seenAt(away - 0.02, false) - seenAt(away, false);
+      expect(less).toBeGreaterThanOrEqual(0);
+      expect(less).toBeLessThan(0.02);
+    }
   });
 
   it('gives an accent as much chalk as its letters need, and gold none', () => {

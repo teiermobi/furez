@@ -148,11 +148,11 @@ const FULL_SIZE_LETTERS = 17;
 export const nameSize = (letters: number): number =>
   Math.max(NAME.smallest, Math.min(NAME.largest, (NAME.largest * FULL_SIZE_LETTERS) / letters));
 
-/** How far to the right a name goes at the mark and beside it, in parts of the page's width. */
-export function nameEnds(letters: number, width: number, grown: number): number[] {
+/** How far to the right a name goes at the mark, in parts of the page's width. */
+export function nameEnd(letters: number, width: number, grown: number): number {
   const { left, right } = NAME_ROOM;
   const long = Math.min(width - left - right, NAME.letter * letters * nameSize(letters) * grown);
-  return [(left + long) / width, (left + ASIDE * long) / width];
+  return (left + long) / width;
 }
 
 /** Letters so large that a line fits in its room, and never smaller than `least`. */

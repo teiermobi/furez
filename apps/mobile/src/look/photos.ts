@@ -5,7 +5,7 @@ import { nearestFirst } from '../core/scenes';
 import type { PhotoId } from '../core/stores';
 import { ownPhoto, useApp } from '../state/library';
 import { cover, type Focus } from './cover';
-import { BRIGHTEST, brightnessOf, lightFor } from './legible';
+import { brightnessOf, lightFor } from './legible';
 
 interface Sample {
   asset: number;
@@ -32,9 +32,9 @@ export interface Size {
   height: number;
 }
 
-/** How much light a photo keeps behind all of the names, and behind the one at the mark. */
+/** How much light a photo keeps behind words all over the page, and behind the name at the mark. */
 interface Light {
-  names: number;
+  page: number;
   mark: number;
 }
 
@@ -90,24 +90,24 @@ function drawn(image: SkImage, focus: Focus, width: number, height: number): SkI
 }
 
 const SMALL = { width: 24, height: 48 };
-/** Where the names stand on an upright screen: left, around the middle. */
-const NAMES = { x: 1, y: 16, width: 17, height: 22 };
-/** The one at the mark, with the small line under it. */
-const AT_MARK = { ...NAMES, y: 22, height: 6 };
+/** Where most is written on an upright screen: left, around the middle. */
+const PAGE = { x: 1, y: 16, width: 17, height: 22 };
+/** The name at the mark, with the small line under it. */
+const AT_MARK = { ...PAGE, y: 22, height: 6 };
 
 /** How far a photo has to step back behind names on the whole screen. */
 function lightOf(image: SkImage, focus: Focus): Light {
   const small = drawn(image, focus, SMALL.width, SMALL.height);
-  const behind = ({ x, y, width, height }: typeof NAMES): number => {
+  const behind = ({ x, y, width, height }: typeof PAGE): number => {
     const pixels = small?.readPixels(x, y, {
       width,
       height,
       colorType: ColorType.RGBA_8888,
       alphaType: AlphaType.Unpremul,
     });
-    return pixels instanceof Uint8Array ? lightFor(brightnessOf(pixels)) : BRIGHTEST;
+    return pixels instanceof Uint8Array ? lightFor(brightnessOf(pixels)) : 1;
   };
-  return { names: behind(NAMES), mark: behind(AT_MARK) };
+  return { page: behind(PAGE), mark: behind(AT_MARK) };
 }
 
 interface Wanted {
@@ -167,7 +167,7 @@ export function getReady(ids: readonly PhotoId[], sizes: readonly Size[]): Promi
 }
 
 /** What is black keeps its light. */
-const DARK: Light = { names: BRIGHTEST, mark: BRIGHTEST };
+const DARK: Light = { page: 1, mark: 1 };
 /** Stands in for a photo that is not there: the page behind it. */
 const nothing = ((): SkImage | undefined => {
   const surface = Skia.Surface.Make(1, 1);

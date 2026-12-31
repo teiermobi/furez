@@ -23,6 +23,7 @@ import { Icon } from './Icon';
 import { TITLE } from './layout';
 import { Press } from './Press';
 import { SceneSign } from './SceneSign';
+import { Sky } from './Sky';
 import { COLOR, LARGEST_DIAL_TEXT, TARGET, useAccent } from './theme';
 import { Txt } from './Txt';
 import { useHint } from './useHint';
@@ -139,7 +140,7 @@ export function ScenePhoto({
         {!own && place >= 0 && (
           <Empty stage={stage} index={place} here={here} seen={seen} onPress={() => void chooseOwn(t)} />
         )}
-        <View style={[styles.veil, styles.sky, { height: top + 2 * TARGET }]} pointerEvents="none" />
+        <Sky top={top} />
         {!clean && <Animated.View style={[styles.veil, styles.ground, edge]} pointerEvents="none" />}
         <Animated.View style={[styles.sign, { top: top + DOTS }, quiet]} pointerEvents="none">
           <SceneSign
@@ -202,8 +203,6 @@ const UP = 0.45;
 const styles = StyleSheet.create({
   sign: { position: 'absolute', left: 0, right: 0 },
   veil: { position: 'absolute', left: 0, right: 0 },
-  // Signs and the time stay readable on a bright sky.
-  sky: { top: 0, experimental_backgroundImage: 'linear-gradient(rgba(0,0,0,0.42), rgba(0,0,0,0))' },
   ground: {
     top: 0,
     height: GROUND + 1,
