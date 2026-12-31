@@ -171,7 +171,8 @@ export default function Recipes() {
   return (
     <View style={styles.page}>
       <LookPhoto looks={looks} size={size} stage={stage} names={ends} style={StyleSheet.absoluteFill} />
-      <Sky top={head} />
+      {/* The sign of the scenes stands one line further down here. */}
+      <Sky top={head + TARGET} />
       {!empty ? (
         <Animated.View
           key="dial"
