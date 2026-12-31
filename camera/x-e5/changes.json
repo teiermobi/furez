@@ -3,6 +3,32 @@
   "schemaVersion": 1,
   "versions": [
     {
+      "version": "1.2.3",
+      "changes": [
+        {
+          "title": { "de": "Foto und Setup bleiben offen", "en": "Photo and Setup stay open" },
+          "text": {
+            "de": "In 1.2.2 konnte die Kamera nach dem ersten Druck auf die Startseite zurückspringen. Jetzt öffnet sich die Liste mit diesem einen Druck.",
+            "en": "In 1.2.2 the camera could jump back to the start page after the first press. Now that one press opens the list."
+          }
+        },
+        {
+          "title": { "de": "Das iPhone wartet", "en": "The iPhone waits its turn" },
+          "text": {
+            "de": "Fragt die App nach den Einstellungen, während das Menü offen ist, geht das Menü vor. Bisher konnte die Kamera dabei zum Livebild zurückspringen.",
+            "en": "When the app asks for the settings while the menu is open, the menu comes first. Until now the camera could go back to the live view."
+          }
+        },
+        {
+          "title": { "de": "Ein ruhiger Balken", "en": "A calm progress bar" },
+          "text": {
+            "de": "Während die Kamera eine neue Version schreibt, gleitet der Balken, statt in Stufen zu springen.",
+            "en": "While the camera writes a new version, the bar glides instead of jumping in steps."
+          }
+        }
+      ]
+    },
+    {
       "version": "1.2.2",
       "changes": [
         {
