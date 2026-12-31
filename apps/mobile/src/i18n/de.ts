@@ -327,7 +327,7 @@ export const de = {
     ready: (version: string) => `FUREZ ${version} kann zur Kamera`,
     promise:
       'Beim Senden wird nichts eingebaut. In ihren Speicher schreibt erst die Kamera selbst, wenn du an ihr MENU/OK drückst.',
-    duration: 'Das Senden dauert einige Minuten. Lass die Kamera so lange an und in der Nähe.',
+    duration: 'Das Senden dauert ein bis zwei Minuten. Lass die Kamera so lange an und in der Nähe.',
     current: (version: string) => `Auf der Kamera läuft FUREZ ${version}`,
     currentText: 'Das ist die neueste Version. Es gibt nichts zu tun.',
     aheadText: (version: string) => `Das ist neuer als die veröffentlichte Version ${version}.`,

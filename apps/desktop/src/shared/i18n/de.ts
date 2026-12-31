@@ -779,7 +779,7 @@ export const de = {
       'Beim Senden wird nichts eingebaut. In ihren Speicher schreibt erst die Kamera selbst, wenn du an ihr MENU/OK drückst.',
     durations: {
       cable: 'Das Senden dauert ein paar Sekunden.',
-      bluetooth: 'Das Senden dauert einige Minuten. Lass die Kamera so lange an und in der Nähe.',
+      bluetooth: 'Das Senden dauert ein bis zwei Minuten. Lass die Kamera so lange an und in der Nähe.',
     },
     current: (version: string) => `Auf deiner Kamera läuft FUREZ ${version}`,
     currentText: 'Das ist die neueste Version. Es gibt nichts zu tun.',

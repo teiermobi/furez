@@ -354,7 +354,7 @@ export const en: Strings = {
     ready: (version) => `FUREZ ${version} can go to the camera`,
     promise:
       'Sending installs nothing. The camera’s memory is written by the camera itself, once you press MENU/OK on it.',
-    duration: 'Sending takes some minutes. Leave the camera on and close by until then.',
+    duration: 'Sending takes one to two minutes. Leave the camera on and close by until then.',
     current: (version) => `The camera runs FUREZ ${version}`,
     currentText: 'This is the latest version. There is nothing to do.',
     aheadText: (version) => `This is newer than the public version ${version}.`,

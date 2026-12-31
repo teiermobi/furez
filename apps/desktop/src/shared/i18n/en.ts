@@ -812,7 +812,7 @@ export const en: Strings = {
       'Sending installs nothing. The camera’s memory is written by the camera itself, once you press MENU/OK on it.',
     durations: {
       cable: 'Sending takes a few seconds.',
-      bluetooth: 'Sending takes some minutes. Leave the camera on and close by until then.',
+      bluetooth: 'Sending takes one to two minutes. Leave the camera on and close by until then.',
     },
     current: (version) => `Your camera runs FUREZ ${version}`,
     currentText: 'This is the latest version. There is nothing to do.',

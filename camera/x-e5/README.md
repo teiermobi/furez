@@ -276,9 +276,9 @@ interface changes that one number (`LIMITS` in `build.py`), and the apps send pi
 up to 234 bytes to a camera that runs it; with what surrounds them, these just fit into
 one packet. The firmware has two ways to take a file, each with a check of its own; the
 one that counts is behind the request 1, which the apps send. A whole file has room for
-35,264 bytes there, and since the firmware does not check that, the apps do. All this ran
-with Fujifilm's own code, taken from the memory image, from the phone's request to the
-last piece, and not yet on a camera.
+35,264 bytes there, and since the firmware does not check that, the apps do. On the
+camera each piece takes about 0.1 seconds, whatever its size, so a whole update went
+from 114 seconds to 57.
 
 While the menu is open, a phone that asks for the settings hears "not now" and asks
 again (`menu_in_use()`). Up to version 1.2.2 the firmware said yes: a list that was
@@ -362,6 +362,10 @@ One X-E5 with factory 1.12 firmware:
   text from Photo had run into it. Version 1.2.3 corrects that as well.
 - **2026-12-31, version 1.2.3, installed over Bluetooth:** with the iPhone app that sends
   all parts in one go, the transfer took about two minutes.
+- **2026-12-31, two test versions of 1.2.4, installed over Bluetooth:** the first one
+  still refused the larger pieces, because the change was made in the check for the
+  other of the two ways, and the app went on with small ones. The second one, which is
+  version 1.2.4, took a whole update in three parts and 57 seconds.
 
 Version 1.0 differed from [`8be307d0`] only in the version number on the splash
 screen. Version 1.1.1 also corrects two faults of version 1.1 that only the
@@ -544,11 +548,11 @@ own. Every other page behind the simple menu was measured as well: 40 to 70 ms, 
 to 120 where the firmware applies each choice at once, for example the stabilizer,
 which is the same in Fujifilm's menu.
 
-**Not tested on a camera:** version 1.2.4, an update over the cable, a full session of
-shooting or recording, every single page of the menu, and other lenses than the
-owner's. The camera ran in German; the emulator also in English and with single pages
-in Spanish, Chinese and Arabic. The remaining languages are untested. Do not rely on
-this for photographs that matter.
+**Not tested on a camera:** an update over the cable, a full session of shooting or
+recording, every single page of the menu, and other lenses than the owner's. The camera
+ran in German; the emulator also in English and with single pages in Spanish, Chinese
+and Arabic. The remaining languages are untested. Do not rely on this for photographs
+that matter.
 
 ## Known limits
 
