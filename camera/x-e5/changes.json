@@ -1,0 +1,60 @@
+{
+  "format": "furez-changes",
+  "schemaVersion": 1,
+  "versions": [
+    {
+      "version": "1.2.0",
+      "changes": [
+        {
+          "title": { "de": "Updates ohne Karte", "en": "Updates without a card" },
+          "text": {
+            "de": "Die nächste Version kommt aus der App, über USB oder Bluetooth. Die Kamera fragt, bevor sie etwas schreibt.",
+            "en": "The next version comes from the app, over USB or Bluetooth. The camera asks before it writes anything."
+          }
+        },
+        {
+          "title": { "de": "Das ganze Bild im Blick", "en": "The whole picture in sight" },
+          "text": {
+            "de": "Die Belichtungswerte stehen auf dunklem Glas statt auf einem schwarzen Balken. Die Gitterlinien reichen von Rand zu Rand.",
+            "en": "The exposure values stand on dark glass instead of a black bar. The grid reaches from edge to edge."
+          }
+        },
+        {
+          "title": { "de": "Ein ruhigeres Fokusfeld", "en": "A calmer focus area" },
+          "text": {
+            "de": "Feine Punkte und kleine Pfeile beim Verschieben. Gesicht, Auge und Motiv haben ihren eigenen Platz.",
+            "en": "Fine dots and small arrows while you move it. Face, eye and subject have a place of their own."
+          }
+        },
+        {
+          "title": { "de": "Menüs, die sofort antworten", "en": "Menus that answer at once" },
+          "text": {
+            "de": "Die Auswahl leuchtet schon im nächsten Bild, und Listen hinter einer Einstellung öffnen sich zuverlässig.",
+            "en": "The selection is lit in the very next picture, and the lists behind a setting open reliably."
+          }
+        },
+        {
+          "title": { "de": "C1 bis C7 bearbeiten", "en": "Edit C1 to C7" },
+          "text": {
+            "de": "Bearbeiten, speichern, kopieren, löschen und umbenennen, mit dem Namen, den du vergeben hast.",
+            "en": "Edit, save, copy, delete and rename them, with the name you gave."
+          }
+        },
+        {
+          "title": { "de": "Mehr Seiten im selben Stil", "en": "More pages in the same design" },
+          "text": {
+            "de": "Tonkurve, Weißabgleich, Filmformate, WLAN, Intervallaufnahme und jede Eingabe von Text.",
+            "en": "Tone curve, white balance, movie formats, Wi-Fi, interval shooting and every page for typing."
+          }
+        },
+        {
+          "title": { "de": "Klarere Namen", "en": "Clearer names" },
+          "text": {
+            "de": "Viele Abkürzungen der Kamera sind ausgeschrieben. Wo zwei Einstellungen gleich hießen, lassen sie sich jetzt unterscheiden.",
+            "en": "Many names that the camera shortens are written out. Settings that shared a name can now be told apart."
+          }
+        }
+      ]
+    }
+  ]
+}

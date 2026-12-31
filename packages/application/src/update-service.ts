@@ -1,5 +1,6 @@
 import {
   arrivedBytes,
+  compareVersions,
   err,
   hasArrived,
   nextPart,
@@ -83,19 +84,29 @@ export class UpdateService {
     this.stopped = true;
   }
 
-  /** Sends what the camera does not have yet. Done when its page is open, or was already answered. */
-  send(update: Uint8Array): Promise<Result<UpdateAnswer, CameraError>> {
+  /**
+   * Sends what the camera does not have yet. Done when its page is open, or was already answered. With `onlyNewer`
+   * nothing is sent to a camera that already runs this version or a later one; its answer says which.
+   */
+  send(update: Uint8Array, { onlyNewer = false } = {}): Promise<Result<UpdateAnswer, CameraError>> {
     this.stopped = false;
-    if (!readInterfaceFile(update)?.forFlash)
+    const file = readInterfaceFile(update);
+    if (!file?.forFlash)
       return Promise.resolve(err(cameraError('UPDATE_FILE', 'Diese Datei ist kein FUREZ für die Kamera.')));
-    return this.deps.through((link) => this.deliver(link, update));
+    return this.deps.through((link) => this.deliver(link, update, onlyNewer ? file.version : undefined));
   }
 
-  private async deliver(link: UpdateLink, update: Uint8Array): Promise<Result<UpdateAnswer, CameraError>> {
+  private async deliver(
+    link: UpdateLink,
+    update: Uint8Array,
+    /** Only a camera with an older version than this gets it. */
+    newer: string | undefined,
+  ): Promise<Result<UpdateAnswer, CameraError>> {
     const total = update.length;
     const asked = await question(link, update);
     if (!asked.ok) return asked;
     let { file, answer } = asked.value;
+    if (newer !== undefined && compareVersions(newer, answer.version) <= 0) return ok(answer);
     let [size, losses, damages] = [link.largest, 0, 0];
     for (;;) {
       if (holds(answer, update)) {

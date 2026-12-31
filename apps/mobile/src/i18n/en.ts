@@ -335,6 +335,11 @@ export const en: Strings = {
   },
   update: {
     title: 'Update the camera',
+    newsTitle: (version) => `FUREZ ${version} is out`,
+    runsOn: (version) => `The camera runs ${version}.`,
+    newsText: 'For the X-E5 with firmware 1.12. It is installed only once you press MENU/OK on the camera.',
+    bring: 'Put it on the camera',
+    goesOn: 'Then it goes on by itself.',
     askTitle: 'Which version is running?',
     askText:
       'FUREZ first backs up the settings of the camera and then asks it for its version. Nothing is written in the camera.',
@@ -397,7 +402,7 @@ export const en: Strings = {
     source: 'Source code',
     version: 'Version',
     privacy:
-      'Recipes, photos and backups stay on this phone. All FUREZ fetches from the internet are new recipes for the collection, once a day, and the latest version for the camera when you look for it. It sends nothing about you.',
+      'Recipes, photos and backups stay on this phone. All FUREZ fetches from the internet are new recipes for the collection and new versions for the camera. It looks once a day and sends nothing about you.',
     notFuji: 'A free project, not by Fujifilm.',
     copyLog: 'Copy connection log',
     copied: 'Copied',

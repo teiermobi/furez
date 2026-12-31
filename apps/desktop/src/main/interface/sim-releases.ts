@@ -1,19 +1,23 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { Opened, OpenUrl } from '@frs/application';
+import { simulatedChanges, type Opened, type OpenUrl } from '@frs/application';
+import changesFile from '../../../../../camera/x-e5/changes.json';
 import { sha256 } from './format';
 
 /*
  * The simulator never goes online. FRS_SIM_RELEASE names an archive ("furez-1.1.8-xe5-1.12.zip") that is then
- * offered as the newest public version, through the same list, download and checks as a real one.
+ * offered as the newest public version, through the same list, download and checks as a real one. What is new in it is
+ * told in the words of the newest version there really is.
  */
 export function archiveFetch(archive: string | undefined): OpenUrl {
   return async (url) => {
     if (archive === undefined) return reply(new TextEncoder().encode('[]'));
-    const bytes = new Uint8Array(await readFile(archive));
-    if (!url.startsWith('https://api.github.com/')) return reply(bytes);
     const name = path.basename(archive);
     const version = /^furez-([\d.]+)-xe5/.exec(name)?.[1] ?? '';
+    if (url.startsWith('https://raw.githubusercontent.com/'))
+      return reply(new TextEncoder().encode(simulatedChanges(changesFile, version)));
+    const bytes = new Uint8Array(await readFile(archive));
+    if (!url.startsWith('https://api.github.com/')) return reply(bytes);
     const tag = `xe5-furez-${version}`;
     const list = [
       {

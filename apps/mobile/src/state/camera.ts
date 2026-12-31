@@ -18,6 +18,7 @@ import { cameraErrorText } from '../core/errors';
 import type { RunStep, Work } from '../core/flow';
 import { clock, ids, prefer, useApp } from './library';
 import { noteCamera } from './log';
+import { news } from './news';
 import { closePhotos, takePhotos, usePhotos } from './photos';
 
 interface CameraState {
@@ -276,7 +277,13 @@ export async function restore(backupId: string): Promise<WriteOutcome | undefine
 /** Asks the camera which FUREZ it runs. A page that was put off there opens again. */
 export async function askVersion(): Promise<void> {
   const update = await run('update', () => current().update.ask());
-  if (update) set({ update });
+  if (update) await heardFrom(update);
+}
+
+/** The camera has said which FUREZ it runs, and what has become of a new one. */
+async function heardFrom(update: UpdateAnswer): Promise<void> {
+  set({ update });
+  await news.onCamera(update.version);
 }
 
 /** What has become of the page on the camera. After switching off and on it says nothing, until it is asked again. */
@@ -291,11 +298,16 @@ export async function lookAtUpdate(): Promise<void> {
 }
 
 /** Sends a new FUREZ. The camera writes it into its memory only after MENU/OK there. */
-export async function sendUpdate(version: string, bytes: Uint8Array): Promise<void> {
+export async function sendUpdate(
+  version: string,
+  bytes: Uint8Array,
+  options?: { onlyNewer: boolean },
+): Promise<void> {
   if (camera().work !== undefined) return;
   set({ share: 0, sent: { version, sum: rotatingSum(bytes) } });
-  const update = await run('update', () => current().update.send(bytes));
-  set(update ? { update, share: undefined } : { share: undefined });
+  const update = await run('update', () => current().update.send(bytes, options));
+  set({ share: undefined, ...(update ? { update } : {}) });
+  if (update) await news.onCamera(update.version);
 }
 
 export function stopUpdate(): void {

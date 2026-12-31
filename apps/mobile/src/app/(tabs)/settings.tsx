@@ -6,6 +6,7 @@ import { ACCENT_IDS } from '../../core/stores';
 import { takeCamera } from '../../state/camera';
 import { copyLog } from '../../state/log';
 import { prefer, tell, useApp, useStrings } from '../../state/library';
+import { news } from '../../state/news';
 import { Press } from '../../ui/Press';
 import { Passage, Row } from '../../ui/Row';
 import { Screen } from '../../ui/Screen';
@@ -22,6 +23,8 @@ export default function Settings() {
     // What is known of the simulated camera does not hold for the real one.
     await prefer({ simulated: on, onCamera: {}, sent: {}, paired: false });
     await takeCamera(on);
+    await news.forgetCamera();
+    await news.look().catch(() => undefined);
   };
   return (
     <Screen title={t.settings.title}>

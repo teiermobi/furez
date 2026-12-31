@@ -12,5 +12,6 @@ export * from './collection-service';
 export * from './download';
 export * from './simulated-collection';
 export * from './interface-release';
+export * from './interface-news';
 export * from './update-service';
 export * from './simulated-receiver';

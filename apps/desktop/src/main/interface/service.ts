@@ -1,4 +1,4 @@
-import { InterfaceError, type InterfaceRelease, type InterfaceReleases } from '@frs/application';
+import { InterfaceError, type InterfaceNews, type InterfaceNewsState } from '@frs/application';
 import { compareVersions, isVersion } from '@frs/domain';
 import type { InterfaceCardView, InterfaceStatus, InterfaceStep } from '../../shared/api';
 import { messages } from '../../shared/i18n';
@@ -11,20 +11,11 @@ import type { InterfacePackages } from './packages';
  * without a card (update.ts).
  */
 
-export interface InterfaceMemory {
-  /** What the person confirmed after "Eingebaut" on the camera. */
-  installed?: { version: string; at: string };
-  /** The newest public version at the last look. */
-  release?: InterfaceRelease;
-  checkedAt?: string;
-}
-
 export interface InterfaceServiceDeps {
   packages: InterfacePackages;
   cards: InterfaceCards;
-  releases: InterfaceReleases;
-  memory: { get(): Promise<InterfaceMemory>; set(next: InterfaceMemory): Promise<InterfaceMemory> };
-  now: () => Date;
+  /** What is known about the versions out there and the one on the camera. */
+  news: InterfaceNews;
   /** Told while a card is written. */
   step: (step: InterfaceStep) => void;
   log: (message: string) => void;
@@ -36,7 +27,7 @@ export class InterfaceService {
   constructor(private readonly deps: InterfaceServiceDeps) {}
 
   async status(): Promise<InterfaceStatus> {
-    const memory = await this.deps.memory.get();
+    const memory = await this.deps.news.memory();
     const [available] = await this.deps.packages.versions();
     const untested = await this.deps.packages.untested();
     // While a card is written it comes and goes; the window keeps what it had.
@@ -58,26 +49,41 @@ export class InterfaceService {
     };
   }
 
+  /** Whether there is a version the camera does not have yet, and what is new in it. */
+  async news(): Promise<InterfaceNewsState> {
+    const [available] = await this.deps.packages.versions();
+    return this.deps.news.view(available);
+  }
+
   /** Looks for a newer public version. */
   async check(): Promise<InterfaceStatus> {
-    const release = await this.deps.releases.newest();
-    const memory = await this.deps.memory.get();
-    await this.deps.memory.set({
-      ...(memory.installed ? { installed: memory.installed } : {}),
-      ...(release ? { release } : {}),
-      checkedAt: this.deps.now().toISOString(),
-    });
+    await this.deps.news.look();
     return this.status();
+  }
+
+  /** The same by itself, at most once a day. */
+  checkOnceADay(): Promise<void> {
+    return this.deps.news.lookOnceADay();
+  }
+
+  /** Somebody has read what is new in this version. */
+  see(version: string): Promise<void> {
+    return this.deps.news.see(version);
+  }
+
+  /** A public version that is newer than all this app has at hand. */
+  async online(): Promise<string | undefined> {
+    const { release } = await this.deps.news.memory();
+    const [available] = await this.deps.packages.versions();
+    return release && isNewer(release.version, available) ? release.version : undefined;
   }
 
   /** Fetches the newer version found by `check` and keeps it after every check passed. */
   async download(): Promise<InterfaceStatus> {
-    const { release } = await this.deps.memory.get();
-    const [available] = await this.deps.packages.versions();
-    if (!release || !isNewer(release.version, available))
-      throw new InterfaceError(messages.interface.noNewer);
-    await this.deps.packages.keep(await this.deps.releases.download(release));
-    this.deps.log(`Interface ${release.version}: loaded and checked`);
+    if ((await this.online()) === undefined) throw new InterfaceError(messages.interface.noNewer);
+    const found = await this.deps.news.download();
+    await this.deps.packages.keep(found);
+    this.deps.log(`Interface ${found.version}: loaded and checked`);
     return this.status();
   }
 
@@ -100,15 +106,13 @@ export class InterfaceService {
   }
 
   /** The camera itself said which version runs on it. */
-  async heard(version: string): Promise<void> {
-    const memory = await this.deps.memory.get();
-    if (memory.installed?.version !== version) await this.confirm(version);
+  heard(version: string): Promise<void> {
+    return this.deps.news.onCamera(version);
   }
 
   /** The person saw "Eingebaut" on the camera. */
   async confirm(version: string): Promise<InterfaceStatus> {
-    const memory = await this.deps.memory.get();
-    await this.deps.memory.set({ ...memory, installed: { version, at: this.deps.now().toISOString() } });
+    await this.deps.news.onCamera(version);
     return this.status();
   }
 }

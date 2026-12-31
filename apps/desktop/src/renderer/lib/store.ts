@@ -37,6 +37,9 @@ interface UiState {
   accent: AccentId;
   /** Where the photo view reads from; undefined: a card when there is one, else the camera. */
   shotSource: string | undefined;
+  /** The page for an update without a card: open, or on the way to bring the newest version as soon as it can. */
+  update: 'open' | 'bringing' | undefined;
+  setUpdate: (update: UiState['update']) => void;
   go: (view: View) => void;
   chooseShotSource: (id: string | undefined) => void;
   setSample: (sample: SampleId) => void;
@@ -68,8 +71,13 @@ export const useUi = create<UiState>((set, get) => ({
   sample: savedSample(),
   accent: savedAccent(),
   shotSource: undefined,
+  update: undefined,
+  setUpdate: (update) => {
+    set({ update });
+  },
   go: (view) => {
-    set({ view });
+    // Connecting over Bluetooth belongs to it. Whoever goes anywhere else has something different in mind.
+    set(view === 'bluetooth' || view === 'interface' ? { view } : { view, update: undefined });
   },
   chooseShotSource: (id) => {
     set({ shotSource: id });

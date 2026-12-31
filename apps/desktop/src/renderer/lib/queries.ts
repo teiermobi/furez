@@ -28,6 +28,7 @@ export const KEYS = {
   shotSources: ['shots', 'sources'],
   wireless: ['wireless'],
   interface: ['interface'],
+  news: ['news'],
   update: ['update'],
   bluetooth: ['bluetooth'],
   bluetoothSlots: ['bluetooth', 'slots'],
@@ -40,7 +41,7 @@ export const shotDetails = (source: string, id: string | undefined) =>
 const CAMERA_SOURCE: ShotSourceView = { id: 'camera', kind: 'camera', name: null };
 
 const CAMERA_POLL_MS = 5000;
-const COLLECTION_POLL_MS = 60 * 60 * 1000;
+const NEWS_POLL_MS = 60 * 60 * 1000;
 
 export function useRecipes() {
   return useQuery({ queryKey: KEYS.recipes, queryFn: () => call('library.list') });
@@ -60,7 +61,22 @@ export function useCollection() {
     queryKey: KEYS.collection,
     queryFn: () => call('collection.list'),
     // Main looks for a newer one once a day; whoever leaves the app open for days gets it as well.
-    refetchInterval: COLLECTION_POLL_MS,
+    refetchInterval: NEWS_POLL_MS,
+  });
+}
+
+/** Whether there is a new version for the camera. Main looks for one once a day, and says so when it finds one. */
+export function useInterfaceNews() {
+  const client = useQueryClient();
+  const onChange = useCallback(() => {
+    for (const queryKey of [KEYS.news, KEYS.interface, KEYS.update])
+      void client.invalidateQueries({ queryKey });
+  }, [client]);
+  useEvent('interface.changed', onChange);
+  return useQuery({
+    queryKey: KEYS.news,
+    queryFn: () => call('interface.news'),
+    refetchInterval: NEWS_POLL_MS,
   });
 }
 

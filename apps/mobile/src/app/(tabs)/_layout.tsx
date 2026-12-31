@@ -1,6 +1,7 @@
 import { NativeTabs } from 'expo-router/native-tabs';
 import type { ImageSourcePropType } from 'react-native';
 import { useStrings } from '../../state/library';
+import { useNews } from '../../state/news';
 import { COLOR, FONT, useAccent } from '../../ui/theme';
 
 /* eslint-disable @typescript-eslint/no-require-imports -- pictures come into the bundle this way */
@@ -17,6 +18,7 @@ const SETTINGS = require('../../../assets/tabs/settings.png') as ImageSourceProp
 export default function Places() {
   const t = useStrings();
   const accent = useAccent();
+  const fresh = useNews((state) => (state.fresh ? state.version : null));
   return (
     <NativeTabs
       tintColor={accent}
@@ -26,6 +28,7 @@ export default function Places() {
         selected: { fontFamily: FONT.medium, fontSize: 11, color: accent },
       }}
       backgroundColor={COLOR.black}
+      badgeBackgroundColor={accent}
       blurEffect="none"
       disableTransparentOnScrollEdge
     >
@@ -37,9 +40,15 @@ export default function Places() {
         <NativeTabs.Trigger.Icon src={PHOTOS} renderingMode="template" />
         <NativeTabs.Trigger.Label>{t.tabs.photos}</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="camera" contentStyle={BLACK} disableAutomaticContentInsets>
+      <NativeTabs.Trigger
+        name="camera"
+        contentStyle={BLACK}
+        disableAutomaticContentInsets
+        accessibilityLabel={fresh === null ? t.tabs.camera : `${t.tabs.camera}, ${t.update.newsTitle(fresh)}`}
+      >
         <NativeTabs.Trigger.Icon src={CAMERA} renderingMode="template" />
         <NativeTabs.Trigger.Label>{t.tabs.camera}</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Badge hidden={fresh === null} />
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="settings" contentStyle={BLACK} disableAutomaticContentInsets>
         <NativeTabs.Trigger.Icon src={SETTINGS} renderingMode="template" />

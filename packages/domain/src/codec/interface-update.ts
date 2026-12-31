@@ -8,6 +8,9 @@ import { applyEdits, SETTINGS_FILE } from './settings-file';
  * has arrived stands in the next backup and nowhere else. The camera's memory is written only when the photographer
  * presses MENU/OK.
  */
+/** The first version that takes the next one without a card. */
+export const FIRST_RECEIVER = '1.2.0';
+
 const PART_MARK = 0x31505a46;
 const ANSWER_MARK = 0x31415a46;
 /** What lies before the settings themselves, and what of them the camera's sum covers. */

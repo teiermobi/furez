@@ -10,6 +10,7 @@ export default defineConfig({
       { find: '@frs/domain', replacement: here('../../packages/domain/src/index.ts') },
       { find: '@frs/application', replacement: here('../../packages/application/src/index.ts') },
       { find: '@frs/collection', replacement: here('../../recipes/collection.json') },
+      { find: '@frs/changes', replacement: here('../../camera/x-e5/changes.json') },
       { find: /^zod$/, replacement: here('./node_modules/zod') },
     ],
   },

@@ -64,10 +64,16 @@ export class ReleaseError extends InterfaceError {
 }
 
 const REPOSITORY = 'teiermobi/furez';
+const tagOf = (version: string): string => `xe5-furez-${version}`;
+/** What is new, as the file stood when that version was made public. */
+const changesUrl = (version: string): string =>
+  `https://raw.githubusercontent.com/${REPOSITORY}/${tagOf(version)}/camera/x-e5/changes.json`;
 const LIST = `https://api.github.com/repos/${REPOSITORY}/releases?per_page=30`;
 const DOWNLOADS = `https://github.com/${REPOSITORY}/releases/download/`;
 const TAG = /^xe5-furez-(\d{1,2}\.\d{1,2}\.\d{1,2})$/;
 const MAX_ARCHIVE = 4 * 1024 * 1024;
+/** Some hundred versions. */
+const MAX_CHANGES = 512 * 1024;
 /** Far above any real file of a package. */
 export const MAX_PACKAGE_FILE = 1024 * 1024;
 const PATIENCE_MS = 20_000;
@@ -192,7 +198,16 @@ export async function openInterface(
   return { version, bytes };
 }
 
-export class InterfaceReleases {
+/** Where the newest version comes from: GitHub, or something made up in a simulator. */
+export interface ReleaseSource {
+  newest(): Promise<InterfaceRelease | undefined>;
+  /** The text of changes.json that belongs to a version. */
+  changes(version: string): Promise<string>;
+  /** Its files, after every check there is. */
+  download(release: InterfaceRelease): Promise<InterfacePackage>;
+}
+
+export class InterfaceReleases implements ReleaseSource {
   constructor(
     private readonly open: OpenUrl,
     private readonly inflateRaw: InflateRaw,
@@ -209,13 +224,17 @@ export class InterfaceReleases {
     return newestRelease(json);
   }
 
+  async changes(version: string): Promise<string> {
+    return new TextDecoder().decode(await this.get(changesUrl(version), MAX_CHANGES));
+  }
+
   async download(release: InterfaceRelease): Promise<InterfacePackage> {
     return unpackRelease(await this.get(release.url), release, this.inflateRaw);
   }
 
-  private async get(url: string): Promise<Uint8Array> {
+  private async get(url: string, bytes = MAX_ARCHIVE): Promise<Uint8Array> {
     try {
-      return await downloadBytes(this.open, url, { bytes: MAX_ARCHIVE, milliseconds: PATIENCE_MS });
+      return await downloadBytes(this.open, url, { bytes, milliseconds: PATIENCE_MS });
     } catch (error) {
       const detail = error instanceof Error ? error.message : undefined;
       if (error instanceof TooLong) throw new ReleaseError('tooLarge', detail);

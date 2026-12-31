@@ -13,6 +13,7 @@
       "@frs/domain/maps/*": ["../../packages/domain/maps/*"],
       "@frs/application": ["../../packages/application/src/index.ts"],
       "@frs/collection": ["../../recipes/collection.json"],
+      "@frs/changes": ["../../camera/x-e5/changes.json"],
       "zod": ["./node_modules/zod"]
     }
   },

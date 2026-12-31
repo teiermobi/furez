@@ -662,6 +662,13 @@ export const de = {
     inCamera: (version: string) => `FUREZ ${version} ist in der Kamera`,
     overview: 'Zur Übersicht',
     isThere: (version: string) => `Version ${version} ist da`,
+    news: (version: string) => `Version ${version} ist da`,
+    newsTitle: (version: string) => `FUREZ ${version} ist da`,
+    runsOn: (version: string) => `Auf deiner Kamera läuft ${version}.`,
+    bringText: 'Eingebaut wird erst, wenn du an der Kamera MENU/OK drückst.',
+    byCardText: 'Diese Version kommt noch einmal über die Karte. Danach gehen Updates auch ohne.',
+    bring: 'Auf die Kamera spielen',
+    forCard: 'Für die Karte laden',
     newest: 'Du hast die neueste Version',
     check: 'Nach Updates suchen',
     camera: (model: string, firmware: string) => `${model}, Firmware ${firmware}`,
@@ -754,6 +761,7 @@ export const de = {
     connect: 'Kamera verbinden',
     connectText:
       'Schließe sie mit dem USB-Kabel an, im Verbindungsmodus „USB RAW-KONV./SICHER.“. Oder verbinde sie über Bluetooth.',
+    goesOn: 'Dann geht es von selbst weiter.',
     overBluetooth: 'Über Bluetooth verbinden',
     askTitle: 'Welche Version läuft?',
     askText:
@@ -765,8 +773,7 @@ export const de = {
     checked: 'Geladen und geprüft',
     fromFile: 'Aus der Datei',
     fromFileNote: 'Achte darauf, woher sie kommt',
-    notLoaded: 'Noch nicht geladen',
-    loadText: 'Sie wird erst geladen und Byte für Byte geprüft, dann kann sie zur Kamera.',
+    notLoaded: 'Wird vor dem Senden geladen und geprüft',
     ready: (version: string) => `FUREZ ${version} kann zur Kamera`,
     promise:
       'Beim Senden wird nichts eingebaut. In ihren Speicher schreibt erst die Kamera selbst, wenn du an ihr MENU/OK drückst.',
@@ -775,7 +782,7 @@ export const de = {
       bluetooth: 'Das Senden dauert einige Minuten. Lass die Kamera so lange an und in der Nähe.',
     },
     current: (version: string) => `Auf deiner Kamera läuft FUREZ ${version}`,
-    currentText: 'Das ist die neueste Version in dieser App. Es gibt nichts zu tun.',
+    currentText: 'Das ist die neueste Version. Es gibt nichts zu tun.',
     aheadText: (version: string) =>
       `Das ist neuer als Version ${version} in dieser App. Es gibt nichts zu tun.`,
     sameFile: 'Die Datei enthält dieselbe Version, die schon auf der Kamera läuft.',

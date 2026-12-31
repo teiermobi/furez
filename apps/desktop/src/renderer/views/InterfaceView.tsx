@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   INTERFACE_FOR,
@@ -7,7 +7,10 @@ import {
   type InterfaceStatus,
   type InterfaceStep,
 } from '../../shared/api';
+import type { InterfaceNewsState } from '@frs/application';
+import { compareVersions, FIRST_RECEIVER } from '@frs/domain';
 import { say, type Strings } from '../../shared/i18n';
+import { ChangeList } from '../components/ChangeList';
 import { Choice } from '../components/Choice';
 import { Note, Outcome, statesAt, Steps, Waiting, type StepState } from '../components/Flow';
 import { InterfaceGuide } from '../components/InterfaceGuide';
@@ -16,8 +19,9 @@ import { VersionPlace } from '../components/VersionPlace';
 import { attempt, call, errorText, useEvent } from '../lib/api';
 import { formatDateTime } from '../lib/format';
 import { useStrings } from '../lib/language';
-import { KEYS, useCamera } from '../lib/queries';
-import { useLastCamera } from '../lib/slots';
+import { useFirmware } from '../lib/firmware';
+import { KEYS, useInterfaceNews } from '../lib/queries';
+import { useSeen } from '../lib/seen';
 import { placeOf } from '../lib/places';
 import { useUi } from '../lib/store';
 import { UpdatePage } from './UpdatePage';
@@ -41,7 +45,9 @@ export function InterfaceView() {
   /** The version the way through the camera is shown for. */
   const [guide, setGuide] = useState<string>();
   /** The page for an update without a card is open. */
-  const [updating, setUpdating] = useState(false);
+  const updating = useUi((state) => state.update !== undefined);
+  const setUpdate = useUi((state) => state.setUpdate);
+  const news = useInterfaceNews().data;
   const status = useQuery({
     queryKey: KEYS.interface,
     queryFn: () => call('interface.status'),
@@ -84,6 +90,13 @@ export function InterfaceView() {
     setGuide(undefined);
   };
   const place = placeOf('interface', t);
+  const { fits } = useFirmware();
+  const fresh = news?.fresh && fits ? news.version : null;
+  const see = useMemo(() => {
+    if (fresh === null) return undefined;
+    return () => void attempt('interface.see', { version: fresh });
+  }, [fresh]);
+  useSeen('interface', see);
 
   return (
     <div className="flex h-full flex-col">
@@ -93,7 +106,7 @@ export function InterfaceView() {
             tone="quiet"
             onClick={() => {
               setGuide(undefined);
-              setUpdating(false);
+              setUpdate(undefined);
               void client.invalidateQueries({ queryKey: KEYS.interface });
             }}
           >
@@ -122,13 +135,8 @@ export function InterfaceView() {
         <Crossfade id={updating ? 'update' : guide ? 'guide' : 'overview'} className="@container min-h-full">
           {updating && (
             <UpdatePage
-              online={status.data?.online?.version ?? null}
-              loading={download.isPending}
-              onLoad={() => {
-                download.mutate();
-              }}
               onCard={() => {
-                setUpdating(false);
+                setUpdate(undefined);
               }}
             />
           )}
@@ -143,6 +151,7 @@ export function InterfaceView() {
             ) : (
               <Overview
                 status={status.data}
+                news={news}
                 loading={download.isPending}
                 onLoad={() => {
                   download.mutate();
@@ -150,7 +159,10 @@ export function InterfaceView() {
                 onWrite={setWriting}
                 onGuide={setGuide}
                 onUpdate={() => {
-                  setUpdating(true);
+                  setUpdate('open');
+                }}
+                onBring={() => {
+                  setUpdate('bringing');
                 }}
               />
             ))}
@@ -173,33 +185,24 @@ export function InterfaceView() {
   );
 }
 
-/** What is known about the camera's firmware from its last time on the cable; nothing when it never was. */
-function useFirmware(): { known: string | undefined; fits: boolean } {
-  const t = useStrings();
-  const camera = useCamera();
-  const last = useLastCamera((state) => state.last);
-  const seen = camera.data ?? last;
-  if (!seen) return { known: undefined, fits: true };
-  return {
-    known: t.interface.camera(seen.model, seen.firmware),
-    fits: seen.model === INTERFACE_FOR.model && seen.firmware === INTERFACE_FOR.firmware,
-  };
-}
-
 function Overview({
   status,
+  news,
   loading,
   onLoad,
   onWrite,
   onGuide,
   onUpdate,
+  onBring,
 }: {
   status: InterfaceStatus;
+  news: InterfaceNewsState | undefined;
   loading: boolean;
   onLoad: () => void;
   onWrite: (card: InterfaceCardView) => void;
   onGuide: (version: string) => void;
   onUpdate: () => void;
+  onBring: () => void;
 }) {
   const t = useStrings();
   const { available, untested, online, installed, cards } = status;
@@ -209,17 +212,29 @@ function Overview({
   /** Ready for the camera: the newest version the app has, or a newer one from elsewhere. */
   const ready = card !== undefined && card.version !== null && (card.version === available || card.ahead);
   const upToDate = available !== null && installed?.version === available && !online;
+  /** The camera does not have it yet. */
+  const version = news?.version ?? null;
 
   return (
     <div className="flex max-w-[880px] flex-col gap-11 page pt-4 pb-14">
-      <header className="flex flex-col gap-1.5">
-        <h2 className="text-lg font-medium text-chalk">
-          {upToDate ? t.interface.upToDate : t.interface.ready(available ?? '')}
-        </h2>
-        <p className="max-w-[60ch] text-md text-dim">
-          {upToDate ? t.interface.nothingToDo : t.interface.intro}
-        </p>
-      </header>
+      {news !== undefined && version !== null && firmware.fits ? (
+        <News
+          news={news}
+          version={version}
+          loading={loading}
+          onBring={onBring}
+          onLoad={online ? onLoad : undefined}
+        />
+      ) : (
+        <header className="flex flex-col gap-1.5">
+          <h2 className="text-lg font-medium text-chalk">
+            {upToDate ? t.interface.upToDate : t.interface.ready(available ?? '')}
+          </h2>
+          <p className="max-w-[60ch] text-md text-dim">
+            {upToDate ? t.interface.nothingToDo : t.interface.intro}
+          </p>
+        </header>
+      )}
 
       <dl className="flex max-w-[620px] flex-col gap-4">
         <VersionPlace
@@ -243,7 +258,7 @@ function Overview({
         <VersionPlace
           label={t.interface.whereApp}
           value={available ?? '–'}
-          current={available !== null}
+          current={available !== null && !online}
           note={
             online
               ? t.interface.released(online.version)
@@ -258,7 +273,7 @@ function Overview({
         <p className="-mt-5 max-w-[72ch] text-base text-dim">{t.interface.untested(untested)}</p>
       )}
 
-      {online && (
+      {online && version === null && (
         <section
           className="flex max-w-[720px] items-center justify-between gap-8"
           aria-label={t.interface.newVersion}
@@ -371,6 +386,53 @@ function Overview({
         </p>
       </section>
     </div>
+  );
+}
+
+/** A version the camera does not have yet: what it brings, and the one button that takes it there. */
+function News({
+  news: { installed, changes },
+  version,
+  loading,
+  onBring,
+  onLoad,
+}: {
+  news: InterfaceNewsState;
+  version: string;
+  loading: boolean;
+  onBring: () => void;
+  /** Fetches it for a card; missing once it is there. */
+  onLoad: (() => void) | undefined;
+}) {
+  const t = useStrings();
+  const byCard = installed !== null && compareVersions(installed, FIRST_RECEIVER) < 0;
+  return (
+    <section className="flex flex-col gap-8" aria-labelledby="interface-news">
+      <header className="flex flex-col gap-1.5">
+        <h2 id="interface-news" className="text-lg font-medium text-chalk">
+          {t.interface.newsTitle(version)}
+        </h2>
+        <p className="max-w-[60ch] text-md text-dim">
+          {installed !== null && t.interface.runsOn(installed)}{' '}
+          {byCard ? t.interface.byCardText : t.interface.bringText}
+        </p>
+      </header>
+      {(!byCard || onLoad) && (
+        <div className="flex flex-wrap gap-3">
+          {!byCard && (
+            <Button tone="primary" onClick={onBring}>
+              {t.interface.bring}
+            </Button>
+          )}
+          {onLoad && (
+            <Button tone={byCard ? 'primary' : 'quiet'} disabled={loading} onClick={onLoad}>
+              {loading ? t.interface.loading : t.interface.forCard}
+            </Button>
+          )}
+        </div>
+      )}
+      {changes.length > 0 && <ChangeList versions={changes} />}
+    </section>
   );
 }
 

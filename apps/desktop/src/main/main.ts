@@ -7,6 +7,7 @@ import {
   BluetoothService,
   CameraService,
   CollectionService,
+  InterfaceNews,
   InterfaceReleases,
   LibraryService,
   simulatedRepository,
@@ -17,11 +18,13 @@ import {
   type CameraPort,
   type CameraStatus,
   type CollectionMemory,
+  type InterfaceMemory,
   type MediaPort,
   type WirelessPort,
 } from '@frs/application';
 import bankJson from '@frs/domain/maps/bank-map.x-e5.json';
 import mapJson from '@frs/domain/maps/fs-map.x-e5.json';
+import changesFile from '../../../../camera/x-e5/changes.json';
 import collectionFile from '../../../../recipes/collection.json';
 import type { AppInfo, AppSettings, EventName, Events, WriteStep } from '../shared/api';
 import { EVENT, LANGUAGE_ARGUMENT } from '../shared/channels';
@@ -34,7 +37,7 @@ import { InterfaceCards } from './interface/cards';
 import { FolderDisks, MacDisks } from './interface/disks';
 import { InterfacePackages } from './interface/packages';
 import { inflateRaw } from './interface/format';
-import { InterfaceService, type InterfaceMemory } from './interface/service';
+import { InterfaceService } from './interface/service';
 import { archiveFetch } from './interface/sim-releases';
 import { CameraUpdate } from './interface/update';
 import { PhotoReader } from './photos';
@@ -196,12 +199,18 @@ function createInterface(packages: InterfacePackages, volumesRoot: string): Inte
       volumesRoot,
       SIMULATOR ? new FolderDisks(SIMULATOR_CARD_LATENCY) : new MacDisks(),
     ),
-    releases: new InterfaceReleases(
-      SIMULATOR ? archiveFetch(process.env.FRS_SIM_RELEASE) : fetch,
-      inflateRaw,
-    ),
-    memory: new JsonSettings<InterfaceMemory>(path.join(userData, 'oberflaeche.json'), {}),
-    now: () => new Date(),
+    news: new InterfaceNews({
+      releases: new InterfaceReleases(
+        SIMULATOR ? archiveFetch(process.env.FRS_SIM_RELEASE) : fetch,
+        inflateRaw,
+      ),
+      store: new JsonSettings<InterfaceMemory>(path.join(userData, 'oberflaeche.json'), {}),
+      clock: { now: () => new Date() },
+      bundled: changesFile,
+      changed: () => {
+        send('interface.changed', {});
+      },
+    }),
     step: (step) => {
       send('interface.step', { step });
     },

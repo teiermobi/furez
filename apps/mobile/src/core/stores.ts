@@ -6,6 +6,8 @@ import type {
   CameraBackup,
   CollectionMemory,
   CollectionStore,
+  InterfaceMemory,
+  InterfaceMemoryStore,
   Journal,
   PendingOperation,
   RecipeStore,
@@ -206,6 +208,34 @@ export class FolderCollection implements CollectionStore {
   }
 
   set(memory: CollectionMemory): Promise<void> {
+    return this.kept.set(memory);
+  }
+}
+
+const interfaceSchema: z.ZodType<InterfaceMemory> = z.object({
+  installed: z.object({ version: z.string(), at: z.string() }).optional().catch(undefined),
+  release: z
+    .object({ version: z.string(), url: z.string(), size: z.number(), sha256: z.string() })
+    .optional()
+    .catch(undefined),
+  checkedAt: z.string().optional().catch(undefined),
+  changes: z.string().optional().catch(undefined),
+  seen: z.string().optional().catch(undefined),
+});
+
+/** What is known about the version on the camera and the newest one. */
+export class FolderInterface implements InterfaceMemoryStore {
+  private readonly kept: Kept<InterfaceMemory>;
+
+  constructor(folder: Folder) {
+    this.kept = new Kept(folder, 'interface.json', interfaceSchema, {});
+  }
+
+  get(): Promise<InterfaceMemory> {
+    return this.kept.get();
+  }
+
+  set(memory: InterfaceMemory): Promise<void> {
     return this.kept.set(memory);
   }
 }

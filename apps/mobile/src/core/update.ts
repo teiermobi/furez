@@ -1,5 +1,5 @@
 import type { UpdateAnswer } from '@frs/domain';
-import { compareVersions } from '@frs/domain';
+import { compareVersions, FIRST_RECEIVER } from '@frs/domain';
 import { ReleaseError } from '@frs/application';
 import type { Strings } from '../i18n/strings';
 
@@ -11,18 +11,24 @@ export interface Offer {
 
 /** What the page about a new version shows. */
 export type UpdatePage =
-  'connect' | 'ask' | 'ready' | 'sending' | 'confirm' | 'writing' | 'written' | 'failed' | 'later';
+  'news' | 'connect' | 'ask' | 'ready' | 'sending' | 'confirm' | 'writing' | 'written' | 'failed' | 'later';
 
 export function updatePage({
   answer,
   connected,
   sending,
+  news,
+  bringing,
 }: {
   answer: UpdateAnswer | undefined;
   connected: boolean;
   sending: boolean;
+  /** There is a public version that the camera does not have, and no file was chosen instead. */
+  news: boolean;
+  /** Somebody wants it on the camera, and it is not on its way yet. */
+  bringing: boolean;
 }): UpdatePage {
-  if (sending) return 'sending';
+  if (sending || (bringing && connected)) return 'sending';
   switch (answer?.state) {
     // Whatever the camera was asked on its screen, it still is when the connection is gone.
     case 'offered':
@@ -33,12 +39,10 @@ export function updatePage({
     case 'later':
       return answer.state;
     default:
+      if (news && !bringing) return 'news';
       return !connected ? 'connect' : answer ? 'ready' : 'ask';
   }
 }
-
-/** The first version that takes the next one without a card. */
-const FIRST_RECEIVER = '1.2.0';
 
 export interface Verdict {
   /** Older than, the same as, or newer than what runs on the camera. */

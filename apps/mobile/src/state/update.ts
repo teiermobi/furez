@@ -1,26 +1,26 @@
 import { openInterface } from '@frs/application';
 import { File } from 'expo-file-system';
 import { create } from 'zustand';
-import { releases } from '../camera/releases';
 import { releaseProblemText, type Offer } from '../core/update';
 import { inflateRaw } from '../core/zlib';
-import { sendUpdate } from './camera';
+import { search, sendUpdate, useCamera } from './camera';
 import { useApp } from './library';
+import { news, useNews } from './news';
 
 interface UpdateState {
-  /** The newest public version. */
-  newest: Offer | undefined;
   /** A test version somebody chose. It goes before the public one. */
   chosen: (Offer & { bytes: Uint8Array }) | undefined;
   /** What the app asks the internet for. */
   busy: 'looking' | 'loading' | undefined;
+  /** Somebody wants the newest version on the camera: it goes there as soon as the camera is found. */
+  bringing: boolean;
   problem: string | undefined;
 }
 
 export const useUpdate = create<UpdateState>(() => ({
-  newest: undefined,
   chosen: undefined,
   busy: undefined,
+  bringing: false,
   problem: undefined,
 }));
 
@@ -46,22 +46,41 @@ async function online<T>(busy: 'looking' | 'loading', work: () => Promise<T>): P
 
 /** Asks GitHub for the newest version, when somebody opens the page. */
 export async function lookForRelease(): Promise<void> {
-  if (update().busy) return;
-  const newest = await online('looking', () => releases.newest());
-  if (newest) set({ newest: { version: newest.version, file: false } });
+  if (!update().busy) await online('looking', () => news.look());
 }
 
-export async function sendOffer(): Promise<void> {
-  const { chosen, newest, busy } = update();
-  if (busy) return;
-  if (chosen) return sendUpdate(chosen.version, chosen.bytes);
-  if (!newest) return;
-  if (fetched?.version !== newest.version) {
-    const bytes = await online('loading', () => releases.fetch());
-    if (!bytes) return;
-    fetched = { version: newest.version, bytes };
+const connected = (): boolean => useCamera.getState().overview?.state.camera != null;
+
+/**
+ * Brings the newest version to the camera in one go: finds the camera, fetches the version, sends it. A camera that has
+ * it already gets nothing. Whatever is missing, the page says it, and its button goes on from there.
+ */
+export async function bringNewest(): Promise<void> {
+  const { newest } = useNews.getState();
+  if (newest === null || update().busy) return;
+  set({ bringing: true, problem: undefined });
+  if (!connected()) await search();
+  if (!connected() || !update().bringing) return;
+  try {
+    if (fetched?.version !== newest) {
+      const found = await online('loading', () => news.download());
+      if (!found || !update().bringing) return;
+      fetched = { version: found.version, bytes: found.files['FUREZ.BIN'] };
+    }
+    await sendUpdate(fetched.version, fetched.bytes, { onlyNewer: true });
+  } finally {
+    set({ bringing: false });
   }
-  await sendUpdate(fetched.version, fetched.bytes);
+}
+
+/** Somebody has left the page, or wants something else. */
+export function bringNothing(): void {
+  set({ bringing: false });
+}
+
+export async function sendChosen(): Promise<void> {
+  const { chosen } = update();
+  if (chosen) await sendUpdate(chosen.version, chosen.bytes);
 }
 
 /** A test version from a file: FUREZ.BIN, or the package of a release. */

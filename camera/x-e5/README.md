@@ -702,6 +702,7 @@ only the first works most of the time.
 | `frames.h`                                    | focus and subject frames over the live picture     |
 | `text.c`, `font.py`, `font.generated.h`       | the type renderer and its outlines                 |
 | `brand.h`, `mark.py`                          | the mark, its outlines and the version             |
+| `changes.json`                                | what is new in each version, as the apps tell it   |
 | `icons.py`, `images.py`, `names.py`           | generators for icons, image numbers and word lists |
 | `core.c`, `core.h`                            | whether the interface is there at all              |
 | `toolkit.h`, `element.h`                      | colours, elements, own texts                       |

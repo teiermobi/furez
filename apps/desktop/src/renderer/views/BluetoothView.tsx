@@ -122,6 +122,8 @@ export function BluetoothView() {
     const reply = await attempt('bluetooth.connect', { id });
     if (!reply.ok) return reply.error;
     setFound(undefined);
+    // Whoever came here to bring a new version to the camera goes on with that.
+    if (useUi.getState().update === 'bringing') useUi.getState().go('interface');
     // The camera may have been changed by hand since the last time.
     client.removeQueries({ queryKey: KEYS.bluetoothSlots });
     if (reply.value !== 'returned') return undefined;

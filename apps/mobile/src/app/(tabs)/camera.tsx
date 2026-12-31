@@ -21,6 +21,7 @@ import {
   useCamera,
 } from '../../state/camera';
 import { recipeOf, useApp, useStrings } from '../../state/library';
+import { useNews } from '../../state/news';
 import { closePhotos, usePhotos } from '../../state/photos';
 import { CameraDrawing, type CameraPart } from '../../ui/CameraDrawing';
 import { HeadWord } from '../../ui/Head';
@@ -84,6 +85,18 @@ function Page({ page }: { page: CameraPage }) {
   const paired = useApp((state) => state.preferences.paired);
   const c = t.camera;
   const connected = overview?.state.camera ?? undefined;
+  const version = useNews((state) => state.version);
+  const news = version !== null && (
+    <Row
+      label={t.update.newsTitle(version)}
+      open
+      leads
+      disabled={work !== undefined}
+      onPress={() => {
+        router.push('/update');
+      }}
+    />
+  );
   const failure = error !== undefined && work === undefined && <Passage warn>{error}</Passage>;
   const stored = backups.length > 0 && (
     <Row
@@ -131,7 +144,18 @@ function Page({ page }: { page: CameraPage }) {
       );
 
     case 'start':
-      return <Guide seen={seen} notes={failure || missed || undefined} stored={stored} />;
+      return (
+        <Guide
+          seen={seen}
+          notes={failure || missed || undefined}
+          stored={
+            <>
+              {news}
+              {stored}
+            </>
+          }
+        />
+      );
 
     case 'switchOn':
       return (
@@ -297,14 +321,16 @@ function Page({ page }: { page: CameraPage }) {
           <Passage>{c.slotsNote}</Passage>
           <View style={styles.apart}>
             {stored}
-            <Row
-              label={t.update.title}
-              leads
-              disabled={work !== undefined}
-              onPress={() => {
-                router.push('/update');
-              }}
-            />
+            {news || (
+              <Row
+                label={t.update.title}
+                leads
+                disabled={work !== undefined}
+                onPress={() => {
+                  router.push('/update');
+                }}
+              />
+            )}
           </View>
           {connected && (
             <Passage>{c.connectedTo(connected.model, connected.firmware.replace(/^0/, ''))}</Passage>

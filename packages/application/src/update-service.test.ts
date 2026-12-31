@@ -118,6 +118,19 @@ describe('an update over the cable', () => {
     expect(offers(camera.calls) - before).toBe(2);
   });
 
+  it('sends nothing to a camera that already has this version or a later one, unless somebody wants just that', async () => {
+    for (const interfaceVersion of ['1.2.1', '1.3.0']) {
+      const { camera, receiver, cable } = setup({ interfaceVersion });
+      const answer = { ok: true, value: { version: interfaceVersion, state: 'none' } };
+      expect(await cable.send(update, { onlyNewer: true })).toMatchObject(answer);
+      // The question alone.
+      expect([offers(camera.calls), receiver.state]).toEqual([1, 'none']);
+      expect(await cable.send(update)).toMatchObject({ ok: true, value: { state: 'offered' } });
+    }
+    const { cable } = setup();
+    expect(await cable.send(update, { onlyNewer: true })).toMatchObject({ value: { state: 'offered' } });
+  });
+
   it('leaves alone what was put off for another file', async () => {
     const { receiver, cable } = setup();
     const other = madeUpInterface({ version: '1.2.2', name: 'FUREZ', program: 24_000, piece: 60_000 });

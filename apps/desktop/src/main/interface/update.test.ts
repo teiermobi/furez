@@ -6,6 +6,7 @@ import {
   BluetoothService,
   CameraService,
   checkPackage,
+  InterfaceNews,
   InterfaceReleases,
   MemoryBackupStore,
   MemoryBluetoothTrust,
@@ -14,16 +15,18 @@ import {
   SimulatedCamera,
   webCryptoHasher,
   type Compressor,
+  type InterfaceMemory,
   type UpdateProgress,
 } from '@frs/application';
 import { madeUpInterface, parseBankMap, parseFsMap } from '@frs/domain';
 import bankJson from '../../../../../packages/domain/maps/bank-map.x-e5.json';
 import mapJson from '../../../../../packages/domain/maps/fs-map.x-e5.json';
+import changesFile from '../../../../../camera/x-e5/changes.json';
 import { InterfaceCards } from './cards';
 import { FolderDisks } from './disks';
 import { inflateRaw } from './format';
 import { InterfacePackages, manifestOf } from './packages';
-import { InterfaceService, type InterfaceMemory } from './service';
+import { InterfaceService } from './service';
 import { archiveFetch } from './sim-releases';
 import { packageFiles, releaseArchive } from './testing';
 import { CameraUpdate } from './update';
@@ -52,7 +55,8 @@ async function setup({
   version = '1.2.1',
   runs = '1.2.0',
   latency = 0,
-}: { version?: string; runs?: string | null; latency?: number } = {}) {
+  online,
+}: { version?: string; runs?: string | null; latency?: number; online?: string } = {}) {
   const found = checkPackage(filesOf(version), version);
   const bundled = path.join(folder, 'bundled', version);
   await mkdir(bundled, { recursive: true });
@@ -94,19 +98,21 @@ async function setup({
     path.join(folder, 'loaded'),
     () => undefined,
   );
+  const archive = online === undefined ? undefined : path.join(folder, `furez-${online}-xe5-1.12.zip`);
+  if (online && archive) await writeFile(archive, releaseArchive(online, filesOf(online)));
   let remembered: InterfaceMemory = {};
   const service = new InterfaceService({
     packages,
     cards: new InterfaceCards(path.join(folder, 'Volumes'), new FolderDisks()),
-    releases: new InterfaceReleases(archiveFetch(undefined), inflateRaw),
-    memory: {
-      get: () => Promise.resolve(remembered),
-      set: (next) => {
-        remembered = next;
-        return Promise.resolve(next);
+    news: new InterfaceNews({
+      releases: new InterfaceReleases(archiveFetch(archive), inflateRaw),
+      store: {
+        get: () => Promise.resolve(remembered),
+        set: (next) => Promise.resolve((remembered = next)),
       },
-    },
-    now: () => new Date('2026-12-30T10:00:00.000Z'),
+      clock: shared.clock,
+      bundled: changesFile,
+    }),
     step: () => undefined,
     log: () => undefined,
   });
@@ -129,7 +135,7 @@ describe('the camera without a card', () => {
     expect(await update.view()).toEqual({
       way: 'cable',
       sending: false,
-      offered: { version: '1.2.1', file: false },
+      offered: { version: '1.2.1', file: false, here: true },
       camera: null,
     });
     expect(await update.ask()).toMatchObject({ value: { camera: { version: '1.2.0', state: 'none' } } });
@@ -148,6 +154,27 @@ describe('the camera without a card', () => {
     expect(await update.ask()).toMatchObject({ value: { camera: { version: '1.2.1', state: 'none' } } });
     expect((await service.status()).installed?.version).toBe('1.2.1');
     expect(log.at(-1)).toMatch(/^Camera update, question \(cable\): 1\.2\.1, none/);
+  });
+
+  it('fetches a newer public version and brings it to the camera in one go', async () => {
+    const { simulator, service, update } = await setup({ version: '1.1.8', online: '1.2.2' });
+    await service.heard('1.2.0');
+    await service.checkOnceADay();
+    expect(await service.news()).toMatchObject({ version: '1.2.2', fresh: true, installed: '1.2.0' });
+    expect((await update.view()).offered).toEqual({ version: '1.2.2', file: false, here: false });
+    expect(await update.send()).toMatchObject({
+      value: { offered: { version: '1.2.2', here: true }, camera: { state: 'offered', ours: true } },
+    });
+    simulator.receiver?.press();
+    simulator.receiver?.restart();
+    // Pressed once more: the camera says that it already has it, and nothing is sent.
+    expect(await update.send()).toMatchObject({ value: { camera: { version: '1.2.2', state: 'none' } } });
+    expect(await service.news()).toMatchObject({ version: null, installed: '1.2.2' });
+  });
+
+  it('never goes back to an older version by itself', async () => {
+    const { update } = await setup({ version: '1.1.8' });
+    expect(await update.send()).toMatchObject({ value: { camera: { version: '1.2.0', state: 'none' } } });
   });
 
   it('goes over Bluetooth while the cable is out, and remembers the page when the link is gone', async () => {
@@ -172,15 +199,15 @@ describe('the camera without a card', () => {
     const { update } = await setup();
     const file = path.join(folder, 'FUREZ.BIN');
     await writeFile(file, madeUpInterface({ version: '1.2.2' }));
-    expect((await update.choose(file)).offered).toEqual({ version: '1.2.2', file: true });
+    expect((await update.choose(file)).offered).toEqual({ version: '1.2.2', file: true, here: true });
     const archive = path.join(folder, 'test.zip');
     await writeFile(archive, releaseArchive('1.2.3', filesOf('1.2.3')));
-    expect((await update.choose(archive)).offered).toEqual({ version: '1.2.3', file: true });
+    expect((await update.choose(archive)).offered).toEqual({ version: '1.2.3', file: true, here: true });
     expect(await update.send()).toMatchObject({ value: { camera: { state: 'offered', ours: true } } });
-    expect((await update.forget()).offered).toEqual({ version: '1.2.1', file: false });
+    expect((await update.forget()).offered).toEqual({ version: '1.2.1', file: false, here: true });
 
     await writeFile(file, 'something else');
     await expect(update.choose(file)).rejects.toThrow('steckt kein FUREZ');
-    expect((await update.view()).offered).toEqual({ version: '1.2.1', file: false });
+    expect((await update.view()).offered).toEqual({ version: '1.2.1', file: false, here: true });
   });
 });

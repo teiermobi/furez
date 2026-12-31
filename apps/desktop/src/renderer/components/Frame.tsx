@@ -3,7 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import type { BluetoothStatus } from '../../shared/api';
 import { call } from '../lib/api';
 import { useStrings } from '../lib/language';
-import { KEYS, useCamera, useCollection, useInfo, useWireless } from '../lib/queries';
+import { useFirmware } from '../lib/firmware';
+import { KEYS, useCamera, useCollection, useInfo, useInterfaceNews, useWireless } from '../lib/queries';
 import { nameOf, PLACE_GROUPS, placeForKey } from '../lib/places';
 import { useRememberCamera } from '../lib/slots';
 import { useUi, type View } from '../lib/store';
@@ -97,17 +98,16 @@ function Place({
   view,
   label,
   active,
-  news = false,
+  news,
   onGo,
 }: {
   view: View;
   label: string;
   active: boolean;
-  /** Something new lies there. */
-  news?: boolean;
+  /** What is new there, in words; the eye gets a dot. */
+  news?: string | undefined;
   onGo: (view: View) => void;
 }) {
-  const { collection } = useStrings();
   return (
     <button
       type="button"
@@ -125,10 +125,10 @@ function Place({
       />
       <span className="flex items-center gap-2">
         {label}
-        {news && (
+        {news !== undefined && (
           <>
             <span aria-hidden className="size-1.5 rounded-full bg-accent" />
-            <span className="sr-only">, {collection.news}</span>
+            <span className="sr-only">, {news}</span>
           </>
         )}
       </span>
@@ -141,7 +141,15 @@ export function Sidebar() {
   const view = useUi((state) => state.view);
   const go = useUi((state) => state.go);
   const here = view === 'bluetooth' ? 'camera' : view;
-  const news = (useCollection().data?.fresh.length ?? 0) > 0;
+  const recipes = useCollection().data;
+  const version = useInterfaceNews().data;
+  const { fits } = useFirmware();
+  const news: Partial<Record<View, string>> = {
+    ...(recipes?.fresh.length ? { collection: t.collection.news } : {}),
+    ...(fits && version?.fresh && version.version !== null
+      ? { interface: t.interface.news(version.version) }
+      : {}),
+  };
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -177,7 +185,7 @@ export function Sidebar() {
                   view={place}
                   label={nameOf(place, t)}
                   active={here === place}
-                  news={place === 'collection' && news}
+                  news={news[place]}
                   onGo={go}
                 />
               ))}

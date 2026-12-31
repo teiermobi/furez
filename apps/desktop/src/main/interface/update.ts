@@ -17,7 +17,7 @@ import type { InterfaceService } from './service';
 
 /*
  * A new FUREZ for the camera without a card: over the cable, or over Bluetooth while the cable is out. What is sent is
- * the newest version this app has, or a file somebody chose. The camera collects it and asks on its own screen; only
+ * the newest version there is, fetched first when this app does not have it yet, or a file somebody chose. The camera collects it and asks on its own screen; only
  * MENU/OK there writes it into its memory.
  */
 
@@ -62,11 +62,16 @@ export class CameraUpdate {
   async view(): Promise<UpdateView> {
     const way = this.busy?.way ?? (await this.way());
     const candidate = await this.candidate();
+    const online = candidate?.file ? undefined : await this.deps.service.online();
     const answer = this.heard;
     return {
       way,
       sending: this.busy?.sending ?? false,
-      offered: candidate ? { version: candidate.version, file: candidate.file } : null,
+      offered: online
+        ? { version: online, file: false, here: false }
+        : candidate
+          ? { version: candidate.version, file: candidate.file, here: true }
+          : null,
       camera: answer
         ? {
             version: answer.version,
@@ -87,10 +92,13 @@ export class CameraUpdate {
     return this.talk('look', (service) => service.look());
   }
 
+  /** Brings the newest version to the camera in one go, or the chosen file whatever the camera runs. */
   async send(): Promise<Result<UpdateView, CameraError>> {
+    if (!this.chosen && (await this.deps.service.online()) !== undefined) await this.deps.service.download();
     const candidate = await this.candidate();
     if (!candidate) throw new InterfaceError(messages.interface.noVersion);
-    return this.talk(`sending ${candidate.version}`, (service) => service.send(candidate.bytes), true);
+    const { version, bytes, file } = candidate;
+    return this.talk(`sending ${version}`, (service) => service.send(bytes, { onlyNewer: !file }), true);
   }
 
   stop(): void {

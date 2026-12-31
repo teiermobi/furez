@@ -18,7 +18,7 @@ const answer = (state: UpdateAnswer['state']): UpdateAnswer => ({
 
 describe('the page about a new version', () => {
   it('asks, offers and sends only with a camera', () => {
-    const page = { answer: undefined, connected: true, sending: false };
+    const page = { answer: undefined, connected: true, sending: false, news: false, bringing: false };
     expect(updatePage({ ...page, connected: false })).toBe('connect');
     expect(updatePage(page)).toBe('ask');
     expect(updatePage({ ...page, answer: answer('none') })).toBe('ready');
@@ -26,10 +26,18 @@ describe('the page about a new version', () => {
     expect(updatePage({ ...page, answer: answer('none'), sending: true })).toBe('sending');
   });
 
+  it('begins with what is new, and goes from there to the camera and on its way', () => {
+    const page = { answer: undefined, connected: false, sending: false, news: true, bringing: false };
+    expect(updatePage(page)).toBe('news');
+    expect(updatePage({ ...page, connected: true, answer: answer('none') })).toBe('news');
+    expect(updatePage({ ...page, bringing: true })).toBe('connect');
+    expect(updatePage({ ...page, bringing: true, connected: true })).toBe('sending');
+  });
+
   it('keeps telling what to do on the camera when the connection is gone', () => {
     for (const connected of [true, false]) {
       const page = (state: UpdateAnswer['state']) =>
-        updatePage({ answer: answer(state), connected, sending: false });
+        updatePage({ answer: answer(state), connected, sending: false, news: true, bringing: false });
       expect((['offered', 'writing', 'written', 'failed', 'later'] as const).map(page)).toEqual([
         'confirm',
         'writing',

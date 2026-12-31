@@ -1,37 +1,39 @@
-import { InterfaceReleases } from '@frs/application';
+import { InterfaceReleases, simulatedChanges, type PackageFile, type ReleaseSource } from '@frs/application';
+import changes from '@frs/changes';
 import { madeUpInterface } from '@frs/domain';
 import { fetch } from 'expo/fetch';
 import { inflateRaw } from '../core/zlib';
 
-/** Where the newest FUREZ for the camera comes from. Nobody is asked before somebody opens the page about it. */
-export interface Releases {
-  newest(): Promise<{ version: string } | undefined>;
-  /** FUREZ.BIN of the version that `newest` found, checked byte for byte. */
-  fetch(): Promise<Uint8Array>;
-}
-
-class PublicReleases implements Releases {
-  private readonly releases = new InterfaceReleases(fetch, inflateRaw);
-  private found: Awaited<ReturnType<InterfaceReleases['newest']>>;
-
-  async newest(): Promise<{ version: string } | undefined> {
-    this.found = await this.releases.newest();
-    return this.found;
-  }
-
-  async fetch(): Promise<Uint8Array> {
-    if (!this.found) throw new Error('nothing to fetch');
-    return (await this.releases.download(this.found)).files['FUREZ.BIN'];
-  }
-}
-
 /** Test builds: one made-up version that runs nowhere, as large as a real one. */
 const SIMULATED = { version: '1.2.1', name: 'FUREZ', program: 24_000, piece: 66_000 };
 
-const simulatedReleases: Releases = {
-  newest: () => Promise.resolve({ version: SIMULATED.version }),
-  fetch: () => Promise.resolve(madeUpInterface(SIMULATED)),
+/** The first look finds what runs on the simulated camera, so that the next version comes as something new. */
+let looks = 0;
+
+const simulatedReleases: ReleaseSource = {
+  newest: () => {
+    looks += 1;
+    return Promise.resolve({
+      version: looks === 1 ? '1.2.0' : SIMULATED.version,
+      url: '',
+      size: 0,
+      sha256: '',
+    });
+  },
+  changes: (version) => Promise.resolve(simulatedChanges(changes, version)),
+  download: ({ version }) => {
+    const none = new Uint8Array(0);
+    const files: Record<PackageFile, Uint8Array> = {
+      'FUREZ.BIN': madeUpInterface(SIMULATED),
+      'FUJIMOD.BIN': none,
+      'marble_init.bin': none,
+    };
+    return Promise.resolve({ version, files });
+  },
 };
 
+/** Where the newest FUREZ for the camera comes from. */
 export const releases =
-  process.env.EXPO_PUBLIC_SIMULATED_COLLECTION === '1' ? simulatedReleases : new PublicReleases();
+  process.env.EXPO_PUBLIC_SIMULATED_COLLECTION === '1'
+    ? simulatedReleases
+    : new InterfaceReleases(fetch, inflateRaw);

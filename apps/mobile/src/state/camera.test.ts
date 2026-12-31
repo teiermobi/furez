@@ -21,6 +21,7 @@ vi.hoisted(() => {
   vi.stubGlobal('__DEV__', true);
 });
 vi.mock('expo', () => ({ requireOptionalNativeModule: () => null }));
+vi.mock('expo/fetch', () => ({ fetch: () => Promise.reject(new Error('offline')) }));
 vi.mock('expo-constants', () => ({ default: {} }));
 vi.mock('expo-crypto', () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock('expo-file-system', () => ({ Paths: { document: { uri: 'file:///documents' } } }));

@@ -25,6 +25,7 @@ import {
   type CustomSlot,
   type ExportFormat,
   type ImportPreview,
+  type InterfaceNewsState,
   type PendingOperation,
   type ShotFormat,
   type Support,
@@ -259,8 +260,8 @@ export interface UpdateView {
   way: 'cable' | 'bluetooth' | null;
   /** A version is on its way to the camera. */
   sending: boolean;
-  /** What would be sent: the newest version of this app, or a `file` that was chosen. */
-  offered: { version: string; file: boolean } | null;
+  /** What would be sent: the newest version, or a `file` that was chosen. Not `here`: it is fetched first. */
+  offered: { version: string; file: boolean; here: boolean } | null;
   /** What the camera said last; null before it was asked. `ours`: it speaks of the version that is offered here. */
   camera: { version: string; state: UpdateState; ours: boolean } | null;
 }
@@ -283,6 +284,7 @@ export const slotTargetSchema = z.enum(['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7'
 export type SlotTarget = z.infer<typeof slotTargetSchema>;
 
 const id = z.string().min(1).max(100);
+const interfaceVersion = z.string().regex(/^\d{1,2}\.\d{1,2}\.\d{1,2}$/);
 const shotFormats = z
   .array(z.enum(['raw', 'jpeg', 'heif', 'tiff', 'movie']))
   .min(1)
@@ -375,9 +377,11 @@ export const INPUTS = {
   'bluetooth.dismiss': z.object({ operationId: id }),
   'interface.status': z.undefined(),
   'interface.check': z.undefined(),
+  'interface.news': z.undefined(),
+  'interface.see': z.object({ version: interfaceVersion }),
   'interface.download': z.undefined(),
   'interface.write': z.object({ card: z.string().min(1).max(300) }),
-  'interface.confirm': z.object({ version: z.string().regex(/^\d{1,2}\.\d{1,2}\.\d{1,2}$/) }),
+  'interface.confirm': z.object({ version: interfaceVersion }),
   'update.status': z.undefined(),
   'update.ask': z.undefined(),
   'update.send': z.undefined(),
@@ -453,6 +457,8 @@ export interface Outputs {
   'bluetooth.dismiss': true;
   'interface.status': InterfaceStatus;
   'interface.check': InterfaceStatus;
+  'interface.news': InterfaceNewsState;
+  'interface.see': true;
   'interface.download': InterfaceStatus;
   /** `ejected` is false when everything is on the card but macOS did not let go of it. */
   'interface.write': { version: string; ejected: boolean; kept: number };
@@ -487,6 +493,8 @@ export interface Events {
   'wireless.changed': WirelessView;
   /** Where the trial or a way back over Bluetooth stands; a recipe reports through write.step. */
   'bluetooth.step': { step: BluetoothStep };
+  /** Something else is known about the version on the camera, or about the newest one. */
+  'interface.changed': Record<string, never>;
   /** What is being done with the card while the interface goes on it. */
   'interface.step': { step: InterfaceStep };
   /** Bytes of a new version on their way to the camera. */

@@ -7,8 +7,18 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 import { judge, updatePage, type UpdatePage } from '../core/update';
 import { askVersion, forgetError, lookAtUpdate, search, stopUpdate, useCamera } from '../state/camera';
 import { tell, useStrings } from '../state/library';
-import { chooseFile, lookForRelease, putFileAway, sendOffer, useUpdate } from '../state/update';
+import { news, useNews } from '../state/news';
+import {
+  bringNewest,
+  bringNothing,
+  chooseFile,
+  lookForRelease,
+  putFileAway,
+  sendChosen,
+  useUpdate,
+} from '../state/update';
 import { CameraDrawing } from '../ui/CameraDrawing';
+import { Changes } from '../ui/Changes';
 import { Button } from '../ui/Press';
 import { Progress } from '../ui/Progress';
 import { Passage, Row } from '../ui/Row';
@@ -28,13 +38,27 @@ const AWAKE = 'update';
 export default function Update() {
   const { work, update, overview, share } = useCamera();
   const loading = useUpdate((state) => state.busy === 'loading');
+  const bringing = useUpdate((state) => state.bringing);
+  const chosen = useUpdate((state) => state.chosen !== undefined);
+  const offered = useNews((state) => state.version !== null);
   const connected = overview?.state.camera != null;
-  const page = updatePage({ answer: update, connected, sending: share !== undefined || loading });
+  const page = updatePage({
+    answer: update,
+    connected,
+    sending: share !== undefined || loading,
+    news: offered && !chosen,
+    bringing,
+  });
   const running = work === 'update' || loading;
   useWatch();
   useEffect(() => {
     forgetError();
     void lookForRelease();
+    return () => {
+      bringNothing();
+      const { fresh, version } = useNews.getState();
+      if (fresh && version !== null) void news.see(version);
+    };
   }, []);
   useEffect(() => {
     if (!running) return;
@@ -57,7 +81,8 @@ function Page({ page, connected }: { page: UpdatePage; connected: boolean }) {
   const t = useStrings();
   const u = t.update;
   const { work, error, found, update, sent, share = 0, powerCycle, pressOk } = useCamera();
-  const { newest, chosen, busy, problem } = useUpdate();
+  const { chosen, busy, problem, bringing } = useUpdate();
+  const { version: offered, installed, changes, newest } = useNews();
   const [stopping, setStopping] = useState(false);
   const working = work !== undefined;
   const runs = update?.version ?? '';
@@ -80,7 +105,39 @@ function Page({ page, connected }: { page: UpdatePage; connected: boolean }) {
     />
   );
 
+  const pick = async (): Promise<void> => {
+    const picked = await getDocumentAsync({ type: '*/*', copyToCacheDirectory: true });
+    const [asset] = picked.assets ?? [];
+    if (asset) await chooseFile(asset.uri);
+  };
+
   switch (page) {
+    case 'news':
+      return (
+        <Screen
+          back
+          title={u.newsTitle(offered ?? '')}
+          foot={
+            <>
+              <Button
+                label={u.bring}
+                disabled={working}
+                onPress={() => {
+                  forgetError();
+                  void bringNewest();
+                }}
+              />
+              <Button kind="quiet" label={u.choose} disabled={working} onPress={() => void pick()} />
+            </>
+          }
+        >
+          <Text>{[installed === null ? '' : u.runsOn(installed), u.newsText].join(' ').trim()}</Text>
+          {problem !== undefined && <Passage warn>{problem}</Passage>}
+          {failure}
+          <Changes versions={changes} />
+        </Screen>
+      );
+
     case 'connect':
       return (
         <Screen
@@ -88,10 +145,14 @@ function Page({ page, connected }: { page: UpdatePage; connected: boolean }) {
           title={t.camera.onTitle}
           picture={<CameraDrawing part="switch" />}
           foot={
-            <Button label={connectOr(t.camera.search)} disabled={working} onPress={() => void search()} />
+            <Button
+              label={connectOr(t.camera.search)}
+              disabled={working}
+              onPress={() => void (bringing ? bringNewest() : search())}
+            />
           }
         >
-          <Text>{t.camera.onHint}</Text>
+          <Text>{bringing ? `${t.camera.onHint} ${u.goesOn}` : t.camera.onHint}</Text>
           {failure}
           {missed}
         </Screen>
@@ -112,14 +173,9 @@ function Page({ page, connected }: { page: UpdatePage; connected: boolean }) {
       );
 
     case 'ready': {
-      const offer = chosen ?? newest;
+      const offer = chosen ?? (newest === null ? undefined : { version: newest, file: false });
       const verdict = offer && judge(offer, runs);
       const sendable = offer !== undefined && verdict?.sendable === true;
-      const pick = async (): Promise<void> => {
-        const picked = await getDocumentAsync({ type: '*/*', copyToCacheDirectory: true });
-        const [asset] = picked.assets ?? [];
-        if (asset) await chooseFile(asset.uri);
-      };
       return (
         <Screen
           back
@@ -131,7 +187,7 @@ function Page({ page, connected }: { page: UpdatePage; connected: boolean }) {
                   label={u.send(offer.version)}
                   onPress={() => {
                     forgetError();
-                    void sendOffer();
+                    void sendChosen();
                   }}
                 />
               )}
@@ -188,6 +244,7 @@ function Page({ page, connected }: { page: UpdatePage; connected: boolean }) {
                 disabled={stopping}
                 onPress={() => {
                   setStopping(true);
+                  bringNothing();
                   stopUpdate();
                 }}
               />

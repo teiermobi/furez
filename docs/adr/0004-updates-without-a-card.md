@@ -29,8 +29,17 @@ firmware and can look at the file at that moment.
   writing. The app looks when somebody says that the camera shows "Installed", or when it is connected again.
 - The newest version comes from the releases of this repository, checked against the published checksums. A test version
   can be taken from a file. No app holds a key or a token.
-- The logic is in `packages/domain` (`interface-file.ts`, `interface-update.ts`) and `packages/application`
-  (`update-service.ts`, `interface-release.ts`), the same for both apps. The simulated camera has a receiver that can lose
+- **The apps look for a new version once a day** and mark it with a dot. What they load is the list of releases and
+  `camera/x-e5/changes.json`, as it was in the source of that version; nothing about the person or the camera is sent. The
+  version itself is loaded when somebody wants it on the camera.
+- One press then does all of it: find the camera, load, check, send. A camera that already runs this version or a later one
+  says so in its first answer and gets nothing. Only a file somebody chose can bring back an older version.
+- Which version runs on the camera is known from its answers, or from what somebody confirmed. An app that knows nothing
+  about the camera marks only what comes out after its own first look.
+- Nothing goes to another model or another firmware: both apps check that before the first part. Once the Mac app has seen
+  such a camera on the cable, it does not mark new versions either.
+- The logic is in `packages/domain` (`interface-file.ts`, `interface-update.ts`, `changes.ts`) and `packages/application`
+  (`update-service.ts`, `interface-release.ts`, `interface-news.ts`), the same for both apps. The simulated camera has a receiver that can lose
   parts, refuse and fail.
 
 ## The format

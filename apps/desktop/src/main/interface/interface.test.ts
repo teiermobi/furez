@@ -19,21 +19,24 @@ import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   checkPackage,
+  InterfaceNews,
   InterfaceReleases,
   interfaceVersion,
   newestRelease,
   openInterface,
   readZip,
   unpackRelease,
+  type InterfaceMemory,
   type InterfaceRelease,
 } from '@frs/application';
 import { compareVersions, isVersion, madeUpInterface } from '@frs/domain';
+import changesFile from '../../../../../camera/x-e5/changes.json';
 import type { InterfaceStep } from '../../shared/api';
 import { InterfaceCards } from './cards';
 import { FolderDisks, MacDisks, parseDiskInfo, type DiskInfo, type Disks } from './disks';
 import { inflateRaw, readsExfat, sha256 } from './format';
 import { InterfacePackages, manifestOf } from './packages';
-import { InterfaceService, type InterfaceMemory } from './service';
+import { InterfaceService } from './service';
 import { archiveFetch } from './sim-releases';
 import { furezFile, namedFile, packageFiles, releaseArchive, zipOf } from './testing';
 
@@ -186,6 +189,16 @@ describe('packages', () => {
     await expect(packages.load('1.1.8')).rejects.toThrow('noch an keiner Kamera geprüft');
     await packages.keep(checkPackage(packageFiles('1.1.8'), '1.1.8'));
     expect([await packages.versions(), await packages.untested()]).toEqual([['1.1.8', '1.1.7'], undefined]);
+  });
+});
+
+describe('what is new', () => {
+  it('is written down for the version in the source, before that goes out', async () => {
+    const source = await readFile(
+      path.resolve(import.meta.dirname, '../../../../../camera/x-e5/brand.h'),
+      'utf8',
+    );
+    expect(changesFile.versions[0]?.version).toBe(/INTERFACE_VERSION "([\d.]+)"/.exec(source)?.[1]);
   });
 });
 
@@ -452,9 +465,12 @@ describe('the service', () => {
           () => undefined,
         ),
         cards,
-        releases: new InterfaceReleases(archiveFetch(archive), inflateRaw),
-        memory: { get: () => Promise.resolve(memory), set: (next) => Promise.resolve((memory = next)) },
-        now: () => new Date('2026-12-29T10:00:00Z'),
+        news: new InterfaceNews({
+          releases: new InterfaceReleases(archiveFetch(archive), inflateRaw),
+          store: { get: () => Promise.resolve(memory), set: (next) => Promise.resolve((memory = next)) },
+          clock: { now: () => new Date('2026-12-29T10:00:00Z') },
+          bundled: changesFile,
+        }),
         step: (step) => steps.push(step),
         log: () => undefined,
       }),

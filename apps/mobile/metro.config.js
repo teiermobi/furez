@@ -12,6 +12,7 @@ const SHARED = {
   '@frs/domain': path.join(packages, 'domain/src/index.ts'),
   '@frs/application': path.join(packages, 'application/src/index.ts'),
   '@frs/collection': path.resolve(__dirname, '../../recipes/collection.json'),
+  '@frs/changes': path.resolve(__dirname, '../../camera/x-e5/changes.json'),
 };
 const MAPS = '@frs/domain/maps/';
 
@@ -20,6 +21,7 @@ config.watchFolders = [
   path.join(packages, 'domain'),
   path.join(packages, 'application'),
   path.dirname(SHARED['@frs/collection']),
+  path.dirname(SHARED['@frs/changes']),
 ];
 
 config.resolver.resolveRequest = (context, name, platform) => {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { collectionAdvice, takenFromCollection, type CollectionEntry, type Recipe } from '@frs/domain';
 import { Choice } from '../components/Choice';
@@ -10,24 +10,21 @@ import { useLanguage, useStrings } from '../lib/language';
 import { SCENES, type SceneId } from '../lib/photo';
 import { placeOf } from '../lib/places';
 import { KEYS, useCollection, useRecipes } from '../lib/queries';
+import { useSeen } from '../lib/seen';
 import { useUi } from '../lib/store';
 
-/** Whoever leaves the collection has seen what is new in it. React mounts twice while developing: only the end counts. */
-let leaving: ReturnType<typeof setTimeout> | undefined;
-
-function useSeen(fresh: readonly string[] | undefined): void {
+/** Whoever leaves the collection has seen what is new in it. */
+function useSeenRecipes(fresh: readonly string[] | undefined): void {
   const client = useQueryClient();
-  useEffect(() => {
-    clearTimeout(leaving);
-    if (!fresh?.length) return;
+  const see = useMemo(() => {
+    if (!fresh?.length) return undefined;
     return () => {
-      leaving = setTimeout(() => {
-        void attempt('collection.see', { ids: [...fresh] }).then(() =>
-          client.invalidateQueries({ queryKey: KEYS.collection }),
-        );
-      }, 0);
+      void attempt('collection.see', { ids: [...fresh] }).then(() =>
+        client.invalidateQueries({ queryKey: KEYS.collection }),
+      );
     };
   }, [fresh, client]);
+  useSeen('collection', see);
 }
 
 /** The recipes of FUREZ, to take from: a list, and the chosen one large. */
@@ -39,7 +36,7 @@ export function CollectionView() {
   const own = useRecipes().data;
   const taken = takenFromCollection(own ?? []);
   const [chosen, choose] = useState<string>();
-  useSeen(fresh);
+  useSeenRecipes(fresh);
   const all = sections?.flatMap(({ recipes }) => recipes) ?? [];
   const shown = all.find(({ id }) => id === chosen) ?? all[0];
   return (

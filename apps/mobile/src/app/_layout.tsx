@@ -11,6 +11,7 @@ import { getReady } from '../look/photos';
 import { takeCamera } from '../state/camera';
 import { lookForNews } from '../state/collection';
 import { followLanguage, start, useApp } from '../state/library';
+import { lookForVersion } from '../state/news';
 import { usePhotos } from '../state/photos';
 import { NoticeBar } from '../ui/NoticeBar';
 import { COLOR, FADE_MS } from '../ui/theme';
@@ -32,13 +33,16 @@ export default function Root() {
       .then(() => {
         setReady(true);
         void lookForNews();
+        void lookForVersion();
         return takeCamera(useApp.getState().preferences.simulated);
       });
     const awake = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
       followLanguage();
       // In the camera's Wi-Fi there is no internet, and nothing shall come between its photos.
-      if (usePhotos.getState().stage === 'closed') void lookForNews();
+      if (usePhotos.getState().stage !== 'closed') return;
+      void lookForNews();
+      void lookForVersion();
     });
     return () => {
       awake.remove();

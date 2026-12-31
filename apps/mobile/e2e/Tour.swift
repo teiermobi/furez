@@ -1064,10 +1064,25 @@ final class Tour: XCTestCase {
     _ = find(say("Probe starten", "Start trial"), 30)
   }
 
-  /// A new interface for the camera: asked, sent, confirmed on the camera, and after off and on it runs.
+  /// A new interface for the camera: marked, read about, brought there with one tap, confirmed on the camera, and after
+  /// off and on it runs.
   func testUpdate() {
     begin()
     simulate()
+    let news = say("FUREZ 1.2.1 ist da", "FUREZ 1.2.1 is out")
+    let place = find("\(say("Kamera", "Camera")), \(news)")
+    settle()
+    shot("neu-punkt")
+    place.tap()
+    settle()
+    shot("neu-ohne-kamera")
+    row(news).tap()
+    _ = find(say("Auf die Kamera spielen", "Put it on the camera"))
+    settle()
+    shot("neu-seite")
+    find(say("Zurück", "Back")).tap()
+    settle()
+    XCTAssertFalse(app.descendants(matching: .any)["\(say("Kamera", "Camera")), \(news)"].exists)
     find(say("Fotos", "Photos")).tap()
     settle()
     pair()
@@ -1087,7 +1102,7 @@ final class Tour: XCTestCase {
     ask.tap()
     settle()
     shot("update-fragt")
-    let send = find(say("FUREZ 1.2.1 senden", "Send FUREZ 1.2.1"), 30)
+    let send = find(say("Auf die Kamera spielen", "Put it on the camera"), 30)
     settle()
     shot("update-angebot")
     send.tap()

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { compareVersions } from '@frs/domain';
+import { compareVersions, FIRST_RECEIVER } from '@frs/domain';
 import type { AppError, Events, UpdateView } from '../../shared/api';
 import { say } from '../../shared/i18n';
 import { CameraScreen } from '../components/CameraScreen';
@@ -21,8 +21,6 @@ import { VersionPlace } from '../components/VersionPlace';
 
 /** So often the page looks whether a camera has come. */
 const VIEW_POLL_MS = 2000;
-/** The first version that takes the next one without a card. */
-const FIRST_RECEIVER = '1.2.0';
 
 type Asking = 'update.ask' | 'update.look' | 'update.send' | 'update.choose' | 'update.forget';
 type Moment =
@@ -43,21 +41,11 @@ function momentOf({ way, sending, camera }: UpdateView, asking: Asking | undefin
   }
 }
 
-export function UpdatePage({
-  online,
-  loading,
-  onLoad,
-  onCard,
-}: {
-  /** A public version newer than the one in the app. */
-  online: string | null;
-  loading: boolean;
-  onLoad: () => void;
-  onCard: () => void;
-}) {
+export function UpdatePage({ onCard }: { onCard: () => void }) {
   const t = useStrings();
   const client = useQueryClient();
   const toast = useUi((state) => state.toast);
+  const bringing = useUi((state) => state.update === 'bringing');
   const [asking, setAsking] = useState<Asking>();
   const [problem, setProblem] = useState<{ during: Asking; error: AppError }>();
   const status = useQuery({
@@ -100,6 +88,24 @@ export function UpdatePage({
     if (back && onItsPage) void run('update.look');
   }, [way, onItsPage, run]);
 
+  // Somebody wants the newest version on the camera: it goes there as soon as the camera can be reached, once.
+  const reachable = way !== null && way !== undefined;
+  useEffect(() => {
+    if (!bringing || !reachable) return;
+    let left = false;
+    // What the page knows can be from before the camera was taken away.
+    void attempt('update.status').then((now) => {
+      if (left || !now.ok) return;
+      keep(now.value);
+      if (now.value.way === null) return;
+      useUi.getState().setUpdate('open');
+      void run('update.send');
+    });
+    return () => {
+      left = true;
+    };
+  }, [bringing, reachable, run, keep]);
+
   if (!view || !moment)
     return status.isError ? <p className="page pt-4 text-base text-warn">{errorText(status.error)}</p> : null;
 
@@ -114,18 +120,11 @@ export function UpdatePage({
         {problem ? (
           <Problem {...problem} onRetry={() => void run(problem.during)} onCard={onCard} />
         ) : moment === 'connect' ? (
-          <Connect />
+          <Connect bringing={bringing} />
         ) : moment === 'ask' ? (
           <Ask asking={asking === 'update.ask'} view={view} onAsk={() => void run('update.ask')} />
         ) : moment === 'ready' ? (
-          <Ready
-            view={view}
-            asking={asking}
-            run={(channel) => void run(channel)}
-            online={online}
-            loading={loading}
-            onLoad={onLoad}
-          />
+          <Ready view={view} asking={asking} run={(channel) => void run(channel)} />
         ) : moment === 'sending' ? (
           <Sending />
         ) : (
@@ -151,12 +150,14 @@ function Heading({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function Connect() {
+function Connect({ bringing }: { bringing: boolean }) {
   const t = useStrings();
   const go = useUi((state) => state.go);
   return (
     <div className="flex flex-col gap-6">
-      <Heading title={t.update.connect}>{t.update.connectText}</Heading>
+      <Heading title={t.update.connect}>
+        {t.update.connectText} {bringing && t.update.goesOn}
+      </Heading>
       <Button
         className="self-start"
         onClick={() => {
@@ -201,52 +202,41 @@ function Ready({
   view: { way, offered, camera },
   asking,
   run,
-  online,
-  loading,
-  onLoad,
 }: {
   view: UpdateView;
   asking: Asking | undefined;
   run: (channel: Asking) => void;
-  online: string | null;
-  loading: boolean;
-  onLoad: () => void;
 }) {
   const t = useStrings();
   const runs = camera?.version ?? '';
   const step = offered ? compareVersions(offered.version, runs) : 0;
-  const toLoad = online !== null && !offered?.file && compareVersions(online, runs) > 0 ? online : undefined;
-  // A version of the app only ever goes forward; whoever chose a file knows what for.
-  const toSend = offered && !toLoad && (step > 0 || offered.file) ? offered : undefined;
-  const [title, text] = toLoad
-    ? [t.interface.isThere(toLoad), t.update.loadText]
-    : toSend
-      ? [t.update.ready(toSend.version), t.update.promise]
-      : [
-          t.update.current(runs),
-          offered && step < 0 ? t.update.aheadText(offered.version) : t.update.currentText,
-        ];
+  // The newest version only ever goes forward; whoever chose a file knows what for.
+  const toSend = offered && (step > 0 || offered.file) ? offered : undefined;
   return (
     <div className="flex flex-col gap-9">
-      <Heading title={title}>{text}</Heading>
+      <Heading title={toSend ? t.update.ready(toSend.version) : t.update.current(runs)}>
+        {toSend
+          ? t.update.promise
+          : offered && step < 0
+            ? t.update.aheadText(offered.version)
+            : t.update.currentText}
+      </Heading>
       <dl className="flex max-w-[620px] flex-col gap-4">
         <VersionPlace
           label={t.interface.whereCamera}
           value={runs}
           note={way ? t.update.ways[way] : ''}
-          current={!toSend && !toLoad}
+          current={!toSend}
         />
-        {toLoad ? (
-          <VersionPlace label={t.interface.newVersion} value={toLoad} note={t.update.notLoaded} current />
-        ) : (
-          offered && (
-            <VersionPlace
-              label={offered.file ? t.update.fromFile : t.interface.whereApp}
-              value={offered.version}
-              note={offered.file ? t.update.fromFileNote : t.update.checked}
-              current={toSend !== undefined && step >= 0}
-            />
-          )
+        {offered && (
+          <VersionPlace
+            label={
+              offered.file ? t.update.fromFile : offered.here ? t.interface.whereApp : t.interface.newVersion
+            }
+            value={offered.version}
+            note={offered.file ? t.update.fromFileNote : offered.here ? t.update.checked : t.update.notLoaded}
+            current={toSend !== undefined && step >= 0}
+          />
         )}
       </dl>
       {offered?.file && step <= 0 && (
@@ -257,11 +247,6 @@ function Ready({
       )}
       {toSend && way && <Note>{t.update.durations[way]}</Note>}
       <div className="flex flex-wrap gap-3">
-        {toLoad && (
-          <Button tone="primary" disabled={loading} onClick={onLoad}>
-            {loading ? t.interface.loading : t.interface.load(toLoad)}
-          </Button>
-        )}
         {toSend && (
           <Button
             tone="primary"
@@ -274,8 +259,8 @@ function Ready({
           </Button>
         )}
         <Button
-          tone={toSend || toLoad ? 'quiet' : 'plain'}
-          disabled={asking !== undefined || loading}
+          tone={toSend ? 'quiet' : 'plain'}
+          disabled={asking !== undefined}
           onClick={() => {
             run(offered?.file ? 'update.forget' : 'update.choose');
           }}
