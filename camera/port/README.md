@@ -104,8 +104,9 @@ this up first, in this order:
 ### Ten firmwares
 
 Measured with the sources of version 1.2, on 31 December 2026. As far as we know,
-nobody has started the interface on any of them but the X-E5. Film dial means that
-the menu of that firmware has the film dial's settings FS1 to FS3.
+nobody has started the interface on a real camera other than the X-E5. On the
+X-T50 it ran [in the emulator](#first-try-the-x-t50). Film dial means that the menu
+of that firmware has the film dial's settings FS1 to FS3.
 
 | Camera and firmware | Places that fit | Need a person | Groups of templates that differ, of 125 | Free memory, 1.2 needs 72 KB | Film dial |
 | ------------------- | --------------: | ------------: | --------------------------------------: | ---------------------------: | --------- |
@@ -124,6 +125,35 @@ The **X-T30 III** is the nearest. It has the same start-up code as the X-E5, a
 film dial and just enough memory. In the last four the firmware is laid out
 differently in memory, and about half of the functions that can be compared have
 changed.
+
+### First try: the X-T50
+
+On 31 December 2026 version 1.2 ran on the X-T50 1.32 in FujiMod's emulator: live
+view, information display, both menus, quick menu and the choice of the focus
+area. [`walk.py`](../walk/) compared 1026 keys in the full menu with Fujifilm's.
+1018 of them lead to the same place, the other eight are in the movie menu and in
+My Menu. The walks through Image, Focus and Setup ran out of time before their end.
+
+**It is an experiment, not a port.** Every open place got the best candidate of
+the report, not a decision of a person. The sources for it are not in this
+repository, and we offer no card for this camera. The viewfinder, the upright
+camera, movies, photos in playback, updates from an app and a start from the card
+were not tried.
+
+What it took beside the addresses, as a list of what to look at on other cameras:
+
+- **Numbers for our own texts.** This firmware refuses every number above
+  `0x13de`. 32 instructions in its drawing code hold that limit. They are at the
+  same places as the ones with `0x1431` on the X-E5 and had to be raised.
+- **The size of the screen.** It has 960 x 640 dots instead of 720 x 480
+  (`SCREEN_W` and `SCREEN_H` in `toolkit.h`).
+- **The end of the first part of the menu** (`hook_end_page`,
+  `hook_end_category`). The X-E5 has two small functions for that check. Here they
+  are built into ten others, and each call needs the hook. Without it the camera
+  hangs as soon as Setup opens.
+- **The bar in the live view** is ten lines higher (`photo.h`).
+- **Room.** The drawing code did not fit into its 128 KB. One table moved to the
+  free memory, of which this camera has plenty.
 
 ### Room for version 1.2
 
