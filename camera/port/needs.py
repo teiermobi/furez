@@ -1000,6 +1000,10 @@ class Collector:
         for address, word, name, link in build.LOADED:
             put("address", address, name, "loaded", f"{name}: {comments.get(name, '')}")
             put("word", word, name, "loaded call" if link else "loaded", at=address)
+        for address, word, _ in build.LIMITS:
+            use = "settings_pieces: how large a piece over Bluetooth may be"
+            put("address", address, "settings_pieces", "instruction", use)
+            put("word", word, "settings_pieces", "instruction", at=address)
         for address, target, name, _ in build.POINTERS:
             if name == "root_items":
                 put(

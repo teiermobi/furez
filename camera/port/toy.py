@@ -581,6 +581,7 @@ def interface(directory: pathlib.Path, toy: Toy, at: dict[str, int]) -> None:
             CALLS = [({at["f20"] + 8:#x}, {at["f30"]:#x}, "hook_motion")]
             LOADED = [({at["m9"]:#x}, 0xA9BE7BFD, "hook_module", False), ({at["m5"] + 8:#x}, {bl(at["m5"] + 8, at["m9"]):#x}, "hook_overlay", True)]
             POINTERS = []
+            LIMITS = []
             PALETTES = ({at["palette"]:#x},)
             COLORS = [(5, 0x{5:02X}{250:02X}{2:02X}, 0xC9A86A)]
             FIRMWARE_ID = b"toy-1"

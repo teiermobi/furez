@@ -3,6 +3,18 @@
   "schemaVersion": 1,
   "versions": [
     {
+      "version": "1.2.4",
+      "changes": [
+        {
+          "title": { "de": "Updates gehen schneller", "en": "Faster updates" },
+          "text": {
+            "de": "Die Kamera nimmt über Bluetooth doppelt so große Stücke an. Das nächste Update ist damit etwa in der halben Zeit übertragen. Dafür braucht es auch die neue App.",
+            "en": "Over Bluetooth the camera takes pieces twice as large. The next update is sent in about half the time. It takes the new app as well."
+          }
+        }
+      ]
+    },
+    {
       "version": "1.2.3",
       "changes": [
         {

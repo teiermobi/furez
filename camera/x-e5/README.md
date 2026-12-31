@@ -270,6 +270,13 @@ Over Bluetooth this has run on a camera several times since 2026-12-31. An updat
 the cable has not. In the emulator the parts were handed to the firmware's own import,
 because its USB port and its Bluetooth do not work there.
 
+Bluetooth carries a file in pieces, and the camera confirms each one. Fujifilm's firmware
+has room for 240 bytes in a piece and refuses more than 120. Since version 1.2.4 the
+interface changes that one number (`LIMITS` in `build.py`), and the apps send pieces of
+up to 234 bytes to a camera that runs it; with what surrounds them, these just fit into
+one packet. That was checked with Fujifilm's own code for these pieces, taken from the
+memory image and run by itself, and not yet on a camera.
+
 While the menu is open, a phone that asks for the settings hears "not now" and asks
 again (`menu_in_use()`). Up to version 1.2.2 the firmware said yes: a list that was
 being opened then waited about two seconds until the phone had everything, and after that
@@ -532,9 +539,9 @@ own. Every other page behind the simple menu was measured as well: 40 to 70 ms, 
 to 120 where the firmware applies each choice at once, for example the stabilizer,
 which is the same in Fujifilm's menu.
 
-**Not tested on a camera:** version 1.2.3 in its final form, an update over the cable, a full
-session of shooting or recording, every single page of the menu, and other lenses
-than the owner's. The camera ran in
+**Not tested on a camera:** versions 1.2.3 and 1.2.4 in their final form, an update
+over the cable, a full session of shooting or recording, every single page of the menu,
+and other lenses than the owner's. The camera ran in
 German; the emulator also in English and with single pages in Spanish, Chinese
 and Arabic. The remaining languages are untested. Do not rely on this for
 photographs that matter.
