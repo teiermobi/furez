@@ -14,7 +14,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { mixedAt } from '../core/dial';
 import { LARGE_TEXT, lightFor, SMALL_TEXT } from './legible';
 import { LOOK_SHADER } from './shader';
-import { LOOK_SIZE, lookUniforms, rowsOf } from './uniforms';
+import { LOOK_SIZE, lookUniforms, rowsOf, STILL } from './uniforms';
 
 /** The same Skia the phone draws with, on the processor: every colour the shader makes is held against the domain. */
 const require = createRequire(import.meta.url);
@@ -130,6 +130,14 @@ const CLOSE = 2.5 / 255;
 describe('the shader', () => {
   it('takes as many numbers as a recipe gives', () => {
     expect(lookUniforms(recipe({}))).toHaveLength(LOOK_SIZE);
+  });
+
+  it('gets as many as it reads from the small photos in the lists: they draw nothing with one too many', () => {
+    const effect = kit.RuntimeEffect.Make(LOOK_SHADER)!;
+    const last = effect.getUniform(effect.getUniformCount() - 1);
+    expect(LOOK_SIZE + STILL.length).toBe(last.slot + last.columns * last.rows);
+    // The photo as it is: all of its light, no turn, nothing plain, no names.
+    expect(STILL).toEqual([1, 1, 1, 0, 0, 0, 0, 0, 0]);
   });
 
   it('gets its numbers without any recipe too: too few of them end the app', () => {
