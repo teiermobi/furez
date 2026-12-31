@@ -810,8 +810,8 @@ export const de = {
     lookAgain: 'Nachsehen',
     writing: 'Die Kamera schreibt',
     writingText: 'Kamera nicht ausschalten und nichts drücken, bis „Eingebaut“ dasteht.',
-    written: 'Eingebaut',
-    writtenText: 'Schalte die Kamera aus und wieder ein. Dann läuft die neue Version.',
+    written: 'Jetzt aus- und einschalten',
+    writtenText: 'Die neue Version ist eingebaut. Sie läuft erst, wenn die Kamera neu gestartet ist.',
     failed: 'Die Kamera konnte nicht schreiben',
     failedText:
       'Lass sie an und drücke an ihr noch einmal MENU/OK. Hilft das nicht, geht es mit der SD-Karte.',
@@ -827,8 +827,9 @@ export const de = {
       text: 'Schreibt in den Speicher der Kamera. Akku voll?',
       later: 'Später',
       written: 'Eingebaut',
-      writtenText: 'Kamera aus- und einschalten, dann ist sie da.',
-      close: 'Weiter zur Kamera',
+      writtenLine: 'Jetzt aus- und einschalten',
+      writtenText: (name: string) => `${name} läuft erst, wenn die Kamera neu gestartet ist.`,
+      close: 'Später',
     },
   },
   // The words on the camera's own display are the ones of its installer, camera/x-e5/install/install.c.

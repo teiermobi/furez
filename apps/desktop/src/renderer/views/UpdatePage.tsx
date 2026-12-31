@@ -381,8 +381,8 @@ function OnTheCamera({
           words
           done
           title={screen.written}
-          {...(version ? { line: `FUREZ ${version}` } : {})}
-          text={screen.writtenText}
+          line={screen.writtenLine}
+          text={screen.writtenText(version ? `FUREZ ${version}` : 'FUREZ')}
           keys={[{ key: 'MENU/OK', does: screen.close, main: true }]}
         />
       )}

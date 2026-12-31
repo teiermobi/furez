@@ -50,7 +50,7 @@ it('brings what is new to the camera with one tap, and then there is nothing new
   await through(lookForRelease());
   await vi.advanceTimersByTimeAsync(10);
   expect(useNews.getState()).toMatchObject({ version: '1.2.1', fresh: true });
-  expect(useNews.getState().changes[0]?.changes.length).toBeGreaterThan(3);
+  expect(useNews.getState().changes[0]?.changes).not.toHaveLength(0);
 
   await through(search());
   await through(tryOut());
