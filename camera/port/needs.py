@@ -5,6 +5,7 @@
 There is no list to keep up to date: the sources are read each time. A number counts as an address if it lies where the
 firmware has its memory and is written as one (seven digits, or behind a cast to a pointer). The numbers of texts,
 images, screens and rows of the menu look like any other number, so the place where they stand decides (NUMBERS below).
+Numbers that only stand inside of a function of the firmware are known by their name in our sources (INSIDE).
 What fits nowhere is counted and named, not passed over in silence.
 """
 
@@ -16,13 +17,15 @@ import json
 import pathlib
 import re
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from types import ModuleType
 from typing import NamedTuple
 
 HERE = pathlib.Path(__file__).resolve().parent
 INTERFACE = HERE.parent / "x-e5"
 LOWEST, HIGHEST = 0x1000000, 0x10000000  # seven digits: an address of the firmware
+# The feature of what only the cards need that write to the flash. They are for one firmware and never built for another.
+INSTALLER = "install in the flash"
 
 # The feature of a file; one that is not named here counts under its own name.
 FEATURES = {
@@ -31,10 +34,14 @@ FEATURES = {
     "busy.h": "saving and cleaning",
     "bye.h": "goodbye",
     "change.h": "transitions",
+    "core.c": "memory",
+    "core.h": "drawing",
     "element.h": "drawing",
     "fade.h": "transitions",
     "film.h": "start picture and film simulations",
+    "focus_area.h": "focus area",
     "frames.h": "focus frame",
+    "grid.h": "access points",
     "icons.py": "icons",
     "images.py": "icons",
     "info.h": "information display",
@@ -45,23 +52,25 @@ FEATURES = {
     "menu.json": "simple menu",
     "menu.py": "simple menu",
     "movie.h": "movie display",
+    "movie_list.h": "movie display",
     "names.json": "words",
+    "parts.py": "update from an app",
     "photo.h": "photo screen",
     "playback.h": "playback",
     "quick.h": "quick menu",
+    "receive.c": "update from an app",
+    "receive.h": "update from an app",
     "simple.h": "simple menu",
     "sliders.h": "value pages",
     "start.h": "start page",
     "text.c": "type",
     "toolkit.h": "drawing",
     "unpack.c": "memory",
+    "update.h": "update from an app",
     "values.h": "words",
     "wheels.h": "wheels",
-    "install/cards.py": "install in the flash",
-    "install/install.c": "install in the flash",
-    "install/start.S": "install in the flash",
-    "install/starter.S": "install in the flash",
-    "install/stub.S": "install in the flash",
+    "install/flash.h": "update from an app",
+    "install/page.h": "update from an app",
 }
 # The feature of a hook (build.py), by a part of its symbol
 HOOKS = {
@@ -88,9 +97,8 @@ HOOKS = {
     "origin": "simple menu",
     "search": "simple menu",
     "root_items": "simple menu",
-    "FREE_AREA": "memory",
-    "RESIDENT_END": "memory",
-    "UNPACKED": "memory",
+    "grid": "access points",
+    "settings": "update from an app",
     "PROGRAM": "small card",
     "MODULE": "small card",
     "OVERLAY": "small card",
@@ -121,6 +129,8 @@ NUMBERS = {
     ],
     "text": [
         r"\b(?:TEXT|LINES)\(@",
+        r"\btext\s*[=!]=\s*@",
+        r"\bline_element\([^()]*(?:, |: )@",
         r"\bwhat\s*==\s*@",
         r"\blabel\s*(?:!=|-)\s*@",
         r"\.(?:title|label)\s*=\s*@",
@@ -134,36 +144,82 @@ NUMBERS = {
     ],
     "free text": [
         r"->image\s*(?:<|>=)\s*@",
-        r"\bid\s*==\s*@",
+        r"\bid\)?\s*[=!]=\s*@",
         r"return\s+@\s*\+\s*tn",
         r"_LABEL @",
     ],
     "count of images": [r"\b[bi]\s*(?:<|>=)\s*@"],
     "page form": [r"->kind\s*[=!]=\s*@", r"->more\[0\]\s*[=!]=\s*@"],
-    "screen": [r"\bSCENE_\w+ @", r"\bscene\s*==\s*@", r"\bSCENE\s*==\s*@"],
+    "screen": [
+        r"\bSCENE_\w+ @",
+        r"\bscene\s*==\s*@",
+        r"\bSCENE\s*==\s*@",
+        r"\(scene\) - @(?=u? < \d)",
+    ],
     "setting": [r"\b(?:read_setting|write_setting|SETTING)\(@", r"_SETTING @"],
     "item": [r"_(?:CATEGORY|ITEM) @", r"\{@,\s*(?:&menu_pages|PAGE|\w+_PAGE)"],
     "page": [r"number\s*\?\s*@", r"\.number\s*\?\s*@"],
     "key": [
-        r"\bt\s*(?:[=!<>]=|<|>)\s*@",
+        r"\b(?:t|key)\s*(?:[=!<>]=|<|>)\s*@",
         r"\b(?:press|tab_key|send_step)\((?:[^()]*[?:] )?@",
         r"\btab_key\(t == \d+ \? @",
         r"\bstep = t == @",
         r"\bpending\s*[=!]=\s*@",
-        r"#define BACK @",
+        r"#define (?:BACK|\w+_KEY) @",
         r"\bqueue\[queued\+\+\] = @",
+        # each of several, and behind a call as well: `press(!a ? 62 : b(c) ? 60 : 64)`
+        r"\bpress\([^;?]*\? @",
+        r"\bpress\([^;]*\? @(?= :)",
+        r"\bpress\([^;]*: @(?=\))",
+        r"\bm\[0\] [=!]= @",
+        r"\bpressed - @(?= < \d)",
     ],
     "element type": [r"\btype\s*(?:[=!]=|=)\s*@", r"\bt\s*[=!]=\s*@"],
 }
 SHORT = ("key", "element type", "page form")  # these are written as one or two digits
-# What the variable `t` is, by the last place that gives it a value
-MEANING = re.compile(
-    r"(?P<type>\bt = \(?e->type|\bint t = \(e->type|\bint t,)|(?P<key>\bt = ev\b|\bu32 t\)|\bt = queue)|(?P<other>\b(?:u32|int|char\*|u16\*|u8\*|s32|s64) t\b)"
-)
+# What the variables `t` and `key` are, by the last place that gives them a value
+MEANING = {
+    "t": re.compile(
+        r"(?P<type>\bt = \(?e->type|\bint t = \(e->type|\bint t,)|(?P<key>\bt = ev\b|\bu32 t\)|\bt = queue)|(?P<other>\b(?:u32|int|char\*|u16\*|u8\*|s32|s64) t\b)"
+    ),
+    "key": re.compile(r"(?P<key>\bkey = event\b)|(?P<other>\bkey = )"),
+}
 # From here on a number is not a text of the firmware, and not an image.
 FEWEST_TEXTS, FEWEST_IMAGES = 0x1300, 0x1200
 ARROWS = range(0x2190, 0x2200)  # letters
 FOLLOWING = 4  # numbers that have to follow a base such as `0x95d + i` if the sources do not say how many
+# Numbers that stand nowhere but inside of a function of the firmware, by their name in our sources: that function, or a
+# #define with its address
+CHOOSER = 0x1450878  # gives the number of a set of type for a language (room.py)
+INSIDE: dict[str, str | int] = {
+    "LEAST_SIZE": "check_settings",
+    "SUM_AT": "check_settings",
+    "SUMMED": "check_settings",
+    "GRID_STRING": "TEXT",
+    "TRADITIONAL_CHINESE": CHOOSER,
+}
+# Places in a settings file. It begins this many bytes behind the beginning of the settings in memory
+IN_THE_FILE = {"ANSWER_AT": "SETTINGS"}
+FILE_BEGINS = 8
+# Numbers from here on at the top of a Python file have to be known. These belong to ourselves, or to the cards alone
+LARGE = 0x10000
+OURS = (
+    "COLORS",
+    "UNPACKED_SIZE",
+    "SLOT_SIZE",
+    "COPY_SIZE",
+    "PIECE_MARK",
+    "BLOCK_MARK",
+    "STORE_MARK",
+    "NAME_MARK",
+    "PART_MARK",
+    "ANSWER_MARK",
+    "LARGEST",
+    "HOOK",
+    "STUB",
+    "BLOCK",
+    "STORE",
+)
 WORDS = ("menu", "tile", "info", "text")  # names.json: lists of names from a number on
 HINTS = ("german_hints", "english_hints")
 OTHER_WORDS = ("functions", "german", "german_text")
@@ -219,9 +275,11 @@ class Source:
     def use(self, at: int) -> str:
         """The name in a #define, the comment behind the line, or the line itself."""
         number, _ = self.place(at)
-        line = self.line(number)
+        line = first = self.line(number)
+        while number > 1 and (before := self.line(number - 1)).endswith("\\"):
+            number, first = number - 1, before
         words = []
-        if found := re.match(r"\s*#define (\w+)", line):
+        if found := re.match(r"\s*#define (\w+)", first):
             words.append(found[1])
         elif found := re.match(
             r"\s*(?:static |extern )*(?:const |volatile )*\w+ [*]*(\w+)\(", line
@@ -229,7 +287,7 @@ class Source:
             words.append(found[1] + "()")
         if "//" in line:
             words.append(line.split("//", 1)[1].strip())
-        else:
+        elif "#define" not in first:  # what follows that is something else
             block = self.block(at)
             if "//" in block:
                 words.append(block.split("//", 1)[1].split("\n")[0].strip())
@@ -269,6 +327,7 @@ class Collector:
         # small numbers whose meaning is not known
         self.unclear: list[tuple[str, int, str]] = []
         self.constants: dict[str, int] = {}  # addresses by the name of their #define
+        self.macros: dict[str, int] = {}  # the same for functions and pointers
         self.homes: dict[str, str] = {}  # the file in which a function is defined
         self.groups: list[Group] = []
         self.seen: set[tuple[str, int]] = set()  # numbers that are done, by their place
@@ -277,11 +336,18 @@ class Collector:
     def run(self) -> "Collector":
         paths = [
             path
-            for pattern in ("*.h", "*.c", "install/*.c")
+            for pattern in ("*.h", "*.c", "install/*.h", "install/*.c")
             for path in sorted(self.directory.glob(pattern))
             if ".generated." not in path.name
         ]
         sources = [Source(self.name(path), path.read_text()) for path in paths]
+        # what lies beside the installer but is a part of the interface as well
+        self.shared = {
+            f"install/{name}"
+            for source in sources
+            if not source.name.startswith("install/")
+            for name in re.findall(r'#include "install/(\w+\.h)"', source.text)
+        }
         for source in sources:
             for found in re.finditer(
                 r"^(?:static |inline )*[\w ]+[ *](\w+)\([^;{]*\)\s*\{",
@@ -291,8 +357,14 @@ class Collector:
                 self.homes.setdefault(found[1], source.name)
             for found in re.finditer(rf"#define (\w+) ({HEX})\b", source.code):
                 self.constants.setdefault(found[1], number(found[2]))
+            for found in re.finditer(
+                r"#define (\w+)[^\n]*?\)(0x[0-9a-f]{7})\b", source.code
+            ):
+                self.macros.setdefault(found[1], number(found[2]))
+        self.macros |= self.constants
         for source in sources:
             self.addresses(source)
+            self.inside(source)
             self.numbers(source, sources)
             self.element_groups(source)
         self.python()
@@ -306,9 +378,15 @@ class Collector:
     def name(self, path: pathlib.Path) -> str:
         return path.relative_to(self.directory).as_posix()
 
+    def feature_of(self, name: str) -> str:
+        """Of a file."""
+        if name.startswith("install/") and name not in self.shared:
+            return INSTALLER
+        return FEATURES.get(name, name)
+
     def feature(self, source: Source, at: int) -> str:
         """That of the file; in the big dispatch of menu.c that of the function that takes the part over."""
-        own = FEATURES.get(source.name, source.name)
+        own = self.feature_of(source.name)
         if source.name != "menu.c":
             return own
         code = Source.block(source, at)
@@ -366,7 +444,7 @@ class Collector:
                 )
             before = code[max(0, found.start() - 40) : found.start()]
             bound = re.search(
-                r"\w+ (?:<|>|<=|>=) (?:\([\w!]+ \? (?:0x\w+ : )?)?$", before
+                r"[\w)] (?:<|>|<=|>=) (?:\([\w!]+ \? (?:0x\w+ : )?)?$", before
             )
             window = re.search(r"[\w)] - $", before)
             limit = re.match(rf"\s*<\s*({HEX})", code[end:]) if window else None
@@ -379,6 +457,7 @@ class Collector:
                 if steps
                 else ""
             )
+            self.seen.add((source.name, found.start()))
             self.add(
                 source,
                 found.start(),
@@ -422,17 +501,37 @@ class Collector:
                 role="window end",
                 at=base,
             )
-        # a named base plus a number: a field of that structure
-        for found in re.finditer(r"\b([A-Z_]{5,}) \+ (\d+|0x[0-9a-fA-F]+)\b", code):
+        # a named base plus a number, or plus one of two: a field of that structure
+        for found in re.finditer(
+            rf"\b([A-Z_]{{5,}}) \+ (?:({HEX}|\d+)\b|\(\w+ \? ({HEX}) : ({HEX})\))", code
+        ):
+            base = self.constants.get(found[1], 0)
+            if not LOWEST <= base < HIGHEST:
+                continue
+            for group in (2, 3, 4):
+                if found[group]:
+                    self.seen.add((source.name, found.start(group)))
+                    self.add(
+                        source,
+                        found.start(group),
+                        found.end(group),
+                        "address",
+                        base + number(found[group]),
+                        role="field",
+                        at=base,
+                    )
+        # a named base that is taken away: how much of what lies behind it is meant
+        for found in re.finditer(rf"\b\w+(?:\[\d\])? - ([A-Z_]+) < ({HEX})\b", code):
             base = self.constants.get(found[1], 0)
             if LOWEST <= base < HIGHEST:
+                self.seen.add((source.name, found.start(2)))
                 self.add(
                     source,
                     found.start(2),
                     found.end(2),
                     "address",
                     base + number(found[2]),
-                    role="field",
+                    role="length",
                     at=base,
                 )
 
@@ -449,7 +548,10 @@ class Collector:
     def element_groups(self, source: Source) -> None:
         """Two values where the viewfinder has its own templates: `a >= (finder ? 0x... : 0x...)`."""
         one = rf"(?:\(\w+ \? )?({HEX})(?: : ({HEX})\))?"
-        for found in re.finditer(rf"\ba >= {one} && a < {one}", source.code):
+        name = r"(?:\ba|\(a\))"
+        for found in re.finditer(
+            rf"{name} >= {one}\)? && \(?{name} < {one}", source.code
+        ):
             first, second, end, other_end = (
                 number(value) if value else 0 for value in found.groups()
             )
@@ -466,6 +568,36 @@ class Collector:
             line, _ = source.place(found.start())
             feature = self.feature(source, found.start())
             self.groups.append(Group(start, start + size, source.name, line, feature))
+
+    def inside(self, source: Source) -> None:
+        """Numbers that only a function of the firmware knows, and places in a settings file."""
+        for name, home in INSIDE.items():
+            at = home if isinstance(home, int) else self.macros.get(home, 0)
+            for found in re.finditer(rf"#define {name} ({HEX}|\d+)\b", source.code):
+                self.seen.add((source.name, found.start(1)))
+                value = number(found[1])
+                self.add(source, *found.span(1), "constant", value, at=at)
+        for name, home in IN_THE_FILE.items():
+            for found in re.finditer(rf"#define {name} ({HEX}|\d+)\b", source.code):
+                base = self.constants[home]
+                value = base + FILE_BEGINS + number(found[1])
+                self.seen.add((source.name, found.start(1)))
+                self.add(
+                    source,
+                    *found.span(1),
+                    "address",
+                    value,
+                    role="in the file",
+                    at=base,
+                )
+        # behind a pointer of the firmware: the functions that use this pointer have the number, too
+        for macro in re.finditer(
+            r"#define (\w+) \(\*\([^()]*\*[^()]*\*\)(0x[0-9a-f]{7})\)", source.code
+        ):
+            for found in re.finditer(rf"\b{macro[1]}(?: \+ |\[)({HEX})\b", source.code):
+                self.seen.add((source.name, found.start(1)))
+                value, at = number(found[1]), number(macro[2])
+                self.add(source, *found.span(1), "constant", value, at=at)
 
     def add(
         self,
@@ -499,15 +631,15 @@ class Collector:
         """Small numbers by the place where they stand."""
         code = source.code
         spots: dict[int, tuple[int, str]] = {}  # start: end, kind
-        literal = r"(0x[0-9a-fA-F]{2,4}|\d{2,3})\b(?!UL)"
+        literal = r"(0x[0-9a-fA-F]{2,4}|\d{2,3})(?=u?\b)(?!UL)"
         for kind, patterns in NUMBERS.items():
             for pattern in patterns:
                 digits = r"(\d{1,2})\b" if kind in SHORT else literal
                 for found in re.finditer(pattern.replace("@", digits), code):
                     if (
                         kind in SHORT
-                        and re.match(r"t\b|step = t", found[0])
-                        and self.meaning(code, found.start()) != kind
+                        and (variable := re.match(r"(?:step = )?(t|key)\b", found[0]))
+                        and self.meaning(code, found.start(), variable[1]) != kind
                     ):
                         continue
                     spots.setdefault(found.start(1), (found.end(1), kind))
@@ -573,7 +705,7 @@ class Collector:
             )
             first, last, how = (
                 spans.get(start, (0, 0, ""))
-                if kind in ("image", "text")
+                if kind in ("image", "text", "screen", "key")
                 else (0, 0, "")
             )
             if how == "range end":
@@ -586,9 +718,9 @@ class Collector:
         self.leftover(source, spots)
 
     @staticmethod
-    def meaning(code: str, at: int) -> str:
-        """Whether the variable `t` holds a key or the type of an element here."""
-        given = list(MEANING.finditer(code, max(0, at - 6000), at + 3))
+    def meaning(code: str, at: int, variable: str) -> str:
+        """Whether the variable holds a key or the type of an element here."""
+        given = list(MEANING[variable].finditer(code, max(0, at - 6000), at + 3))
         last = given[-1] if given else None
         return (
             {"type": "element type", "key": "key"}.get(last.lastgroup or "", "")
@@ -660,6 +792,22 @@ class Collector:
             if match.start(1) in spots:
                 found[match.start(1)] = first, last, "range"
                 whole.append((first, last))
+        for match in re.finditer(r"(?:\(scene\)|\bpressed) - (\d+)u? < (\d+)\b", code):
+            first = number(match[1])
+            found[match.start(1)] = first, first + number(match[2]) - 1, "range"
+        for match in re.finditer(r"\((t|key) < (\d+) \|\| \1 > (\d+)\)", code):
+            first, last = number(match[2]), number(match[3])
+            found[match.start(2)] = first, last, "range"
+            found[match.start(3)] = first, last, "range end"
+        # `n = id - FIRST;` and then `n > 3`
+        for match in re.finditer(
+            r"\b(\w+) = \w+ - ([A-Z_]+);[^{}]*?\b\1 > (\d+)\b", code
+        ):
+            for macro in re.finditer(
+                rf"#define {match[2]} (0xff00[0-9a-f]{{4}})\b", code
+            ):
+                first = number(macro[1]) & 0xFFFF
+                found[macro.start(1)] = first, first + number(match[3]), "range"
         self.last_bits(source, sources, found)
         for match in re.finditer(
             rf"(?<!\* )\b({HEX}) \+ (?:\(\w+\) ?)?[a-z_]\w*(?: - ({HEX}))?", code
@@ -732,16 +880,18 @@ class Collector:
 
     def not_clear(self, source: Source, at: int, what: str) -> None:
         line, _ = source.place(at)
-        self.unclear.append((
-            source.name,
-            line,
-            f"{what} in {source.line(line).strip()[:80]}",
-        ))
+        self.unclear.append(
+            (
+                source.name,
+                line,
+                f"{what} in {source.line(line).strip()[:80]}",
+            )
+        )
 
     def leftover(self, source: Source, spots: dict[int, tuple[int, str]]) -> None:
-        """Numbers of two to four digits that no pattern knows. Letters, bits and sizes are known by their form."""
-        for found in re.finditer(r"\b0x[0-9a-fA-F]{3,4}\b", source.code):
-            value = number(found[0])
+        """Numbers of three to five digits that no pattern knows. Letters, bits and sizes are known by their form."""
+        for found in re.finditer(r"\b(0x[0-9a-fA-F]{3,5})[uUlL]*\b", source.code):
+            value = number(found[1])
             before = source.code[max(0, found.start() - 14) : found.start()]
             if re.search(r"(?:\+ |UL \+ |- |[*] )$", before) or re.search(
                 r"0x21, $|&& c == $", before
@@ -754,6 +904,7 @@ class Collector:
                 or is_mask(value)
                 or value & (value - 1) == 0
                 or value % 0x100 == 0
+                or 0x10100 < value < 0x10200  # our own versions, 1.1.1 and on
             ):
                 continue
             if 0xE000 <= value < 0xFA00 or value in (
@@ -795,10 +946,18 @@ class Collector:
                 comments[found[1]] = found[2]
 
         def put(
-            kind: str, value: int, name: str, role: str, use: str = "", at: int = 0
+            kind: str,
+            value: int,
+            name: str,
+            role: str,
+            use: str = "",
+            at: int = 0,
+            last: int = 0,
+            within: str = "",
+            feature: str = "",
         ) -> None:
-            line, column, length = places.take(value)
-            feature = next(
+            line, column, length = places.take(value, within)
+            feature = feature or next(
                 (feature for part, feature in HOOKS.items() if part in name), "drawing"
             )
             self.needs.append(
@@ -811,11 +970,13 @@ class Collector:
                     length,
                     use or name,
                     feature,
-                    at=at,
-                    role=role,
+                    last,
+                    at,
+                    role,
                 )
             )
 
+        self.memory(build, put)
         for name, address in build.CONTINUE.items():
             put("address", address, name, "continue")
         for address, word, name in build.ENTRIES:
@@ -865,7 +1026,7 @@ class Collector:
             )
         for number_, *stock, _ in build.COLORS:
             for place, color in enumerate(stock):
-                line, column, length = places.take(color)
+                line, column, length = places.take(color, "COLORS")
                 self.needs.append(
                     Need(
                         "colour",
@@ -891,30 +1052,55 @@ class Collector:
             put(
                 "address", part.stop, name, "part end", f"{name}: a part of the program"
             )
-        put(
-            "address",
-            build.FREE_AREA,
-            "FREE_AREA",
-            "free",
-            "FREE_AREA: memory that the firmware does not use",
-        )
-        put("address", build.FREE_AREA_END, "FREE_AREA_END", "free", "FREE_AREA_END")
-        put(
-            "address",
-            build.RESIDENT_END,
-            "RESIDENT_END",
-            "free",
-            "RESIDENT_END: end of what the small card may use",
-        )
-        put(
-            "address",
-            build.UNPACKED,
-            "UNPACKED",
-            "picture",
-            "UNPACKED: place of a picture that is never shown",
-        )
+        self.unknown("build.py", places)
         self.menu_tables(menu)
+        self.parts_of_an_update()
         self.pictures()
+
+    @staticmethod
+    def memory(build: ModuleType, put: Callable[..., None]) -> None:
+        """build.py: where the interface lies in the memory of the camera, and how it gets the place behind the type."""
+        for name, use in (
+            ("FREE_AREA", "memory that the firmware does not use"),
+            ("FREE_AREA_END", "end of what the core and the words may use"),
+            ("KEY_LOG", "log of a --log build, at the end of the free area"),
+            ("RESIDENT_END", "end of what the small card may use"),
+        ):
+            put(
+                "address",
+                getattr(build, name),
+                name,
+                "free",
+                f"{name}: {use}",
+                within=name,
+                feature="memory",
+            )
+        blocks = build.FONT_BLOCKS
+        use = "how many blocks of 128 KB the largest set of type has"
+        name = "FONT_BLOCKS"
+        put("address", blocks["address"], name, "type table", f"{name}: {use}", feature="memory")  # fmt: skip
+        put("type blocks", blocks["old"], name, "", f"{name}: {use}", blocks["address"], within=name, feature="memory")  # fmt: skip
+        for name, size, use in (
+            ("SLOT", build.SLOT_SIZE, "the packed second piece"),
+            ("COPY0", build.COPY_SIZE, "an update from an app, while it arrives"),
+            ("UNPACKED", build.UNPACKED_SIZE, "the unpacked drawing code, type and icons"),
+        ):  # fmt: skip
+            address = getattr(build, name)
+            put(
+                "address",
+                address,
+                name,
+                "type memory",
+                f"{name}: {use}",
+                last=address + size,
+                within=name,
+                feature="memory",
+            )
+
+    def unknown(self, name: str, places: "Literals") -> None:
+        """Large numbers at the top of a Python file that nobody has asked for."""
+        for line, value in places.left(OURS):
+            self.unclear.append((name, line, f"{value:#x} at the top of the file"))
 
     def menu_tables(self, menu: ModuleType) -> None:
         places = Literals((self.directory / "menu.py").read_text())
@@ -939,6 +1125,9 @@ class Collector:
         put(
             "address", menu.ROOT, "ROOT: the page whose rows are the categories", "page"
         )
+        use = "the rows of that page"
+        put("field", menu.ROOT_ITEMS, f"ROOT_ITEMS: {use}", "items", menu.ROOT)
+        put("field", menu.ROOT_WORDS, f"ROOT_WORDS: size of {use}", "size", menu.ROOT)
         put("address", menu.SETUP, "SETUP: the page of that name", "page")
         for name, page in menu.PAGES.items():
             if page.address != menu.SETUP:
@@ -970,6 +1159,35 @@ class Collector:
             "BY_ENTRY: table that leads from an entry to a page",
             "table",
         )
+        self.unknown("menu.py", places)
+
+    def parts_of_an_update(self) -> None:
+        """parts.py makes the files that receive.c reads, so it has the same numbers."""
+        path = self.directory / "parts.py"
+        if not path.exists():
+            return
+        places = Literals(path.read_text())
+        rows = [
+            ("constant", value, name, home, "")
+            for name, home in INSIDE.items()
+            for value in places.of(name)
+            if value
+        ]
+        rows += [
+            ("address", value, name, home, "in the file")
+            for name, home in IN_THE_FILE.items()
+            for value in places.of(name)
+        ]
+        for kind, value, name, home, role in rows:
+            line, column, length = places.take(value, name)
+            at = home if isinstance(home, int) else self.macros[home]
+            if role:
+                value += at + FILE_BEGINS
+            use, feature = f"{name}, as in receive.c", FEATURES[path.name]
+            self.needs.append(
+                Need(kind, value, path.name, line, column, length, use, feature, at=at, role=role)
+            )  # fmt: skip
+        self.unknown(path.name, places)
 
     def pictures(self) -> None:
         """images.py: C inside of Python, and the pictures of the firmware that ours replace."""
@@ -1025,6 +1243,7 @@ class Collector:
                 )
             )
         drawn = Literals((self.directory / "icons.py").read_text())
+        self.unknown("images.py", places)
         for name, (_, numbers) in icons.ICONS.items():
             for value in numbers:
                 line, column, length = drawn.take(value)
@@ -1045,40 +1264,37 @@ class Collector:
         text = (self.directory / "interface.ld").read_text()
         source = Source("interface.ld", text)
         for found in re.finditer(rf"(?:\. = |<= )({HEX})", source.code):
-            value = number(found[1])
-            inside = self.build.FREE_AREA <= value < self.build.RESIDENT_END
-            self.add(
-                source,
-                found.start(1),
-                found.end(1),
-                "address",
-                value,
-                role="free" if inside else "picture",
-            )
+            self.add(source, *found.span(1), "address", number(found[1]), role="free")
 
     def cards(self) -> None:
-        """install/cards.py: what the installer expects of the start-up code in the flash."""
+        """install/cards.py: what the installer expects of the start-up code in the flash. Some of it is in build.py."""
         name = "install/cards.py"
         if not (self.directory / name).exists():
             return  # an interface that is only started from a card
         (cards,) = self.load("cards")
-        places = Literals((self.directory / name).read_text())
+        files = {
+            file: Literals((self.directory / file).read_text())
+            for file in (name, "build.py")
+        }
         size = cards.COPY_SIZE
 
         def put(
             kind: str, value: int, use: str, role: str, at: int = 0, last: int = 0
         ) -> None:
-            line, column, length = places.take(value)
+            file, line, column, length = name, 0, 0, 0
+            for one, places in files.items():
+                if not line:
+                    file, (line, column, length) = one, places.take(value)
             self.needs.append(
                 Need(
                     kind,
                     value,
-                    name,
+                    file if line else name,
                     line,
                     column,
                     length,
                     use,
-                    FEATURES[name],
+                    INSTALLER,
                     last,
                     at,
                     role,
@@ -1224,30 +1440,66 @@ class Literals:
         self.places: dict[int, list[tuple[int, int, int]]] = collections.defaultdict(
             list
         )
-        self.names = {}
-        for node in ast.walk(ast.parse(text)):
+        # by the name that gets it: beginning and end of an expression at the top of the file
+        self.names: dict[str, tuple[tuple[int, int], tuple[int, int]]] = {}
+        tree = ast.parse(text)
+        for node in ast.walk(tree):
             if isinstance(node, ast.Constant) and type(node.value) is int:
-                self.places[node.value].append((
-                    node.lineno,
-                    node.col_offset,
-                    (node.end_col_offset or 0) - node.col_offset,
-                ))
-            elif isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
-                self.names[node.targets[0].id] = node.lineno
+                self.places[node.value].append(
+                    (
+                        node.lineno,
+                        node.col_offset,
+                        (node.end_col_offset or 0) - node.col_offset,
+                    )
+                )
+        for node in tree.body:
+            if not isinstance(node, ast.Assign):
+                continue
+            targets, value = node.targets[0], node.value
+            pairs = [(targets, value)]
+            if isinstance(targets, ast.Tuple) and isinstance(value, ast.Tuple):
+                pairs = list(zip(targets.elts, value.elts, strict=True))
+            for target, one in pairs:
+                if isinstance(target, ast.Name):
+                    end = one.end_lineno or 0, one.end_col_offset or 0
+                    self.names[target.id] = (one.lineno, one.col_offset), end
         for places in self.places.values():
             places.sort()
-        self.last: dict[int, tuple[int, int, int]] = {}
+        self.last: dict[tuple[int, str], tuple[int, int, int]] = {}
 
-    def take(self, value: int) -> tuple[int, int, int]:
-        """The last one stands for all further uses, which are not written again (length 0)."""
-        if self.places[value]:
-            self.last[value] = self.places[value].pop(0)
-            return self.last[value]
-        line, column, _ = self.last.get(value, (0, 0, 0))
+    def inside(self, place: tuple[int, int, int], name: str) -> bool:
+        first, end = self.names.get(name, ((0, 0), (0, 0)))
+        return first <= place[:2] < end
+
+    def take(self, value: int, name: str = "") -> tuple[int, int, int]:
+        """The next one, or the next in what `name` gets. The last one stands for all further uses, which are not
+        written again (length 0)."""
+        for place in self.places[value]:
+            if not name or self.inside(place, name):
+                self.places[value].remove(place)
+                self.last[value, name] = place
+                return place
+        line, column, _ = self.last.get((value, name), (0, 0, 0))
         return line, column, 0
 
+    def of(self, name: str) -> list[int]:
+        """The numbers in what a name gets."""
+        rows = [(place, value) for value, places in self.places.items() for place in places]  # fmt: skip
+        return [value for place, value in sorted(rows) if self.inside(place, name)]
+
+    def left(self, names: tuple[str, ...]) -> list[tuple[int, int]]:
+        """Large numbers at the top of the file that nobody took, but for those of these names."""
+        return sorted(
+            (place[0], value)
+            for value, places in self.places.items()
+            for place in places
+            if value >= LARGE
+            and any(self.inside(place, name) for name in self.names)
+            and not any(self.inside(place, name) for name in names)
+        )
+
     def line_of(self, name: str) -> int:
-        return self.names.get(name, 0)
+        return self.names.get(name, ((0, 0), (0, 0)))[0][0]
 
 
 class Strings:

@@ -25,7 +25,6 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "x-e5")]
 
 import build  # noqa: E402
-
 import check  # noqa: E402
 import needs  # noqa: E402
 import resolve  # noqa: E402
@@ -136,16 +135,12 @@ class ToyCase(unittest.TestCase):
             return other.now[place["kind"]][value]
         if place["role"] == "loaded call":
             return toy.bl(self.there["m5"] + 8, self.there["m9"])
-        if place["kind"] == "field" and place["role"] in ("number", "entry"):
+        if place["kind"] == "field" and place["role"] in ("number", "entry", "size"):
             return value
-        if (
-            place["role"] == "picture"
-        ):  # the first place in the picture that is a multiple of 256
-            begin = self.there[f"picture {other.now['image'][toy.HIDDEN]}"]
-            return -(-begin // 256) * 256
         if place["kind"] not in ("address", "field") or place["role"] in (
             "free",
             "unused",
+            "type memory",
             "part start",
         ):
             return value
@@ -256,6 +251,69 @@ class CompareTests(ToyCase):
         place = self.check(other).of("address", self.at["m12"])
         self.assertEqual(place["state"], "changed")
         self.assertIn("0x40 is 0x48", place["note"])
+
+    def test_another_template_of_a_row(self) -> None:
+        """Code that changed takes another one now. The pictures in them say that they are not the same."""
+        other = self.toy.copy()
+        for name, steps in other.parts[toy.OVERLAY].items():
+            if name.startswith("screen"):
+                steps[:] = [
+                    toy.lead("element3") if step == toy.lead("element0") else step
+                    for step in steps
+                ]
+        result = self.check(other)
+        self.assert_true(other, result)
+        window = result.of("address", toy.OVERLAY, "window")
+        self.assertEqual((window["state"], window["to"]), ("same", window["value"]))
+
+    def test_a_limit_between_functions(self) -> None:
+        """The first function behind it may change; another one must not change sides."""
+        other = self.toy.copy()
+        other.room = {"f3": 0x7000}
+        other.function("f17")[9:9] = toy.filler(random.Random(3), 2)
+        result = self.check(other)
+        self.assert_true(other, result)
+        for name, role in (("f11", "boundary"), ("f17", "length")):
+            self.assertEqual(
+                result.of("address", self.at[name], role)["state"], "moved"
+            )
+        program = other.parts[toy.PROGRAM]
+        steps, names = program.pop("f14"), list(program)
+        items = [(name, program[name]) for name in names]
+        items.insert(names.index("f20"), ("f14", steps))
+        other.parts[toy.PROGRAM] = dict(items)
+        place = self.check(other).of("address", self.at["f17"], "length")
+        self.assertEqual(place["state"], "changed")
+        self.assertIn("1 functions are on the other side", place["note"])
+
+    def test_a_number_inside_of_a_function(self) -> None:
+        """In one instruction, or in two after the address of the data that they belong to."""
+        other = self.toy.copy()
+        steps = other.function("check")
+        steps[steps.index(toy.move(0x6D4))] = toy.move(0x7D8)
+        low = next(step for step in steps if isinstance(step, int) and step & 0xFFC003FF == 0xB9400129)  # fmt: skip
+        steps[steps.index(low)] = low + (8 << 10)
+        result = self.check(other)
+        for value, there in ((0x6D4, "0x7d8"), (0x741EC, "0x7420c")):
+            place = result.of("constant", value)
+            self.assertEqual((place["state"], place["to"]), ("moved", there))
+        status, said, _ = self.translate(result)
+        self.assertNotEqual(status, 0, said)  # the function changed, so a person looks
+        steps[steps.index(low + (8 << 10))] = 0xD503201F
+        place = self.check(other).of("constant", 0x741EC)
+        self.assertEqual((place["state"], place["to"]), ("missing", None))
+
+    def test_a_range_of_keys(self) -> None:
+        """All of those between the two that are written have to be there, too."""
+        other = self.toy.copy()
+        other.names["key"] = [
+            (number + (number > 12), name) for number, name in other.names["key"]
+        ]
+        result = self.check(other)
+        for value in (12, 14):
+            place = result.of("key", value)
+            self.assertEqual(place["state"], "changed", place)
+        self.assertEqual(result.of("key", 7)["state"], "same")
 
     def test_a_function_is_missing(self) -> None:
         other = self.toy.copy()
@@ -420,12 +478,23 @@ class CompareTests(ToyCase):
 
 
 class RoomTests(ToyCase):
-    """What version 1.2 needs. The toy has its places where toy.py says."""
+    """The places that the interface takes. The toy has them where toy.py says."""
+
+    MEMORY = ("FREE_AREA", "SLOT", "COPY0", "UNPACKED")
 
     def room(self, other: toy.Toy) -> tuple[dict[str, Any], Result]:
-        with unittest.mock.patch.object(room, "CHOOSER", self.at["f7"]):
+        with unittest.mock.patch.object(needs, "CHOOSER", self.at["f7"]):
             result = self.check(other)
         return result.data["room"], result
+
+    def states(self, result: Result) -> dict[str, tuple[str, str | None]]:
+        """Of the four pieces of memory, by their name in build.py."""
+        return {
+            name: (place["state"], place["to"])
+            for name in self.MEMORY
+            for place in result.data["places"]
+            if place["used"][0]["for"].startswith(f"{name}:")
+        }
 
     def test_the_three_places(self) -> None:
         found, result = self.room(self.toy)
@@ -436,37 +505,75 @@ class RoomTests(ToyCase):
         )
         self.assertGreaterEqual(int(there["memory"]["from"], 16), end)
         self.assertEqual(int(there["memory"]["to"], 16), toy.TEXTS)
-        gap = there["gap"]
+        behind = there["type"]
         self.assertEqual(
-            (int(gap["from"], 16), int(gap["to"], 16), gap["size"]),
-            (toy.TYPE + 2 * room.UNIT, toy.TYPE + 11 * room.UNIT, 9 * room.UNIT),
+            (int(behind["from"], 16), int(behind["to"], 16), behind["size"]),
+            (toy.TYPE + 7 * room.UNIT, toy.TYPE + 11 * room.UNIT, 4 * room.UNIT),
         )
-        self.assertEqual([row["parts"] for row in there["sets"]], self.toy.sets)
+        self.assertEqual([row["blocks"] for row in there["sets"]], self.toy.sets)
+        self.assertEqual(there["sets"][1]["used"], self.toy.longest)
         self.assertEqual(
             (there["flash"]["from"], there["flash"]["to"]), ("0x2d000", "0x80000")
         )
+        self.assertEqual(
+            found["needed"], {"memory": 0x11D00, "type": 0x80000, "flash": 0x20000}
+        )
         self.assertEqual(set(found["result"].values()), {"enough"})
         self.assertIn("## Room for version 1.2", result.report)
-        self.assertIn(
-            "So these are Arabic, Persian and Hebrew; Traditional Chinese;",
-            result.report,
-        )
+        self.assertIn("So set 1 is that of traditional Chinese.", result.report)
+        self.assertIn("free in every language", result.report)
         self.assertEqual(result.status, 0)
 
-    def test_less_room(self) -> None:
+    def test_other_sets_of_type(self) -> None:
         other = self.toy.copy()
-        other.sets[1] = 7  # the largest one is smaller
+        other.sets[3] = 8  # a second language needs more
         other.start[0x7F000] = 0  # the camera keeps something in the last 4 KB
         other.function("f7")[4] ^= 1 << 16
         found, result = self.room(other)
         self.assertEqual(
             found["result"],
-            {"memory": "enough", "gap": "too small", "flash": "too small"},
+            {"memory": "enough", "type": "too small", "flash": "too small"},
         )
-        self.assertIn("look which set each language has", result.report)
-        self.assertIn("too small", result.report)
-        # it is about the next version, so nothing waits for it
-        self.assertEqual(result.data["summary"]["person"], 0, result.report)
+        self.assertIn("look which languages write over the place", result.report)
+        states = self.states(result)
+        self.assertEqual(states.pop("FREE_AREA")[0], "same")
+        self.assertEqual({state for state, _ in states.values()}, {"changed"})
+        self.assertEqual(result.of("type blocks", 11)["state"], "changed")
+
+    def test_the_type_has_to_fit_into_what_is_left_of_it(self) -> None:
+        other = self.toy.copy()
+        other.function("f7")[4] ^= 1 << 16
+        other.longest = 10 * room.UNIT + 1
+        _, result = self.room(other)
+        place = result.of("type blocks", 11)
+        self.assertEqual(place["state"], "changed")
+        self.assertIn("too many for 10 blocks", place["note"])
+        self.assertIn("are not enough", result.report)
+        self.assertIn("look whose set 1 is", result.report)
+
+    def test_the_code_uses_the_place(self) -> None:
+        other = self.toy.copy()
+        other.function("f40")[6:6] = [toy.lead(toy.TYPE + 10 * room.UNIT + 0x120)]
+        states = self.states(self.room(other)[1])
+        self.assertEqual(states["UNPACKED"], ("changed", None))
+        self.assertEqual(states["SLOT"][0], "same")
+
+    def test_more_pictures(self) -> None:
+        """The interface begins behind them as long as there is room, and only then somebody has to look."""
+        other = self.toy.copy()
+        other.pictures.append((9, 9, bytes(toy.FREE - toy.PICTURES)))
+        result = self.room(other)[1]
+        first = self.there[f"picture {len(other.pictures) - 1}"]
+        state, to = self.states(result)["FREE_AREA"]
+        self.assertEqual(state, "moved")
+        self.assertGreaterEqual(int(to or "", 16), first + toy.FREE - toy.PICTURES)
+        self.assertLess(int(to or "", 16), first + toy.FREE - toy.PICTURES + 0x2000)
+        self.assertEqual(result.of("address", toy.TEXTS - 0x100, "free")["state"], "same")  # fmt: skip
+        other.pictures.append((9, 9, bytes(toy.TEXTS - toy.FREE - 0x10000)))
+        found, result = self.room(other)
+        self.assertEqual(found["result"]["memory"], "too small")
+        self.assertEqual(self.states(result)["FREE_AREA"], ("changed", None))
+        self.assertIn("instead of 72 KB", result.report)
 
     def test_a_larger_first_part_of_the_flash(self) -> None:
         other = self.toy.copy()
@@ -480,12 +587,12 @@ class RoomTests(ToyCase):
 
     def test_who_uses_it(self) -> None:
         other = self.toy.copy()
-        used, size = toy.TYPE + 3 * room.UNIT + 0x120, toy.TYPE + 0x80000
+        used, size = toy.TYPE + 7 * room.UNIT + 0x120, toy.TYPE + 0x100000
         other.function("f40")[6:6] = [toy.lead(used)]
         other.parts[toy.PROGRAM]["state1"].fields[4:6] = [struct.pack("<Q", size)]
-        gap = self.room(other)[0]["there"]["gap"]
+        behind = self.room(other)[0]["there"]["type"]
         self.assertEqual(
-            (list(gap["code"]), list(gap["numbers"])), ([hex(used)], [hex(size)])
+            (list(behind["code"]), list(behind["numbers"])), ([hex(used)], [hex(size)])
         )
 
     def test_nothing_is_found(self) -> None:
@@ -494,9 +601,10 @@ class RoomTests(ToyCase):
         found, result = self.room(other)
         self.assertEqual(
             found["result"],
-            {"memory": "enough", "gap": "not found", "flash": "not found"},
+            {"memory": "enough", "type": "not found", "flash": "not found"},
         )
         self.assertIn("| not found | not found |", result.report)
+        self.assertEqual(self.states(result)["SLOT"], ("changed", None))
 
 
 class DecisionTests(ToyCase):
@@ -539,6 +647,26 @@ class DecisionTests(ToyCase):
         self.assertGreater(result.data["summary"]["decided"], 0)
         self.assertEqual(self.translate(result)[0], 0)
 
+    def test_a_decision_for_both_ends_of_a_range(self) -> None:
+        other = self.toy.copy()
+        other.insert("image", 0x1C)
+        result = self.check(other)
+        self.assertIn("picture `0x1a` to `0x1e`", result.report)
+        path = self.decide(result, image_0x1e="0x1f")
+        result = self.check(other, "--decisions", path)
+        self.assertEqual(result.data["summary"]["person"], 0, result.report)
+        self.assertEqual(result.of("image", 0x1E, "range end")["to"], "0x1f")
+        content = json.loads(path.read_text())
+        ends = [entry for entry in content["places"] if entry.get("at") == "0x1a"]
+        self.assertEqual([entry["value"] for entry in ends], ["0x1e"])
+        ends[0]["reason"] = ""
+        path.write_text(json.dumps(content))
+        result = self.check(other, "--decisions", path)
+        self.assertEqual(result.data["summary"]["person"], 1)
+        self.assertIn("picture `0x1e`", result.report)
+        draft = json.loads((result.directory / "decisions.json").read_text())
+        self.assertIn("0x1e", [entry["value"] for entry in draft["places"]])
+
     def test_a_decision_needs_a_reason(self) -> None:
         other = self.changed()
         path = self.decide(self.check(other))
@@ -579,8 +707,7 @@ class TranslateTests(ToyCase):
         return [
             (need.file, need.line, need.kind, need.value)
             for need in needs.collect(directory).needs
-            if not need.file.startswith("install/")
-            and "all that is drawn" not in need.use
+            if not translate.is_installer(need) and "all that is drawn" not in need.use
         ]
 
     def test_the_same_firmware_gives_the_same_sources(self) -> None:
@@ -638,7 +765,10 @@ class TranslateTests(ToyCase):
     def test_the_installer_is_never_built(self) -> None:
         _, _, sources = self.translate(self.check(self.toy))
         self.assertTrue((sources / "build.py").exists())
-        self.assertFalse((sources / "install").exists())
+        # a header that the interface includes as well
+        self.assertEqual(
+            [path.name for path in (sources / "install").iterdir()], ["page.h"]
+        )
 
     def test_the_small_card_needs_the_name_of_the_firmware(self) -> None:
         status, said, _ = self.translate(self.check(self.toy), "--small-card")
@@ -657,12 +787,28 @@ class TranslateTests(ToyCase):
 
 
 class SourceTests(ToyCase):
+    def test_every_key_is_found(self) -> None:
+        found = {
+            (need.value, need.last, need.role)
+            for need in needs.collect(self.directory / "interface").needs
+            if need.kind == "key" and need.value > 14
+        }
+        single = {(value, 0, "") for value in (24, 25, 26, 27)}
+        self.assertEqual(found, {(20, 22, "range"), *single})
+
     def test_what_is_not_understood_is_said(self) -> None:
-        """A number without a meaning, `b & 7` of nothing, and a list of names.json that is new."""
+        """A number without a meaning, `b & 7` of nothing, a list of names.json that is new, and a new address in Python."""
         for name, old, new, unclear in (
             ("draw.c", "return 2;", "return 0x1a7;", "0x1a7 in"),
             ("draw.c", "if (b - 0x11 < 6) return", "return", "b & 7 in"),
+            ("draw.c", "event & ~0xc00u", "event & ~0xc01fu", "0xc01fu in"),
             ("names.json", '"english_hints"', '"french_hints"', "french_hints"),
+            (
+                "build.py",
+                "POINTERS = []",
+                "POINTERS = []\nNEW = 0x1123456",
+                "0x1123456 at",
+            ),
         ):
             with self.subTest(what=unclear):
                 path = self.directory / "interface" / name
@@ -690,7 +836,7 @@ class InterfaceTests(unittest.TestCase):
                 "role": need.role,
                 "state": "moved",
                 "to": f"{move(need):#x}",
-                "used": [{"file": need.file}],
+                "used": [{"file": need.file, "feature": need.feature}],
             }
             for need in needs.collect().needs
         ]
@@ -705,6 +851,25 @@ class InterfaceTests(unittest.TestCase):
     def test_every_number_is_understood(self) -> None:
         """If this fails, needs.py has to learn where such a number stands (NUMBERS)."""
         self.assertEqual(needs.collect().unclear, [])
+
+    def test_every_address_is_found(self) -> None:
+        """Read once more in a simpler way: whatever looks like an address has to be one of the places."""
+        collected = needs.collect()
+        found = {(need.file, need.line) for need in collected.needs}
+        names = [
+            path.relative_to(needs.INTERFACE).as_posix()
+            for pattern in ("*.c", "*.h")
+            for path in needs.INTERFACE.glob(pattern)
+            if ".generated." not in path.name
+        ]
+        for name in [*names, *collected.shared]:
+            source = needs.Source(name, (needs.INTERFACE / name).read_text())
+            for number, line in enumerate(source.code.split("\n"), 1):
+                for digits in re.findall(r"\b0x[0-9a-f]{7}\b", line):
+                    # the last one is a factor of a checksum
+                    if needs.is_mask(int(digits, 16)) or digits == "0x1000193":
+                        continue
+                    self.assertIn((name, number), found, f"{digits} in {line.strip()}")
 
     def test_every_number_can_be_replaced(self) -> None:
         """All addresses move, and all numbers of pictures and texts: then the sources have to hold the new ones."""
@@ -752,6 +917,12 @@ class InterfaceTests(unittest.TestCase):
                         check=True,
                         stdout=subprocess.DEVNULL,
                     )
+                linked = build.read_elf(directory / "ours" / "work" / "interface.elf")
+                words = linked.symbols["more_end"] - linked.symbols["more_start"]
+                # another compiler may put a few more or less into it
+                self.assertLess(
+                    abs(words - room.WORDS), 0x400, "room.py has to know it"
+                )
                 for file in filter(
                     pathlib.Path.is_file, (directory / "ours").iterdir()
                 ):
@@ -782,9 +953,9 @@ class UpdateTests(unittest.TestCase):
                     if need.kind == "address"
                 } - {None}
                 texts = source.sample(
-                    sorted({
-                        need.value for need in collected.needs if need.kind == "text"
-                    }),
+                    sorted(
+                        {need.value for need in collected.needs if need.kind == "text"}
+                    ),
                     12,
                 )
                 changed = made.change(

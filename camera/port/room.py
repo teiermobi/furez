@@ -1,17 +1,19 @@
-"""How much room is there for version 1.2 of the interface?
+"""How much room is there for the interface, version 1.2?
 
   room.py XE5-112.ram [OTHER.ram ...]
 
-Version 1.1 has to fit between the pictures and the texts of the menu. Version 1.2 puts only a small part there. The rest
-is unpacked into the memory behind the type of the menu, and its file goes into the blank end of the first part of the flash.
-All three places are found from the tables of the firmware itself:
+It takes three places, and all three are found from the tables of the firmware itself:
 
-- the load table has a row for each block that goes from the flash into memory: place in the flash, size in units of
-  128 KB, address. The rows of the texts are known by their address; those right before them are the sets of type.
-- the partition table lies right behind it and says where the first part of the flash ends.
+- memory: the core and the words lie between the pictures and the texts of the menu.
+- type: the rest lies behind the type of the menu: the packed second piece, an update from an app while it arrives, and
+  the unpacked drawing code (SLOT, COPY0 and UNPACKED in build.py).
+- flash: once it is installed, FUREZ.BIN lies in the blank end of the first part of the flash.
 
-Every language uses one of the sets of type, and all of them go to the same address. So the memory behind a small set is
-free only as long as nobody chooses a language with a large one, such as Japanese.
+The load table has a row for each block that goes from the flash into memory: place in the flash, size in units of 128 KB,
+address. The rows of the texts are known by their address; those right before them are the sets of type. Every language
+uses one of the sets, and all of them go to the same address. So the memory behind a small set is free until somebody
+chooses a language with a larger one. The partition table lies right behind the load table and says where the first part
+of the flash ends.
 
 Nothing here proves that a place is free: a camera may write there through an address that it works out or into a blank
 part of its flash. What the program says about each place is counted; whether it is used only a camera can tell.
@@ -23,57 +25,89 @@ import collections
 import pathlib
 import re
 import struct
-from typing import Any
+from types import ModuleType
+from typing import Any, NamedTuple
 
 from arm import Image
 
 UNIT, PAGE = 0x20000, 0x1000
 ROW = struct.Struct("<3Q")
-# As planned on 30 December 2026. When 1.2 is finished, these have to follow its build.py.
-CORE = 0x6400  # what stays between the pictures and the texts
-UNPACKED = 0x100000  # reserved for the unpacked program
-PIECE = 0x20000  # and for its packed copy
-FILE = 0x20000  # FUREZ.BIN in the flash
-NEEDED = {"memory": CORE, "gap": UNPACKED + PIECE, "flash": FILE}
-# Whose type each set is on the X-E5 1.12, seen in the emulator; this function chooses it.
+# The words behind the core (.more in interface.ld). build.py does not say their size, only the finished interface has it;
+# test_port.py builds one and compares.
+WORDS = 0x9600
+# Whose type each set is on the X-E5 1.12: read from the function that chooses it (needs.CHOOSER), seen in the emulator
 SETS = (
     "Arabic, Persian and Hebrew",
-    "Traditional Chinese",
-    "Simplified Chinese",
+    "traditional Chinese",
+    "simplified Chinese",
     "Japanese",
     "Korean",
     "all languages with Latin, Greek or Cyrillic letters",
     "Thai",
 )
-LATIN = 5
-CHOOSER = 0x1450878
 MOST = 6  # addresses that the report names
 
 Places = dict[int, list[int]]  # an address, and where it stands
 
 
+class Set(NamedTuple):
+    """The type of the menu for one group of languages."""
+
+    row: int  # its place in the load table
+    flash: int
+    blocks: int
+    address: int
+    used: int | None  # bytes of type in these blocks, if the image says so
+
+    @property
+    def end(self) -> int:
+        return self.address + self.blocks * UNIT
+
+
+def needed(build: ModuleType) -> dict[str, int]:
+    """What the interface takes of each place, by its build.py."""
+    end = build.RESIDENT_END - build.FREE_AREA_END
+    return {
+        "memory": build.CORE_SIZE + WORDS + build.WORK_SIZE + end,
+        "type": build.UNPACKED + build.UNPACKED_SIZE - build.SLOT,
+        "flash": build.COPY_SIZE,
+    }
+
+
 def measure(one: Image) -> dict[str, Any]:
     """The three places in one firmware. What cannot be found is None."""
     parts = one.directory["parts"]
-    texts = one.directory["texts"].get("en", {}).get("address")
+    texts = first_text(one)
     pictures = [
         part["address"] + part["size"] for part in parts if part["name"] == "pictures"
     ]
     memory = None
     if texts and pictures:
         memory = place(one, -(-max(pictures) // PAGE) * PAGE, texts)
+    sets = type_sets(one)
+    behind = None
+    if len(sets) > 1:  # between the end of the largest set and that of all others
+        *_, before, last = sorted(row.end for row in sets)
+        behind = place(one, before, last)
     table = load_table(one, texts) if texts else None
-    sets = type_sets(one, table, texts) if table else []
-    gap = None
-    if len(sets) > LATIN:
-        ends = [int(row["to"], 16) for row in sets]
-        gap = place(one, ends[LATIN], max(ends))
     return {
         "memory": memory,
-        "sets": sets,
-        "gap": gap,
+        "sets": [
+            {
+                "from": hex(row.address),
+                "to": hex(row.end),
+                "blocks": row.blocks,
+                "used": row.used,
+            }
+            for row in sets
+        ],
+        "type": behind,
         "flash": blank_flash(one, table) if table else None,
     }
+
+
+def first_text(one: Image) -> int | None:
+    return one.directory["texts"].get("en", {}).get("address")
 
 
 def place(one: Image, start: int, end: int) -> dict[str, Any]:
@@ -124,18 +158,29 @@ def is_row(one: Image, at: int, address: int | None = None) -> bool:
     )
 
 
-def type_sets(one: Image, table: tuple[int, int], texts: int) -> list[dict[str, Any]]:
+def type_sets(one: Image) -> list[Set]:
     """The rows right before the texts that all go to one other address."""
-    sets: list[dict[str, Any]] = []
-    at = table[0] - ROW.size
-    if not is_row(one, at) or (address := one.long(at + 16)) == texts:
+    texts = first_text(one)
+    table = load_table(one, texts) if texts else None
+    sets: list[Set] = []
+    at = table[0] - ROW.size if table else 0
+    if not table or not is_row(one, at) or (address := one.long(at + 16)) == texts:
         return sets
     while is_row(one, at, address):
-        count = one.long(at + 8)
-        end = address + count * UNIT
-        sets.insert(0, {"from": hex(address), "to": hex(end), "parts": count})
+        flash, blocks, _ = ROW.unpack_from(one.data, at)
+        sets.insert(0, Set(at, flash, blocks, address, used(one, flash, blocks)))
         at -= ROW.size
     return sets
+
+
+def used(one: Image, flash: int, blocks: int) -> int | None:
+    """Up to where a stretch of the flash is not blank. image.py has counted it for each 128 KB."""
+    counts = one.directory.get("used", [])[flash // UNIT :][:blocks]
+    if len(counts) < blocks:
+        return None
+    return max(
+        (UNIT * at + count for at, count in enumerate(counts) if count), default=0
+    )
 
 
 def blank_flash(one: Image, table: tuple[int, int]) -> dict[str, Any] | None:
@@ -233,39 +278,42 @@ def mentions(one: Image, start: int, end: int) -> tuple[Places, Places]:
 # For check.py
 
 
-def verdict(name: str, found: dict[str, Any]) -> str:
+def verdict(size: int, one: dict[str, Any] | None) -> str:
     """`enough`, `too small` or `not found`."""
-    if not (one := found[name]):
+    if not one:
         return "not found"
-    return "enough" if one["size"] >= NEEDED[name] else "too small"
+    return "enough" if one["size"] >= size else "too small"
 
 
-def compare(ours: Image, other: Image, chooser: str) -> dict[str, Any]:
-    """Both firmwares, and whether the other one chooses the type for a language in the same way."""
+def compare(
+    ours: Image, other: Image, build: ModuleType, chooser: str
+) -> dict[str, Any]:
+    """Both firmwares, and whether the other one chooses the type for a language in the same way (`same` or `moved`)."""
     here, there = measure(ours), measure(other)
+    sizes = needed(build)
     return {
-        "needed": NEEDED,
+        "needed": sizes,
         "here": here,
         "there": there,
-        "result": {name: verdict(name, there) for name in NEEDED},
+        "result": {name: verdict(size, there[name]) for name, size in sizes.items()},
+        "left": build.FONT_BLOCKS["new"],  # blocks of the largest set of type
         "chooser": chooser,
     }
 
 
 NAMES = {
     "memory": "Memory between the pictures and the texts",
-    "gap": "Memory behind the type of the menu",
-    "flash": "Blank end of the first part of the flash",
+    "type": "Memory behind the type of most languages",
+    "flash": "Blank end of the first part of the flash, to install it",
 }
 
 
 def kilobytes(size: int) -> str:
-    return f"{size // 1024:,} KB"
+    return f"{-(-size // 1024):,} KB"
 
 
-def cell(found: dict[str, Any], name: str) -> str:
-    one = found[name]
-    return f"{kilobytes(one['size'])} at `{one['from']}`" if one else "not found"
+def cell(one: dict[str, Any] | None) -> str:
+    return f"{one['size'] // 1024:,} KB at `{one['from']}`" if one else "not found"
 
 
 def report(data: dict[str, Any]) -> list[str]:
@@ -274,44 +322,61 @@ def report(data: dict[str, Any]) -> list[str]:
     lines = [
         "## Room for version 1.2",
         "",
-        "Version 1.2 will need three places. This says how large they are, not that nothing else uses them; it does not count above.",
+        "How large the places are that it takes. The single addresses in them count above, under Memory. That nothing else uses these",
+        "places while the camera runs only a camera can tell.",
         "",
-        "| Place | 1.2 needs | Here | There | |",
+        "| Place | Needed | Here | There | |",
         "| --- | ---: | --- | --- | --- |",
     ]
     lines += [
-        f"| {NAMES[name]} | {kilobytes(NEEDED[name])} | {cell(here, name)} | {cell(there, name)} | {data['result'][name]} |"
-        for name in NEEDED
+        f"| {NAMES[name]} | {kilobytes(size)} | {cell(here[name])} | {cell(there[name])} | {data['result'][name]} |"
+        for name, size in data["needed"].items()
     ]
     lines.append("")
-    if there["gap"]:
-        lines += type_of_languages(there, data["chooser"])
-    whole = NEEDED["memory"] + NEEDED["gap"]
-    if there["memory"] and there["memory"]["size"] >= whole:
-        lines.append(
-            f"- All of version 1.2 ({kilobytes(whole)}) would fit between the pictures and the texts there, whatever the language."
-        )
-    for name in ("memory", "gap"):
+    if there["sets"]:
+        lines += type_of_languages(data)
+    for name in ("memory", "type"):
         if one := there[name]:
             lines += [f"- {line}" for line in mentioned(NAMES[name], one)]
     return [*lines, ""]
 
 
-def type_of_languages(found: dict[str, Any], chooser: str) -> list[str]:
-    """Which languages write over the gap."""
-    start, sets = int(found["gap"]["from"], 16), found["sets"]
-    large = [number for number, row in enumerate(sets) if int(row["to"], 16) > start]
+def type_of_languages(data: dict[str, Any]) -> list[str]:
+    """In which languages the camera writes over the place behind the type."""
+    here, there = data["here"]["sets"], data["there"]["sets"]
+    sizes = [row["blocks"] for row in there]
+    if sizes != [row["blocks"] for row in here]:
+        return [
+            (
+                f"- The {len(sizes)} sets of type have {', '.join(map(str, sizes))} blocks of 128 KB there. That is not as "
+                "here, so look which languages write over the place behind the type."
+            )
+        ]
+    largest = there[sizes.index(max(sizes))]
+    number, left = sizes.index(max(sizes)), data["left"]
     lines = [
-        f"- The camera reads the type of the menu to `{sets[0]['from']}`, one of {len(sets)} sets for each language, and the place behind it "
-        f"begins where set {LATIN} ends. **A language with a larger set writes over it:** {', '.join(map(str, large))}."
+        (
+            f"- The {len(sizes)} sets of type are as large as here. Only set {number} reaches the place behind the type. "
+            "With this set an update from an app has no room, and the interface refuses it."
+        )
     ]
-    if chooser in ("same", "moved") and len(sets) == len(SETS):
+    if data["chooser"] in ("same", "moved") and len(sizes) == len(SETS):
         lines.append(
-            f"- The function that chooses the set is the same there. So these are {'; '.join(SETS[number] for number in large)}."
+            f"- The function that chooses the set for a language is the same there. So set {number} is that of {SETS[number]}."
         )
     else:
         lines.append(
-            f"- The function that chooses the set (`{CHOOSER:#x}` here) was not found unchanged there: look which set each language has."
+            f"- The function that chooses the set for a language was not found unchanged there: look whose set {number} is."
+        )
+    if (size := largest["used"]) is not None:
+        fits = size <= left * UNIT
+        lines.append(
+            f"- The type in set {number} has {kilobytes(size)} there. {left} blocks, {kilobytes(left * UNIT)}, are "
+            + (
+                "enough for it, so the last 128 KB are free in every language."
+                if fits
+                else "not enough."
+            )
         )
     return lines
 
@@ -343,30 +408,33 @@ def mentioned(name: str, one: dict[str, Any]) -> list[str]:
 
 
 def main() -> None:
+    import needs  # it is only here that nobody has collected the sources already
+
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("image", type=pathlib.Path, nargs="+", help="memory image")
-    print(
-        f"needed: {', '.join(f'{name} {kilobytes(size)}' for name, size in NEEDED.items())}"
-    )
-    for path in parser.parse_args().image:
+    options = parser.parse_args()
+    sizes = needed(needs.collect().build)
+    for path in options.image:
         one = Image(path)
         one.analyse()
         found = measure(one)
         print(path.name)
         for name, title in NAMES.items():
             print(
-                f"  {title:42} {cell(found, name).replace('`', '')}: {verdict(name, found)}"
+                f"  {title:56} {cell(found[name]).replace('`', '')}, needed {kilobytes(sizes[name])}: "
+                f"{verdict(sizes[name], found[name])}"
             )
             for line in (
                 mentioned("", found[name]) if name != "flash" and found[name] else ()
             ):
                 print(f"    {line.removeprefix(': ').replace('`', '')}")
-        print(
-            "  type:",
-            ", ".join(f"{row['from']} to {row['to']}" for row in found["sets"]),
-        )
+        for row in found["sets"]:
+            size = (
+                "" if row["used"] is None else f", {kilobytes(row['used'])} of it used"
+            )
+            print(f"  type: {row['from']} to {row['to']}{size}")
         for row in found["flash"]["blank"] if found["flash"] else ():
             print(f"  blank in the flash: {row['from']} to {row['to']}")
 

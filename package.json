@@ -24,7 +24,7 @@
     "check": "npm run typecheck && npm run lint && npm test",
     "app:build": "npm run bridge:build && npm --workspace apps/desktop run package",
     "app:install": "npm run bridge:build && npm --workspace apps/desktop run install:app",
-    "camera:test": "python3 camera/x-e5/test_interface.py && python3 camera/x-e5/install/test_install.py && python3 camera/port/test_port.py && python3 camera/walk/test_walk.py"
+    "camera:test": "python3 camera/x-e5/test_interface.py && python3 camera/x-e5/install/test_install.py && python3 camera/x-e5/test_parts.py && python3 camera/port/test_port.py && python3 camera/walk/test_walk.py"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -17,6 +17,7 @@ import re
 import struct
 
 import image
+import room
 from arm import BLOCK, Image, constant, jump_target
 from toy import FRAME, RETURN, filler
 
@@ -126,15 +127,27 @@ class Update:
             "I", [*words, *[0xD503201F] * (count - len(words))]
         ).tobytes()
 
+    def load_table(self) -> range:
+        """The table of what is loaded where: its places in the flash look like addresses, and the parts still begin
+        where they did."""
+        first, last = room.load_table(self.ours, room.first_text(self.ours) or 0) or (
+            0,
+            0,
+        )
+        while room.is_row(self.ours, first - room.ROW.size):
+            first -= room.ROW.size
+        return range(first, last)
+
     def pointers(self, start: int, content: bytearray) -> None:
         """Every eight bytes outside of the code that hold an address of a program part."""
+        table = self.load_table()
         low, high = (
             min(start for start, _, fixed in self.parts if not fixed),
             max(end for _, end, _ in self.parts),
         )
         for found in re.finditer(rb"(?=[\x01-\x0f]\x00\x00\x00\x00)", content):
             at = found.start() - 3
-            if at < 0 or at % 8 or self.ours.in_code(start + at):
+            if at < 0 or at % 8 or self.ours.in_code(start + at) or start + at in table:
                 continue
             (value,) = struct.unpack_from("<Q", content, at)
             if low <= value <= high:

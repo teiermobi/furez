@@ -5,6 +5,7 @@ from typing import Any
 
 import room
 from decisions import OPEN, only_for_the_installer, open_places, still_open
+from needs import INSTALLER
 
 # What has to work first comes first. A feature that is not named here comes behind these.
 ORDER = (
@@ -23,6 +24,7 @@ ORDER = (
     "photo screen",
     "information display",
     "focus frame",
+    "focus area",
     "playback",
     "movie display",
     "quick menu",
@@ -33,9 +35,9 @@ ORDER = (
     "transitions",
     "accent colour",
     "icons",
-    "build",
+    "access points",
+    "update from an app",
 )
-LAST = "install in the flash"
 STATES = {
     "changed": "changed",
     "unsure": "not sure",
@@ -53,14 +55,19 @@ ROLES = {
     "part end": "end of a program part",
     "free": "free memory",
     "unused": "memory that must be free during the start",
-    "picture": "place of a picture that is never shown",
+    "type table": "size of a set of type",
+    "type memory": "memory behind the type of the menu",
+    "size": "size of a list",
     "page": "page of the menu",
     "field": "field of a structure",
+    "in the file": "place in a settings file",
+    "length": "end of a stretch",
     "boundary": "boundary between templates",
     "table": "table",
     "replaced": "ours takes its place",
     "compared": "looked for",
     "range": "looked for",
+    "range end": "looked for",
     "digits": "looked for, and its last digit is read",
     "base": "beginning of a row",
     "beside": "worked out from the one beside it",
@@ -75,6 +82,8 @@ KINDS = {
     "page": "number of a menu page",
     "page form": "form of a menu page",
     "start code": "start-up code",
+    "constant": "number inside of a function",
+    "type blocks": "blocks of a set of type at",
 }
 CODE = ("entry", "call", "target", "continue", "loaded")
 HEAD = "A place is a number in the sources of the interface that belongs to the firmware, each time it is used."
@@ -113,7 +122,7 @@ def verdict(data: dict[str, Any]) -> str:
 def rank(feature: str) -> tuple[int, str]:
     return (
         len(ORDER) + 1
-        if feature == LAST
+        if feature == INSTALLER
         else ORDER.index(feature)
         if feature in ORDER
         else len(ORDER)
@@ -147,7 +156,7 @@ def entry(run: list[dict[str, Any]]) -> list[str]:
     place = run[0]
     value = (
         place["at"] or "0x0"
-        if place["kind"] in ("word", "colour", "start code")
+        if place["kind"] in ("word", "colour", "start code", "type blocks")
         else place["value"]
     )
     numbers = f"`{value}`" + (
@@ -199,12 +208,10 @@ def advice(place: dict[str, Any]) -> str:
     if only_for_the_installer(place):
         return "nothing for the start card. The installer is for the X-E5 1.12 only, so decide `none`."
     if kind == "address":
-        if role == "free" or (
-            place["note"].startswith("not free there") and role != "unused"
-        ):
-            return "choose other free memory: `FREE_AREA`, `FREE_AREA_END` and `RESIDENT_END` in build.py and the same in interface.ld."
-        if role == "picture":
-            return "choose another picture that is never shown and at least as large; the interface unpacks its data there."
+        if role == "free":
+            return "choose other free memory for the core and the words: `FREE_AREA`, `FREE_AREA_END`, `KEY_LOG` and `RESIDENT_END` in build.py."
+        if role in ("type table", "type memory"):
+            return "find free memory for it in every language. build.py says how the place behind the type became free on the X-E5."
         if role in ("call", "loaded") and state == "missing":
             return "find another call or instruction there that does the same, or leave this hook out in the sources."
         if role in CODE:
@@ -237,6 +244,9 @@ def advice(place: dict[str, Any]) -> str:
         "element type": "look into the function that draws there for a type that it treats the same.",
         "item": "choose another row of that page, or `none` to leave it out of the simple menu.",
         "colour": "nothing depends on the old colour but the check before we change it: decide for the one there.",
+        "constant": "read the code of both functions, and look for the number that means the same there.",
+        "type blocks": "the last block of this set has to stay unused there. If it is not, find other memory for `UNPACKED` in build.py.",
+        "start code": "nothing for the start card, only the installer needs it.",
     }
     return advices.get(
         kind, f"look for the {KINDS.get(kind, kind)} that means the same there."

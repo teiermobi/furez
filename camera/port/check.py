@@ -149,12 +149,14 @@ def menu(resolver: Resolver) -> dict[str, Any]:
     trees = []
     for own, there in resolver.roots.items():
         found = there if there in resolver.trees[own][1] else None
-        trees.append({
-            "root": hexadecimal(own),
-            "there": hexadecimal(found),
-            "categories": categories(0, own),
-            "categories_there": categories(1, found),
-        })
+        trees.append(
+            {
+                "root": hexadecimal(own),
+                "there": hexadecimal(found),
+                "categories": categories(0, own),
+                "categories_there": categories(1, found),
+            }
+        )
     changes = [
         {
             **change._asdict(),
@@ -178,13 +180,13 @@ def walk(resolver: Resolver) -> dict[str, str | None]:
     return found
 
 
-def room_for_the_next(resolver: Resolver) -> dict[str, Any]:
-    """What version 1.2 needs (room.py); nothing waits for it either."""
+def places_it_takes(resolver: Resolver) -> dict[str, Any]:
+    """How large they are there (room.py). The addresses in them are needs of their own; nothing waits for this."""
     need = Need(
-        "address", room.CHOOSER, "room.py", 0, 0, 0, "type of a language", "room"
+        "address", needs.CHOOSER, "room.py", 0, 0, 0, "type of a language", "room"
     )
     state = resolver.answer(need).state
-    return room.compare(resolver.ours, resolver.other, state)
+    return room.compare(resolver.ours, resolver.other, resolver.collected.build, state)
 
 
 def result(
@@ -214,7 +216,7 @@ def result(
         "menu": menu(resolver),
         "idle_words": resolver.idle,
         "walk": walk(resolver),
-        "room": room_for_the_next(resolver),
+        "room": places_it_takes(resolver),
     }
 
 

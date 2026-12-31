@@ -19,6 +19,7 @@ from typing import NamedTuple
 
 import labels
 import menus
+import room
 from arm import Image, constant
 from match import Matcher, changed_constants, constants, likeness, longest_rising
 from needs import Collector, Group, Need
@@ -26,6 +27,7 @@ from needs import Collector, Group, Need
 ELEMENT = 0x68  # size of the template of an element (x-e5/element.h)
 IMAGE_TYPES, TEXT_TYPES = (13, 14), (15, 80)
 NEAR = 0x4000  # templates further away belong to another group
+FAR = 0x10000  # and what lies further away than this says nothing about a place
 FIELDS = {
     "x": 0x1C,
     "y": 0x1E,
@@ -37,6 +39,7 @@ FIELDS = {
     "layer": 0x48,
 }
 CLOSE = 6  # instructions around a place that have to be the same
+PAIR = 16  # instructions between the two parts of a number that takes two of them
 HANDLED = ("same", "moved", "gone")
 NOWHERE = 0xFFFF  # the number of a text or picture that is gone: none has it, so what is for it never happens
 # What the firmware calls its numbers (labels.py)
@@ -173,9 +176,16 @@ class Resolver:
             menus.pictures(one, table) if table else []
             for one, table in zip((self.ours, self.other), tables, strict=True)
         )
-        self.picture_tables = tables
         self.same_picture = menus.aligned(*self.pictures)
         self.once = tuple(collections.Counter(rows) for rows in self.pictures)
+        single = {
+            one: two
+            for one, (two, why) in self.same_picture.items()
+            if why == "content"
+            and self.once[0][self.pictures[0][one]] == 1
+            and self.once[1][self.pictures[1][two]] == 1
+        }
+        self.single = single, {two: two for two in single.values()}
 
     def read_elements(self) -> None:
         """Templates of elements that code of both images refers to, and the numbers in them."""
@@ -190,6 +200,11 @@ class Resolver:
             ):
                 self.elements[address] = there
         self.read_types()
+        # Code that changed may name another one of a row of templates: the picture in it decides
+        for address, there in list(self.elements.items()):
+            shown = self.look(0, address)[-1], self.look(1, there)[-1]
+            if None not in shown and shown[0] != shown[1]:
+                del self.elements[address]
         self.pair_elements()
         for address, there in self.elements.items():
             kind, other_kind = (
@@ -229,7 +244,8 @@ class Resolver:
                     self.drawn[one].add(two)
 
     def pair_elements(self) -> None:
-        """Also those that only changed functions use: by their content, between two that are known."""
+        """Also those that only changed functions use: by their content, between two that are known. A picture that both
+        images have only once has to be the same."""
         low, high = min(self.elements, default=0), max(self.elements, default=0)
         first, last = (
             min(self.elements.values(), default=0),
@@ -254,8 +270,8 @@ class Resolver:
             if not here or not there or len(here) * len(there) > 4_000_000:
                 continue
             keys = (
-                [self.look(self.ours, address, self.types) for address in here],
-                [self.look(self.other, address, {}) for address in there],
+                [self.look(0, address) for address in here],
+                [self.look(1, address) for address in there],
             )
             for at, to, size in difflib.SequenceMatcher(
                 None, *keys, False
@@ -277,16 +293,19 @@ class Resolver:
                     formed.add(address)
         return sorted(address for address in formed if self.is_element(one, address))
 
-    @staticmethod
-    def look(
-        one: Image, address: int, types: dict[int, int]
-    ) -> tuple[int, bytes, bytes]:
-        """Of a template: what it is and where, without the number of its image."""
+    def look(self, side: int, address: int) -> tuple[int, bytes, bytes, int | None]:
+        """Of a template: what it is and where, and its picture if both images have that only once."""
+        one = (self.ours, self.other)[side]
         kind = one.word(address + 0x18)
+        kind = kind if side else self.types.get(kind, kind)
+        shows = {self.types.get(kind, kind) for kind in IMAGE_TYPES}
         return (
-            types.get(kind, kind),
+            kind,
             bytes(one.data[address + 0x1C : address + 0x34]),
             bytes(one.data[address + 0x48 : address + 0x54]),
+            self.single[side].get(one.word(address + 8) & 0xFFFFFF)
+            if kind in shows
+            else None,
         )
 
     @staticmethod
@@ -336,16 +355,24 @@ class Resolver:
                     page.names: (address, "names"),
                     address + 0x20: (address, "list of items"),
                 }
-        self.by_number: dict[int, int] = {}
-        at = self.anchors.get(module.BY_NUMBER, 0)
+        self.by_number = (
+            self.numbered_pages(self.ours, module.BY_NUMBER),
+            self.numbered_pages(self.other, self.anchors.get(module.BY_NUMBER, 0)),
+        )
+
+    @staticmethod
+    def numbered_pages(one: Image, at: int) -> dict[int, int]:
+        """The table that leads from the number of a page to the page."""
+        found = {}
         while (
             at
-            and (number := self.other.long(at - 8)) < 0x1000
-            and self.other.holds(there := self.other.long(at), menus.PAGE)
+            and (number := one.long(at - 8)) < 0x1000
+            and one.holds(page := one.long(at), menus.PAGE)
         ):
-            if self.other.word(there) == number:
-                self.by_number[number] = there
+            if one.word(page) == number:
+                found[number] = page
             at += 16
+        return found
 
     def pair_pages(
         self,
@@ -371,11 +398,13 @@ class Resolver:
                     name = self.row_text(0, ours[one], row) or self.item_name(
                         0, row.item
                     )
-                    waiting.append((
-                        row.page,
-                        second.page,
-                        f"{way} > {name}" if way else name,
-                    ))
+                    waiting.append(
+                        (
+                            row.page,
+                            second.page,
+                            f"{way} > {name}" if way else name,
+                        )
+                    )
 
     def row_text(self, side: int, page: menus.Page, row: menus.Row) -> str:
         """The English text of a row."""
@@ -473,13 +502,16 @@ class Resolver:
         wanted = {
             need.value
             for need in self.collected.needs
-            if need.kind not in ("address", "field", "word", "colour")
+            if need.kind not in ("address", "field", "word", "colour", "constant")
         }
         wanted |= {
             need.value - 1
             for need in self.collected.needs
             if need.kind == "count of texts"
         }
+        for need in self.collected.needs:
+            if need.kind in ("screen", "key") and need.last:
+                wanted.update(range(need.value, need.last + 1))
         self.constants: dict[int, collections.Counter[int]] = collections.defaultdict(
             collections.Counter
         )
@@ -543,6 +575,11 @@ class Resolver:
             rows += [
                 (value, "compared in the function that draws")
                 for value in sorted(self.drawn.get(need.value, ()))
+            ]
+        elif need.kind == "constant":
+            rows += [
+                (value, f"stands there where {places[0]:#x} has it here")
+                for value, places in self.inside(need).items()
             ]
         elif need.kind in ("setting", "screen", "page", "key", "item"):
             votes = self.constants.get(need.value, collections.Counter())
@@ -649,17 +686,22 @@ class Resolver:
         module = self.collected.build
         if need.role == "free" or module.FREE_AREA <= need.value < module.RESIDENT_END:
             return self.free_memory(need)
-        if need.role == "picture" or (
-            need.file == "unpack.c" and need.value == module.UNPACKED
-        ):
-            return self.picture_memory(need)
+        if need.role == "type table":
+            return self.type_table(need)
+        if need.role == "type memory":
+            return self.type_memory(need)
+        if need.role == "length" and need.at in module.PALETTES:
+            return self.palettes(need)
         if need.role == "unused":
             return self.unused(need)
         if need.role in ("part start", "part end"):
             return self.part(need)
         if need.role in ("window", "window end"):
             return self.window(need)
-        if self.ours.in_code(need.value) and need.role not in ("boundary", "table"):
+        limit = need.role in ("boundary", "length")
+        if limit and self.ours.function_at(need.value) == need.value:
+            return self.between_functions(need.value)
+        if self.ours.in_code(need.value) and need.role != "table" and not limit:
             return self.code(need.value, whole=need.role not in ("call", "loaded"))
         if need.value in (
             self.collected.menu_module.BY_NUMBER,
@@ -670,11 +712,7 @@ class Resolver:
             return self.page(need.value)
         if need.value in self.fields:
             return self.page_field(need)
-        found = (
-            self.boundary(need.value)
-            if need.role in ("boundary", "length")
-            else self.data(need.value)
-        )
+        found = self.boundary(need.value) if limit else self.data(need.value)
         inside = need.at and need.role != "length"  # of a structure or a buffer
         found = self.in_buffer(need) if found.value is None and inside else found
         if (
@@ -779,9 +817,15 @@ class Resolver:
                 f"the function is at {there:#x}, {percent} equal; not this place",
             )
         if address != start or not whole:
-            place = (address - start) // 4
+            place, count = (
+                (address - start) // 4,
+                (self.ours.end_of(start) - start) // 4,
+            )
             if not any(
-                (at <= max(0, place - CLOSE) and place + CLOSE < at + size)
+                (
+                    at <= max(0, place - CLOSE)
+                    and min(place + CLOSE + 1, count) <= at + size
+                )
                 or (at <= place < at + size and size > 2 * CLOSE)
                 for at, _, size in matcher.matching(start)
             ):
@@ -980,6 +1024,9 @@ class Resolver:
             return Found("missing", note="no instruction that both have leads there")
         if address in self.elements:
             ways += self.same_template(address, value)
+            if value != (alike := self.elements[address]):
+                note = f"the same template seems to be at {alike:#x}"
+                return Found("conflict", value, tuple(ways), note)
         elif self.ours.holds(address, 16) and self.other.holds(value, 16):
             if self.alike(address, value):
                 ways.append("content")
@@ -989,9 +1036,7 @@ class Resolver:
 
     def same_template(self, address: int, there: int) -> list[str]:
         ways = []
-        if self.look(self.ours, address, self.types) == self.look(
-            self.other, there, {}
-        ):
+        if self.look(0, address) == self.look(1, there):
             ways.append("the same template")
         at = bisect.bisect_left(self.element_list, address)
         beside = [
@@ -1107,10 +1152,9 @@ class Resolver:
         """A value that only separates what lies before from what lies behind: it does the same in the other image."""
         if address in self.anchors and address not in self.elements:
             return self.data(address)
-        screens = (
-            self.element_list
-            and self.element_list[0] <= address <= self.element_list[-1] + 0x10000
-        )
+        at = bisect.bisect_left(self.element_list, address)
+        beside = self.element_list[max(0, at - 1) : at + 1]
+        screens = any(abs(one - address) <= FAR for one in beside)
         places, leads = (
             (self.element_list, self.elements)
             if screens
@@ -1121,7 +1165,12 @@ class Resolver:
             return self.data(address)
         before = places[at - 1]
         low = leads[before]
-        if at == len(places) or places[at] - before > 0x8000:
+        far = at == len(places) or places[at] - before > FAR // 2
+        if far and screens and at < len(places) and places[at] - address < address - before:  # fmt: skip
+            value = leads[places[at]] - (places[at] - address)
+            ways = ["what lies behind it", "nothing lies before it"]
+            return Found(self.state(address, value, ways), value, tuple(ways))
+        if far:
             value = low + address - before  # nothing lies behind it for a long way
             ways = (
                 ["what lies before it", "nothing lies behind it"]
@@ -1164,6 +1213,39 @@ class Resolver:
         ways = ["what lies before it", "what lies behind it"]
         return Found(self.state(address, value, ways), value, tuple(ways))
 
+    def between_functions(self, address: int) -> Found:
+        """A limit in the code: the functions before it and behind it have to be before and behind it there. How much
+        of the first one changed does not matter."""
+        if address not in self.matcher.functions and not self.candidate(address):
+            return Found("missing", note=self.gone(address))
+        starts, value = self.ours.starts, self.matcher.functions[address]
+        at = bisect.bisect_left(starts, address)
+        known = [
+            (one, self.matcher.functions[one])
+            for one in starts[max(0, at - 40) : at + 40]
+            if one in self.matcher.functions and one != address
+        ]
+        near = [(one, there) for one, there in known if abs(there - value) < FAR]
+        wrong = [one for one, there in near if (one < address) != (there < value)]
+        if wrong:
+            some = ", ".join(f"{one:#x}" for one in wrong[:4])
+            note = f"{len(wrong)} functions are on the other side ({some})"
+            return Found("changed", value, ("the function that begins there",), note)
+        ways = [
+            "the function that begins there",
+            *(
+                ["the functions before it"]
+                if any(one < address for one, _ in near)
+                else []
+            ),
+            *(
+                ["the functions behind it"]
+                if any(one > address for one, _ in near)
+                else []
+            ),
+        ]
+        return Found(self.state(address, value, ways, 3), value, tuple(ways))
+
     @functools.cached_property
     def named_templates(self) -> list[tuple[int, int]]:
         """Templates with a text whose name only one template has, in both images: these belong together for certain."""
@@ -1175,9 +1257,9 @@ class Resolver:
                 name = self.names[side]["text"].get(one.word(address + 8))
                 if name and one.word(address + 0x18) in kinds:
                     names[name].append(address)
-            found.append({
-                name: rows[0] for name, rows in names.items() if len(rows) == 1
-            })
+            found.append(
+                {name: rows[0] for name, rows in names.items() if len(rows) == 1}
+            )
         return sorted(
             (found[0][name], found[1][name])
             for name in found[0].keys() & found[1].keys()
@@ -1235,45 +1317,134 @@ class Resolver:
             return f"{count} places in the code use it"
         return ""
 
-    def free_memory(self, need: Need) -> Found:
+    @functools.cached_property
+    def free_area(self) -> tuple[int, int, str]:
+        """Between the pictures and the texts there: where the interface can begin, how far the end has moved, and why not.
+
+        If there is room, it keeps its distance to the texts. Else it begins right behind the pictures.
+        """
         module = self.collected.build
-        if need.value == module.RESIDENT_END:
-            first, second = (
-                min(
-                    (text["address"] for text in one.directory["texts"].values()),
-                    default=0,
-                )
-                for one in (self.ours, self.other)
+        texts = [
+            min(
+                (text["address"] for text in one.directory["texts"].values()), default=0
             )
-            if first == need.value and second:
-                return Found(
-                    self.state(first, second, ["", ""]),
-                    second,
-                    ("the texts of the menu begin there",),
-                )
-            return Found("unsure", note="no texts in the image")
-        reason = self.empty(1, module.FREE_AREA, module.FREE_AREA_END)
-        if not reason:
-            ways = ("no part of the firmware lies there", "no code uses it")
-            return Found("same", need.value, ways)
+            for one in (self.ours, self.other)
+        ]
+        if texts[0] != module.RESIDENT_END or not texts[1]:
+            return 0, 0, "no texts in the image that begin at the end of the free area"
+        shift, page = texts[1] - texts[0], room.PAGE
         behind = max(
-            (
-                end
-                for start, end in self.other.parts
-                if end < module.RESIDENT_END + 0x100000 and start < module.RESIDENT_END
-            ),
-            default=0,
+            (end for start, end in self.other.parts if start < texts[1]), default=0
         )
-        ends = min(
-            (text["address"] for text in self.other.directory["texts"].values()),
-            default=0,
+        behind = -(-behind // page) * page
+        start = max(module.FREE_AREA + shift, behind)
+        size, least = texts[1] - start, room.needed(module)["memory"]
+        if size < least:
+            return (
+                0,
+                0,
+                (
+                    f"not free there: between the pictures and the texts {behind:#x} to {texts[1]:#x} is left, "
+                    f"{room.kilobytes(size)} instead of {room.kilobytes(least)}"
+                ),
+            )
+        reason = self.empty(1, start, texts[1])
+        return start, shift, f"not free there: {reason}" if reason else ""
+
+    def free_memory(self, need: Need) -> Found:
+        start, shift, reason = self.free_area
+        if reason:
+            return Found(
+                "changed" if start or "left" in reason else "unsure", note=reason
+            )
+        first = need.value == self.collected.build.FREE_AREA
+        value = start if first else need.value + shift
+        ways = ("no part of the firmware lies there", "no code uses it")
+        return Found(self.state(need.value, value, list(ways)), value, ways)
+
+    @functools.cached_property
+    def type_sets(self) -> tuple[list[room.Set], list[room.Set]]:
+        """The sets of type of both firmwares, from the table that says what is loaded where."""
+        return room.type_sets(self.ours), room.type_sets(self.other)
+
+    def set_we_change(self, need: Need) -> tuple[int, Found | None]:
+        """Which set of type the interface makes shorter; an answer if the sets are not the same there."""
+        ours, other = self.type_sets
+        address = self.collected.build.FONT_BLOCKS["address"]
+        place = next((at for at, one in enumerate(ours) if one.row + 8 == address), -1)
+        sizes = [[one.blocks for one in sets] for sets in (ours, other)]
+        if place < 0:
+            return place, Found("unsure", note="our own image has no such set of type")
+        if sizes[0] != sizes[1]:
+            note = (
+                f"the sets of type have {sizes[1]} blocks there instead of {sizes[0]}"
+            )
+            return place, Found("changed" if other else "missing", note=note)
+        return place, None
+
+    def type_table(self, need: Need) -> Found:
+        """The number of blocks of one set of type in that table."""
+        place, answer = self.set_we_change(need)
+        if answer:
+            return answer
+        value = self.type_sets[1][place].row + 8
+        ways = (
+            "the table of what is loaded where",
+            "all sets of type have the same sizes",
         )
-        free = (
-            f"; between the pictures and the texts {behind:#x} to {ends:#x} is left, {max(0, ends - behind) >> 10} KB"
-            if ends
-            else ""
+        return Found(self.state(need.value, value, list(ways)), value, ways)
+
+    def find_type_blocks(self, need: Need) -> Found:
+        """How many blocks that set has, before we take one away. The type in it has to fit into the rest."""
+        place, answer = self.set_we_change(need)
+        if answer:
+            return answer
+        one, left = self.type_sets[1][place], self.collected.build.FONT_BLOCKS["new"]
+        if one.used is None:
+            note = "the image does not say how long the type is; make it again with image.py"
+            return Found("unsure", one.blocks, ("read there",), note)
+        if one.used > left * room.UNIT:
+            note = f"its type has {one.used:#x} bytes there, too many for {left} blocks"
+            return Found("changed", one.blocks, ("read there",), note)
+        ways = ("read there", f"its type fits into {left} blocks")
+        return Found(self.state(need.value, one.blocks, list(ways)), one.blocks, ways)
+
+    def type_memory(self, need: Need) -> Found:
+        """A place behind the type of most languages: as far from its beginning as here, and no more sets reach it."""
+        _, answer = self.set_we_change(need)
+        if answer:
+            return answer
+        ours, other = self.type_sets
+        shift = other[0].address - ours[0].address
+        value, last = need.value + shift, need.last + shift
+        if reason := self.empty(1, value, last):
+            return Found("changed", None, (), f"not free there: {reason}")
+        ways = (
+            "the same distance to the beginning of the type",
+            "all sets of type have the same sizes",
         )
-        return Found("changed", None, (), f"not free there: {reason}{free}")
+        return Found(self.state(need.value, value, list(ways)), value, ways, last=last)
+
+    def palettes(self, need: Need) -> Found:
+        """The end of a stretch that holds all colours we change: it is as long there if they still lie in it."""
+        first = self.data(need.at)
+        if first.value is None or not first.handled:
+            return Found("missing", note=f"the beginning {need.at:#x} is not known")
+        value = first.value + need.value - need.at
+        outside = 0
+        for color in self.collected.needs:
+            if color.kind == "colour":
+                palette = max(
+                    at for at in self.collected.build.PALETTES if at <= color.at
+                )
+                there = self.data(palette).value or 0
+                outside += not first.value <= there + color.at - palette < value
+        if outside:
+            return Found(
+                "changed", None, (), f"{outside} of the colours lie outside of it"
+            )
+        ways = (*first.ways, "all colours lie in it")
+        return Found(self.state(need.value, value, list(ways)), value, ways)
 
     def unused(self, need: Need) -> Found:
         reason = self.empty(1, need.value, need.last)
@@ -1284,51 +1455,6 @@ class Resolver:
             need.value,
             ("no part of the firmware lies there", "no code uses it"),
             last=need.last,
-        )
-
-    def picture_memory(self, need: Need) -> Found:
-        """The place of a picture that the interface never shows."""
-        module, table = self.collected.build, self.picture_tables[0]
-        if table is None or self.picture_tables[1] is None:
-            return Found("missing", note="no table of pictures")
-        ours = [
-            self.ours.long(table + 16 * place + 8)
-            for place in range(len(self.pictures[0]))
-        ]
-        begin = max(
-            (address for address in ours if address <= module.UNPACKED), default=0
-        )
-        number = ours.index(begin)
-        end = min(
-            address for address in [*ours, need.value + 0x100000] if address > begin
-        )
-        if self.same_picture.get(number, (0, "gone"))[1] == "gone":
-            return Found("missing", note=f"the picture {number:#x} is not there")
-        there, why = self.same_picture[number]
-        other = [
-            self.other.long(self.picture_tables[1] + 16 * place + 8)
-            for place in range(len(self.pictures[1]))
-        ]
-        start = other[there]
-        size = (
-            min((address for address in other if address > start), default=start)
-            - start
-        )
-        # the interface packs in pieces of 256 bytes; down, so that the end keeps its distance
-        value = need.value - begin + start
-        value -= (value - need.value) % 256
-        value += 0 if value >= start else 256
-        if size < end - begin:
-            return Found(
-                "changed",
-                value,
-                (why,),
-                f"the picture {there:#x} has {size >> 10} KB instead of {end - begin >> 10}",
-            )
-        return Found(
-            self.state(need.value, value, [why, "size"]),
-            value,
-            ("the same picture", "its size"),
         )
 
     def part(self, need: Need) -> Found:
@@ -1362,8 +1488,11 @@ class Resolver:
         found = self.boundary(need.value)
         first = need.value if need.role == "window" else need.at
         ends = self.boundary(first).value, self.boundary(first + 0x10000).value
-        if None in ends or not found.handled:
+        if None in ends or found.state not in (*HANDLED, "unsure"):
             return found
+        inside = sum(
+            first <= one.address < first + 0x10000 for _, one, *_ in self.page_pairs
+        )
         wrong = {
             one.address
             for _, one, two, _ in self.page_pairs
@@ -1374,6 +1503,10 @@ class Resolver:
             some = ", ".join(f"{one:#x}" for one in sorted(wrong)[:4])
             note = f"{len(wrong)} pages of the menu are on the other side ({some})"
             return found._replace(state="changed", note=note)
+        if inside > 2:
+            ways = (*found.ways, f"{inside} pages of the menu are between both")
+            state = self.state(need.value, found.value or 0, list(ways))
+            return found._replace(state=state, ways=ways)
         return found
 
     # Numbers
@@ -1393,12 +1526,9 @@ class Resolver:
         return found._replace(state="missing", value=None)
 
     def find_image(self, need: Need) -> Found:
-        if need.role == "range end":
-            whole = self.numbers_in_a_row(
-                need._replace(value=need.at, last=need.value), self.image
-            )
-            return whole._replace(value=whole.last if whole.handled else None, last=0)
         found = self.numbers_in_a_row(need, self.image)
+        if need.role == "range end":
+            return found
         if need.role == "digits" and found.value and (found.value - need.value) % 8:
             note = "the interface reads the last three bits of the number, and they are others there"
             return found._replace(state="changed", note=note)
@@ -1412,7 +1542,11 @@ class Resolver:
         return found._replace(state="missing", value=None)
 
     def numbers_in_a_row(self, need: Need, find: Callable[[int], Found]) -> Found:
-        """A range has to stay together: the interface adds to its first number."""
+        """A range has to stay together: the interface adds to its first number, or asks for all of it."""
+        if need.role == "range end":
+            whole = need._replace(value=need.at, last=need.value, role="range")
+            found = self.numbers_in_a_row(whole, find)
+            return found._replace(value=found.last if found.handled else None, last=0)
         found = find(need.value)
         if not need.last or need.last == need.value or found.value is None:
             return found._replace(last=found.value or 0 if need.last else 0)
@@ -1605,42 +1739,79 @@ class Resolver:
             return Found("changed", there, tuple(ways), note)
         return Found(self.state(value, there, ways), there, tuple(ways))
 
-    def by_label(self, need: Need, kind: str) -> Found:
+    def by_label(self, value: int, kind: str) -> Found:
         names = self.names[0][kind]
-        there = self.numbers[kind].get(need.value)
+        there = self.numbers[kind].get(value)
         if there is None:
-            if votes := most(self.constants.get(need.value)):
+            if votes := most(self.constants.get(value)):
                 return Found(
                     "unsure",
                     votes[0],
                     (f"{votes[1]} of {votes[2]} constants in the code",),
-                    f"no {kind} with the name {names.get(need.value, '(none)')}",
+                    f"no {kind} with the name {names.get(value, '(none)')}",
                 )
             return Found(
                 "missing",
-                note=f"no {kind} with the name {names.get(need.value, '(none)')}",
+                note=f"no {kind} with the name {names.get(value, '(none)')}",
             )
         ways = ["name"]
-        votes = self.constants.get(need.value)
+        votes = self.constants.get(value)
         if votes and votes[there]:
             ways.append(f"{votes[there]} constants in the code")
         else:
             ways.append("the only one with this name")
-        return Found(
-            self.state(need.value, there, ways), there, tuple(ways), names[need.value]
-        )
+        return Found(self.state(value, there, ways), there, tuple(ways), names[value])
 
     def find_setting(self, need: Need) -> Found:
-        return self.by_label(need, "setting")
+        return self.by_label(need.value, "setting")
 
     def find_screen(self, need: Need) -> Found:
-        return self.by_label(need, "screen")
+        return self.numbers_in_a_row(need, lambda value: self.by_label(value, "screen"))
 
     def find_page(self, need: Need) -> Found:
-        return self.by_label(need, "page")
+        return self.by_label(need.value, "page")
 
     def find_key(self, need: Need) -> Found:
-        return self.by_label(need, "key")
+        return self.numbers_in_a_row(need, lambda value: self.by_label(value, "key"))
+
+    def inside(self, need: Need) -> dict[int, list[int]]:
+        """What stands there where our function has this number, and in which of ours: in the one that is named, or in
+        all that use these data."""
+        if self.ours.in_code(need.at):
+            starts = {self.ours.function_at(need.at)}
+        else:
+            starts = self.matcher.users.get(need.at, set())
+        found: dict[int, list[int]] = {}
+        for start in sorted(starts & self.matcher.functions.keys()):
+            rows = constants(self.matcher, start)
+            values = {two for _, _, one, two in rows if one == need.value}
+            for at, (place, _, one, two) in enumerate(rows):
+                for other, _, rest, there in rows[at + 1 : at + PAIR]:
+                    near = other - place <= 4 * PAIR and one and rest
+                    if near and one + rest == need.value and 0 in (one % 0x1000, rest % 0x1000):  # fmt: skip
+                        values.add(two + there)
+            for value in values:
+                found.setdefault(value, []).append(start)
+        return found
+
+    def find_constant(self, need: Need) -> Found:
+        """A number that stands inside of a function, in one instruction or as the sum of two."""
+        found = self.inside(need)
+        if not found:
+            note = "the function that has it here does not have it there"
+            return Found("missing", note=note)
+        if len(found) > 1:
+            some = ", ".join(f"{value:#x}" for value in sorted(found))
+            return Found("changed", note=f"different numbers stand there: {some}")
+        ((value, starts),) = found.items()
+        ways, against = self.ways_to(starts[0])
+        if len(starts) > 1:
+            ways = [f"{len(starts)} functions that use the same data", "read there"]
+        elif against:
+            return Found("conflict", value, tuple(ways), against)
+        else:
+            ways.append("read there")
+        return Found(self.state(need.value, value, ways), value, tuple(ways))
 
     def find_element_type(self, need: Need) -> Found:
         """By the templates of this type, by the function that draws them, and by the types beside it."""
@@ -1699,7 +1870,7 @@ class Resolver:
 
     def find_item(self, need: Need) -> Found:
         """A row of the menu; with `at` it has to be on that page."""
-        found = self.by_label(need, "item")
+        found = self.by_label(need.value, "item")
         if not need.at or found.value is None:
             return found
         page = self.page(need.at)
@@ -1857,7 +2028,10 @@ class Resolver:
         page = menus.page_at(self.other, found.value) if found.value else None
         if not page:
             return Found("missing", note=f"the page {need.at:#x} is not known")
-        value = getattr(page, need.role)
+        if need.role == "size":  # of its rows and the one that ends them, in words
+            value = (len(page.rows) + 1) * menus.ITEM // 4
+        else:
+            value = getattr(page, need.role)
         return Found(
             self.state(need.value, value, list(found.ways)),
             value,
@@ -1873,8 +2047,13 @@ class Resolver:
             ways.append((there, way))
 
         page = menus.page_at(self.ours, address)
-        if page and (number := self.numbers["page"].get(page.number)) in self.by_number:
-            add(self.by_number[number], 2, "name of its number")
+        numbered = self.by_number
+        number = self.numbers["page"].get(page.number) if page else None
+        own = (
+            page and numbered[0].get(page.number) == address
+        )  # two pages can have a number
+        if own and number in numbered[1]:
+            add(numbered[1][number], 2, "name of its number")
         if votes := most(self.pages.get(address)):
             add(votes[0], 1, "way through the menu")
         if votes := most(self.matcher.data.get(address)):
@@ -1882,6 +2061,9 @@ class Resolver:
         if not candidates:
             return Found("missing", note="no such page of the menu")
         value, weight = candidates.most_common(1)[0]
+        there = menus.page_at(self.other, value)
+        if page and there and not own and number == there.number:
+            ways.append((value, "the same number as another page, as here"))
         fitting = tuple(way for there, way in ways if there == value)
         against = [f"{way}: {there:#x}" for there, way in ways if there != value]
         if weight * 2 <= candidates.total() or (against and len(fitting) < 2):

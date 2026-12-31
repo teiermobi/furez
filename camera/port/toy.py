@@ -26,10 +26,10 @@ PROGRAM, MODULE, OVERLAY, PICTURES, TEXTS, FREE = (
     0x300000,
     0x2A0000,
 )
-TYPE = 0x400000  # where the camera reads the type of the menu to
+TYPE, UNIT = 0x400000, 0x20000  # where the camera reads the type of the menu to
+FLASH = 0x3000000  # what the load table names comes from there on
 END = 0x1400000
 TEXT, PICTURE, SMALL = 15, 13, 80  # types of drawing elements
-HIDDEN = 40  # the picture that is never shown; the interface unpacks its data there
 HOOK = 0x2C364
 
 
@@ -55,6 +55,11 @@ def compare(number: int) -> int:
 def load(offset: int) -> int:
     """ldr w9, [x9, #offset]"""
     return 0xB9400129 | offset // 4 << 10
+
+
+def move(number: int) -> int:
+    """mov w2, #number"""
+    return 0x52800002 | number << 5
 
 
 def field(offset: int) -> int:
@@ -104,7 +109,6 @@ class Toy:
             (16 + n % 5, 16, bytes(source.randrange(256) for _ in range(40)))
             for n in range(80)
         ]
-        self.pictures[HIDDEN] = 200, 100, bytes(0x2000)
         self.start = bytearray(b"\xff" * image.START_SIZE)
         self.start[:0x800] = bytes(source.randrange(256) for _ in range(0x800))
         self.start[0x800:0x2C800] = zlib.compress(b"setup").ljust(0x2C000, b"\xff")
@@ -120,6 +124,7 @@ class Toy:
             9,
         ]  # of the flash, in units of 128 KB
         self.sets = [3, 11, 7, 7, 7, 2, 1]  # of type, also in 128 KB
+        self.longest = 0x135000  # bytes of type in the second of them
         self.make_program(source)
         self.make_drawing(source)
         self.make_menu()
@@ -157,6 +162,11 @@ class Toy:
         self.parts[PROGRAM]["f20"][2:2] = [call("f30")]
         self.parts[MODULE]["m5"][2:2] = [call("m9")]
         self.parts[MODULE]["m12"][2:2] = [field(0x40)]
+        # numbers that stand in a function only: one in one instruction, one in two
+        far = [lead("state5"), 0xF9400129, 0x91400000 | 0x74 << 10 | 9 << 5 | 9, load(0x1EC)]  # fmt: skip
+        self.parts[PROGRAM]["check"] = [
+            *FRAME, *filler(source, 5), move(0x6D4), *filler(source, 3), *far, *filler(source, 3), *RETURN,
+        ]  # fmt: skip
         for n in range(12):
             words = [source.randrange(1, 1 << 31) for _ in range(16)]
             self.parts[PROGRAM if n % 2 else MODULE][f"state{n}"] = Data(words)
@@ -253,13 +263,15 @@ class Toy:
             parent = {"root": bytes(8)}.get(name, "page root")
             head = struct.pack("<4I2I", page["number"], page["kind"], 10, 8, 0, 0)
             entry = struct.pack("<2I", page["number"], 0)
-            found[f"page {name}"] = Data([
-                head,
-                parent,
-                f"rows {name}",
-                f"names {name}",
-                entry,
-            ])
+            found[f"page {name}"] = Data(
+                [
+                    head,
+                    parent,
+                    f"rows {name}",
+                    f"names {name}",
+                    entry,
+                ]
+            )
         by_number, by_entry = [], [bytes(8)]
         for name, page in sorted(self.pages.items(), key=lambda row: row[1]["number"]):
             by_number += [struct.pack("<Q", page["number"]), f"page {name}"]
@@ -280,13 +292,23 @@ class Toy:
         blocks += [(3, TEXTS)] * 4
         rows = b""
         for count, address in blocks:
-            rows += struct.pack("<3Q", 0x3000000 + len(rows) * 0x20000, count, address)
+            rows += struct.pack("<3Q", FLASH + len(rows) * UNIT, count, address)
         first = 0
         rows += bytes(range(1, 65))
         for count in self.partitions:
             rows += struct.pack("<3I", count, first, 0)
             first += count
         return Data([rows])
+
+    def used(self) -> list[int]:
+        """How much of each 128 KB of the flash is not blank; only the second set of type counts."""
+        first = FLASH // UNIT + 2 * 24
+        return [
+            min(max(self.longest - (at - first) * UNIT, 0), UNIT)
+            if at >= first
+            else UNIT
+            for at in range(first + 24)
+        ]
 
     # Changes, as an update brings them
 
@@ -402,12 +424,15 @@ class Toy:
             for part, (code, data, end) in contents.items():
                 file.seek(part)
                 file.write(self.linked(part, end, code, data, symbols))
-                directory["parts"].append({
-                    "name": "program",
-                    "address": part,
-                    "size": end - part,
-                })
+                directory["parts"].append(
+                    {
+                        "name": "program",
+                        "address": part,
+                        "size": end - part,
+                    }
+                )
             directory["start"] = {"at": END, "size": image.START_SIZE}
+            directory["used"] = self.used()
             file.seek(END)
             file.write(self.start)
             for language, words in (("en", self.english), ("de", self.german)):
@@ -542,9 +567,15 @@ def interface(directory: pathlib.Path, toy: Toy, at: dict[str, int]) -> None:
     files = {
         "build.py": f"""
             FREE_AREA = {FREE:#x}
-            FREE_AREA_END = {FREE + 0x10000:#x}
+            FREE_AREA_END = {TEXTS - 0x100:#x}
+            KEY_LOG = {TEXTS - 0x180:#x}
             RESIDENT_END = {TEXTS:#x}
-            UNPACKED = {-(-at[f"picture {HIDDEN}"] // 256) * 256:#x}
+            CORE_SIZE, WORK_SIZE = 0x6400, 0x2200
+            FONT_BLOCKS = {{"address": {at["flash tables"] + 2 * 24 + 8:#x}, "old": 11, "new": 10}}
+            UNPACKED, UNPACKED_SIZE = {TYPE + 10 * UNIT:#x}, 0x20000
+            SLOT, SLOT_SIZE = {TYPE + 7 * UNIT:#x}, 0x20000
+            COPY0, COPY_SIZE = {TYPE + 0x11F000:#x}, 0x20000
+            HOOK, STUB, BLOCK, STORE = {HOOK:#x}, 0x2C900, 0x2D000, 0x60000
             CONTINUE = {{"draw_continue": {at["draw"] + 4:#x}, "motion_firmware": {at["f30"]:#x}}}
             ENTRIES = [({at["draw"]:#x}, 0xD10103FF, "_start")]
             CALLS = [({at["f20"] + 8:#x}, {at["f30"]:#x}, "hook_motion")]
@@ -568,6 +599,7 @@ def interface(directory: pathlib.Path, toy: Toy, at: dict[str, int]) -> None:
                 names: int
                 entry: int
             ROOT = {page["root"]:#x}
+            ROOT_ITEMS, ROOT_WORDS = {rows["root"][0]:#x}, 16
             SETUP = {page["setup"]:#x}
             PAGES = {{
                 "photo": Page({page["photo"]:#x}, 0x2, 0, ROOT, {rows["photo"][0]:#x}, {rows["photo"][1]:#x}, 0x2),
@@ -588,17 +620,36 @@ def interface(directory: pathlib.Path, toy: Toy, at: dict[str, int]) -> None:
             REGISTER = "ImageEntry* t = (ImageEntry*){PICTURES:#x};"
             """,
         "icons.py": 'ICONS = {"flash": ([], (0x20, 0x21)), "timer": ([], (0x22,))}\n',
-        "interface.ld": f"SECTIONS {{ . = {FREE:#x}; }}\n",
+        "interface.ld": "SECTIONS { . = FREE_AREA; }\n",
+        "parts.py": "SUMMED = (0, 0x6D4)\nANSWER_AT = 0x10\n",
         "entry.S": ".global hook_motion // the first one\n",
         "install/cards.py": f"""
-            COPY0, COPY1, COPY_SIZE = 0x1380000, 0x13A0000, 0x4000
+            import build
+            COPY0, COPY1, COPY_SIZE = build.COPY0, 0x13A0000, 0x20000
             SETUP_AT, SETUP_SIZE = 0x800, 0x2C000
             HEAD_SUM, STOCK_SUM = {zlib.crc32(start[:0x800]):#x}, {zlib.crc32(start[0x800:0x2C800]):#x}
-            HOOK, OLD_WORD = {HOOK:#x}, 0xD5033FDF
-            STUB, TAIL, BLOCK, BLOCK_END, STORE = 0x2C900, 0x2C840, 0x2D000, 0x3FF00, 0x60000
+            HOOK, OLD_WORD = build.HOOK, 0xD5033FDF
+            STUB, TAIL, BLOCK, BLOCK_END, STORE = build.STUB, 0x2C840, build.BLOCK, 0x3FF00, build.STORE
+            """,
+        "install/install.c": f"""
+            #include "page.h"
+            #define installer ((int (*)(void)){at["f8"]:#x})
+            """,
+        "install/page.h": f"""
+            #define flash_read ((int (*)(void)){at["f9"]:#x})
             """,
         "draw.c": f"""
+            #include "install/page.h"
             #define STATE {at["state3"]:#x}
+            #define SETTINGS {at["state7"]:#x}
+            #define ANSWER_AT 16
+            #define check_settings ((int (*)(void)){at["check"]:#x})
+            #define LEAST_SIZE 1748
+            #define POINTER (*(const u8* const volatile*){at["state5"]:#x})
+            #define FROM_LIST(lr) ((lr) - {at["f11"]:#x} < {at["f17"] - at["f11"]:#x})  // from those functions
+            #define BLOCKS(scene) ((scene) - 21u < 3)
+            #define LISTED(a) (((a) >= {at["element31"]:#x} && (a) < {at["element33"]:#x}))
+            #define FIRST_TURN 0xff000040  // four symbols
             #define VALUE() ((int (*)(void)){at["m12"]:#x}UL)()  // reads a value
             #define SCENE_MENU 0x15
             static int rule(Element* e, u64 a, u32 b, int what) {{
@@ -613,6 +664,15 @@ def interface(directory: pathlib.Path, toy: Toy, at: dict[str, int]) -> None:
               if ((u32)(u64)e - {at["element20"]:#x} < {at["element30"] - at["element20"]:#x}) return 1;
               if (i->page->kind == 5) return 2;
               return *(u32*)({at["state4"]:#x}UL + 0x10);
+            }}
+            static int press(u32 event, u32 id) {{
+              const u32 key = event & ~0xc00u, turn = id - FIRST_TURN;
+              if (turn > 3 || id == 0x26) return POINTER[0x741ec];
+              if (key != 7 && (key < 12 || key > 14)) return 0;
+              return 1;
+            }}
+            static void sent(const u32* m, u32 pressed) {{
+              if (pressed - 20 < 3 || m[0] == 24) press(!id ? 25 : rule(id) ? 26 : 27);
             }}
             """,
         "keyboard.h": """

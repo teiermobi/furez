@@ -4,7 +4,8 @@
 
 The image is what the camera has in memory after its start: a byte of the file at 0x1234 is the byte at address 0x1234.
 Behind the memory lie the first part of the flash with the start-up code, the menu texts in English and German, which the
-camera reads from its flash only when it needs them, and a list of what the file contains. check.py compares two such images.
+camera reads from its flash only when it needs them, and a list of what the file contains, also how much of each 128 KB of
+the flash is used. check.py compares two such images.
 
 The update file is the flash of the camera with every bit inverted. Some parts of it are packed (a byte below 0x80 is
 the number of bytes to copy, otherwise two bytes give a distance and a length). Where a part belongs is not taken from a
@@ -36,6 +37,7 @@ MEMORY = 0x10000000
 # Of the flash: the start-up code and the blank room behind it, where install/ puts its parts. The first part of the flash
 # has 512 or 768 KB (see room.py).
 START_SIZE = 0x100000
+UNIT = 0x20000  # of the flash
 MAGIC = b"FUREZRAM"
 # A word that only this language has
 LANGUAGES = {"en": "SELF-TIMER", "de": "SELBSTAUSL"}
@@ -297,6 +299,13 @@ def make(flash: bytes) -> tuple[bytearray, list[Part], dict[str, tuple[int, byte
     return memory, parts, text_blocks(flash)
 
 
+def used(flash: bytes) -> list[int]:
+    """For each 128 KB of the flash: its bytes up to the last one that is not blank."""
+    return [
+        len(flash[at : at + UNIT].rstrip(b"\xff")) for at in range(0, len(flash), UNIT)
+    ]
+
+
 def write(update: pathlib.Path, output: pathlib.Path) -> list[Part]:
     flash = flash_of(update.read_bytes())
     memory, parts, texts = make(flash)
@@ -304,6 +313,7 @@ def write(update: pathlib.Path, output: pathlib.Path) -> list[Part]:
         "parts": [part._asdict() for part in parts],
         "texts": {},
         "start": {"at": len(memory), "size": START_SIZE},
+        "used": used(flash),
     }
     with output.open("wb") as file:
         file.write(memory)

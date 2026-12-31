@@ -20,6 +20,8 @@ import json
 import pathlib
 from typing import Any
 
+from needs import INSTALLER
+
 FORMAT = 1
 NOWHERE = 0xFFFF  # no text and no picture has this number
 OPEN = ("changed", "unsure", "conflict", "missing")
@@ -34,7 +36,7 @@ def number(text: str | None) -> int | None:
 
 
 def only_for_the_installer(place: dict[str, Any]) -> bool:
-    return all(use["file"].startswith("install/") for use in place["used"])
+    return all(use["feature"] == INSTALLER for use in place["used"])
 
 
 def can_be_none(place: dict[str, Any]) -> bool:
@@ -185,6 +187,15 @@ def draft(data: dict[str, Any], decided: Decisions) -> dict[str, Any]:
         entry |= {"last": last["value"]} if len(run) > 1 else {}
         entry |= {"at": first["at"]} if first["at"] else {}
         places.append({**entry, "to": first["to"] or "", "reason": ""})
+        places += [
+            {
+                **{name: end[name] for name in ("kind", "value", "at")},
+                "to": end["to"] or "",
+                "reason": "",
+            }
+            for end in data["places"]
+            if end["state"] in OPEN and begin_of(end) == (first["kind"], first["value"])
+        ]
     rules = [
         {"first": rule["first"], "end": rule["end"], "reason": rule["reason"]}
         for rule in {
@@ -210,10 +221,14 @@ def draft(data: dict[str, Any], decided: Decisions) -> dict[str, Any]:
 def open_places(data: dict[str, Any]) -> list[list[dict[str, Any]]]:
     """What a person decides at once: a place with all it is used for, or numbers that follow each other here and there."""
     places: dict[tuple, dict[str, Any]] = {}
+    begins = {
+        (place["kind"], place["value"])
+        for place in data["places"]
+        if place["state"] in OPEN and place["role"] == "range"
+    }
     for place in data["places"]:
-        if (
-            place["state"] in OPEN and place["role"] != "range end"
-        ):  # that goes with the first number of the range
+        # the end of a range goes with its first number
+        if place["state"] in OPEN and begin_of(place) not in begins:
             key = place["kind"], place["value"], place["at"]
             first = places.setdefault(key, {**place, "used": []})
             first["used"] = first["used"] + place["used"]
@@ -225,6 +240,11 @@ def open_places(data: dict[str, Any]) -> list[list[dict[str, Any]]]:
         else:
             runs.append([place])
     return runs
+
+
+def begin_of(place: dict[str, Any]) -> tuple[str, str] | None:
+    """For the end of a range: its first number."""
+    return (place["kind"], place["at"]) if place["role"] == "range end" else None
 
 
 def follows(one: dict[str, Any], two: dict[str, Any]) -> bool:

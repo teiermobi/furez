@@ -1,7 +1,7 @@
 # Another firmware, another camera
 
 The interface in [`camera/x-e5`](../x-e5/) is made for one firmware, that of the
-X-E5 1.12. It uses 2432 numbers that belong to that firmware: addresses of
+X-E5 1.12. It uses 2662 numbers that belong to that firmware: addresses of
 functions, numbers of texts, pictures, menu rows and keys. In any other firmware
 most of them are different.
 
@@ -28,20 +28,20 @@ this repository.
 
 The first line of `report.md` is the answer, here for the X-T30 III:
 
-> **2363 of 2432 places fit, 69 need you.** Also look at 25 rules for drawing
+> **2604 of 2662 places fit, 58 need you.** Also look at 29 rules for drawing
 > templates that changed and 250 rows of the menu that differ. build.py refuses
 > this firmware until each has a decision.
 
-| It says              | It means                                                                                                         |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| places fit           | The same function, text or picture was found there, at the same place or another one. Nothing to do.             |
-| need you             | Not found, or found but changed. The list goes in the order in which things have to work, each with what to do.  |
-| rules for templates  | Fujifilm draws something there at another position or in another size. The interface may cover the wrong spot.   |
-| rows of the menu     | Rows that are new, gone or elsewhere. Look whether our pages still fit them; the simple menu needs a choice.     |
-| Room for version 1.2 | Whether the memory and the flash have the three places that the next version needs. It counts for nothing above. |
+| It says              | It means                                                                                                        |
+| -------------------- | --------------------------------------------------------------------------------------------------------------- |
+| places fit           | The same function, text or picture was found there, at the same place or another one. Nothing to do.            |
+| need you             | Not found, or found but changed. The list goes in the order in which things have to work, each with what to do. |
+| rules for templates  | Fujifilm draws something there at another position or in another size. The interface may cover the wrong spot.  |
+| rows of the menu     | Rows that are new, gone or elsewhere. Look whether our pages still fit them; the simple menu needs a choice.    |
+| Room for version 1.2 | How large the three places are that the interface takes in the memory and the flash, and who else may use them. |
 
 > **A place that fits is no promise that it runs.** The tool compares two files.
-> It starts nothing, sees no screen and presses no key. Even with 2432 of 2432
+> It starts nothing, sees no screen and presses no key. Even with 2662 of 2662
 > the next step is the emulator, then a card in a real camera, never the flash.
 
 ## After a Fujifilm update
@@ -63,17 +63,23 @@ The first line of `report.md` is the answer, here for the X-T30 III:
 
 6. [Walk through the menu](../walk/) in the emulator, Fujifilm's and ours.
    FujiMod has to know the new version for this and for the card.
-7. Start the camera from a card, the
-   [small one](../x-e5/README.md#a-small-card-instead-of-1-gb) first
-   (`--small-card`, and `check.py` with FujiMod's name of the firmware, such as
-   `--id xe5-113`). Without the card, Fujifilm's menu is back.
+7. Start the camera from a card, first from the
+   [1 GB card](../x-e5/README.md#build-it). Without the card, Fujifilm's menu is
+   back. The [small card](../x-e5/README.md#a-small-card-instead-of-1-gb) needs
+   more than a build: see below.
 8. Try with the camera in hand what no tool can: brightness and colours on both
    screens, the dials, autofocus and exposure while the menu opens, a movie, a
    photo that is being saved, standby and waking up, an evening of use.
 
-The installation in the flash is not part of this. It replaces start-up code of
-the X-E5 1.12 and is bound to its checksums. For another version it has to be
-read and written anew, after everything above works.
+**The small card and the installation in the flash are not part of this.**
+`build.py --small-card` writes `FUJIMOD.BIN` and `PIECE.BIN` for another
+firmware, too, if `check.py` got FujiMod's name of it, such as `--id xe5-113`.
+But since version 1.2 the interface comes in two pieces, and FujiMod's own
+starter knows only the first one. The starter that loads both is made by
+[`install/`](../x-e5/install/). Like the installation, it is bound to the
+checksums of the X-E5 1.12. For another version both have to be read and written
+anew, after everything above works. Updates from an app need the installation, so
+they come last.
 
 ## For another camera
 
@@ -86,8 +92,8 @@ this up first, in this order:
    but the X-H2S, for the small one only for the X-E5, X100VI, X-S20 and X-T5.
    Its emulator has all but the X-T30 III and the GFX100RF. "Has the data" does
    not mean that somebody tried it.
-2. **Is there room?** Version 1.1 needs 80 KB of free memory. The report says so
-   under "Memory", and for version 1.2 in a section of its own.
+2. **Is there room?** The report says so under "Room for version 1.2". The X-M5
+   has too little memory, see [below](#room-for-version-12).
 3. **Which screens, keys and dials does it have?** All positions are written for
    the screen and the viewfinder of the X-E5, and some pages belong to its film
    dial.
@@ -97,47 +103,61 @@ this up first, in this order:
 
 ### Ten firmwares
 
-Measured with version 1.1.10 of the interface, on 30 December 2026. As far as we
-know, nobody has started it on any of them but the X-E5. Film dial means that
+Measured with the sources of version 1.2, on 31 December 2026. As far as we know,
+nobody has started the interface on any of them but the X-E5. Film dial means that
 the menu of that firmware has the film dial's settings FS1 to FS3.
 
-| Camera and firmware | Places that fit | Need a person | Groups of templates that differ, of 121 | Free memory, 1.1 needs 80 KB | Film dial |
+| Camera and firmware | Places that fit | Need a person | Groups of templates that differ, of 125 | Free memory, 1.2 needs 72 KB | Film dial |
 | ------------------- | --------------: | ------------: | --------------------------------------: | ---------------------------: | --------- |
-| X-E5 1.12           |    2432 (100 %) |             0 |                                       0 |                        80 KB | yes       |
-| X-T30 III 1.10      |   2363 (97.2 %) |            69 |                                      25 |                    **72 KB** | yes       |
-| X-M5 1.30           |   2312 (95.1 %) |           120 |                                      46 |                    **60 KB** | yes       |
-| X-T50 1.32          |   2306 (94.8 %) |           126 |                                      49 |                       532 KB | yes       |
-| GFX100RF 1.13       |   2258 (92.8 %) |           174 |                                      56 |                       232 KB | no        |
-| X100VI 1.31         |   2249 (92.5 %) |           183 |                                      58 |                     1,548 KB | no        |
-| X-S20 3.30          |   2182 (89.7 %) |           250 |                                      92 |                     1,736 KB | no        |
-| X-T5 4.32           |   2174 (89.4 %) |           258 |                                      91 |                     1,792 KB | no        |
-| X-H2 5.30           |   2152 (88.5 %) |           280 |                                      92 |                     1,736 KB | no        |
-| X-H2S 7.30          |   2134 (87.7 %) |           298 |                                      95 |                     1,820 KB | no        |
+| X-E5 1.12           |    2662 (100 %) |             0 |                                       0 |                        80 KB | yes       |
+| X-T30 III 1.10      |   2604 (97.8 %) |            58 |                                      29 |                        72 KB | yes       |
+| X-T50 1.32          |   2534 (95.2 %) |           128 |                                      52 |                       532 KB | yes       |
+| X-M5 1.30           |   2531 (95.1 %) |           131 |                                      48 |                    **60 KB** | yes       |
+| GFX100RF 1.13       |   2480 (93.2 %) |           182 |                                      61 |                       232 KB | no        |
+| X100VI 1.31         |   2467 (92.7 %) |           195 |                                      61 |                     1,548 KB | no        |
+| X-S20 3.30          |   2400 (90.2 %) |           262 |                                      96 |                     1,736 KB | no        |
+| X-T5 4.32           |   2392 (89.9 %) |           270 |                                      94 |                     1,792 KB | no        |
+| X-H2 5.30           |   2365 (88.8 %) |           297 |                                      96 |                     1,736 KB | no        |
+| X-H2S 7.30          |   2348 (88.2 %) |           314 |                                      99 |                     1,820 KB | no        |
 
-The **X-T30 III** is the nearest. It has the same start-up code as the X-E5 and
-a film dial, but 8 KB too little memory for version 1.1. In the last four the
-firmware is laid out differently in memory, and about half of the functions that
-can be compared have changed.
+The **X-T30 III** is the nearest. It has the same start-up code as the X-E5, a
+film dial and just enough memory. In the last four the firmware is laid out
+differently in memory, and about half of the functions that can be compared have
+changed.
 
 ### Room for version 1.2
 
-Version 1.2 will need less memory at that place and a large piece at another
-one:
+The interface takes three places that Fujifilm's firmware leaves free:
 
-| Place                                                     | 1.2 needs | X-E5, X-T30 III, X-M5, X-T50, GFX100RF, X100VI | X-S20, X-T5, X-H2, X-H2S |
-| --------------------------------------------------------- | --------: | ---------------------------------------------- | ------------------------ |
-| Memory between the menu's pictures and texts              |     25 KB | 60 KB or more (table above)                    | 1,736 KB or more         |
-| Memory behind the type of the menu                        |  1,152 KB | 1,152 KB at `0x10a1000`                        | 1,152 KB at `0xfa0000`   |
-| Blank end of the first part of the flash, for `FUREZ.BIN` |    128 KB | 128 KB at `0x60000`                            | 256 KB at `0x80000`      |
+| Place                                                              | 1.2 needs | X-E5, X-T30 III, X-M5, X-T50, GFX100RF, X100VI | X-S20, X-T5, X-H2, X-H2S |
+| ------------------------------------------------------------------ | --------: | ---------------------------------------------- | ------------------------ |
+| Memory between the menu's pictures and texts                       |     72 KB | in the table above, **too little on the X-M5** | 1,736 KB or more         |
+| Memory behind the type of most languages                           |    512 KB | 512 KB at `0x1141000`                          | 512 KB at `0x1040000`    |
+| Blank end of the first part of the flash, only for an installation |    128 KB | 128 KB at `0x60000`                            | 256 KB at `0x80000`      |
 
-All three places are there on all ten, also on the X-T30 III and the X-M5, which
-have too little memory for version 1.1. But there is one condition. The camera
-keeps the type of the menu in front of the second place, and languages with many
-characters need more of it: **Japanese, Chinese, Korean, Arabic, Persian and
-Hebrew write over that memory.** On the X-E5 this was seen in the emulator, in
-the other nine the same tables and the same function say so. The X100VI, X-S20,
-X-T5, X-H2 and X-H2S have room for all of version 1.2 between the pictures and
-the texts, where no language matters.
+- **X-M5:** 12 KB are missing. Version 1.2 does not fit there without changes to
+  the interface, such as other places for its pieces.
+- **X-T30 III:** the free memory begins 8 KB later than on the X-E5. `check.py`
+  moves the interface there, and nothing is left over.
+- **The program itself:** the last 128 KB of the second place hold it, and on the
+  X-E5 3 KB of them are left. With the numbers of another firmware it gets a
+  little longer. In trial builds, with a blind "yes" to every open place, it
+  still fitted for the X-T30 III, the GFX100RF and the X-H2S. For the other six
+  256 to 768 bytes were missing. The build then ends with `data too large`, and
+  something in the interface has to become shorter.
+- **Languages:** the camera loads the type of its menu in front of the second
+  place. Only the type for traditional Chinese is longer and reaches into it. The
+  interface shortens that by 128 KB which it does not fill, so its drawing code
+  has room in every language. But an update from an app is collected in the rest
+  of that place, so in traditional Chinese the camera refuses it.
+
+The rule for the languages is read from the table that says how long each type is,
+and from the function that chooses one. Both are the same in all ten files, and so
+is the length of the traditional Chinese type. Only the X-E5 has shown in the
+emulator that the camera does what they say. On the X-S20, X-T5 and X-H2 the
+program also uses two addresses inside the second place, `0x1079a60` and
+`0x107ba60`. They lie between two of our pieces. How much is written there, a
+person has to look up first.
 
 These places are free as far as the files tell. Whether a camera writes there
 while it runs, only a camera can tell.

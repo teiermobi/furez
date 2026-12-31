@@ -7,7 +7,7 @@ the other firmware to NEW_DIRECTORY/sources and runs the build.py of that copy. 
 
 It refuses as long as one place is open: every number has to be the same there, found, or decided by a person
 (decisions.py). It never makes the cards that install the interface in the flash. Their code is for the start-up code of
-the X-E5 1.12 and is not part of the copy.
+the X-E5 1.12 and is not part of the copy, but for the headers that the interface includes as well.
 """
 
 import argparse
@@ -29,8 +29,9 @@ from needs import Need  # noqa: E402
 
 FORMAT = 1
 SHOWN = 12  # open places that a refusal names
-INSTALLER = "install"
 STATES = ("same", "moved", "gone", "decided")
+# Roles that are written as the distance to a base, and what is not written of it
+DISTANCES = {"field": 0, "length": 0, "in the file": needs.FILE_BEGINS}
 IDENTITY = re.compile(r'^(FIRMWARE_ID = b)"[^"]*"', re.M)
 
 
@@ -69,7 +70,7 @@ def shown(what: str, rows: list[str]) -> str:
 
 
 def is_installer(need: Need) -> bool:
-    return need.file.startswith(f"{INSTALLER}/")
+    return need.feature == needs.INSTALLER
 
 
 class Translation:
@@ -84,6 +85,7 @@ class Translation:
                 )
             )
         self.needs = [need for need in collected.needs if not is_installer(need)]
+        self.shared = collected.shared
         if unknown := [
             f"{need.file}:{need.line} {need.kind} {need.value:#x}"
             for need in self.needs
@@ -102,9 +104,12 @@ class Translation:
             self.directory,
             output,
             ignore=shutil.ignore_patterns(
-                "__pycache__", INSTALLER, "*.generated.h.tmp"
+                "__pycache__", "install", "*.generated.h.tmp"
             ),
         )
+        for name in self.shared:
+            (output / name).parent.mkdir(exist_ok=True)
+            shutil.copyfile(self.directory / name, output / name)
         files: dict[str, list[Need]] = collections.defaultdict(list)
         for need in self.needs:
             files[need.file].append(need)
@@ -154,17 +159,15 @@ class Translation:
         if old.startswith(">>"):
             return self.window(need, old, value)
         parts = [needs.number(part.strip()) for part in old.split("+")]
-        ours = need.value - need.at if need.role in ("field", "length") else need.value
+        distance = DISTANCES.get(need.role)  # to a base that is an address of its own
+        ours = need.value if distance is None else need.value - need.at - distance
         upper = parts[0] & ~0xFFFF if old.startswith("0xff00") else 0
         if value is None or sum(parts) - upper != ours:
             raise Refused(
                 f"{need.file}:{need.line}: {old} is not {need.kind} {need.value:#x}"
             )
-        if need.role in (
-            "field",
-            "length",
-        ):  # written as the distance to a base that is an address of its own
-            value -= self.base(need)
+        if distance is not None:
+            value -= self.base(need) + distance
             if value < 0:
                 raise Refused(
                     f"{need.file}:{need.line}: {need.value:#x} lies before {need.at:#x} there"
