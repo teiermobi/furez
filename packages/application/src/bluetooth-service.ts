@@ -179,6 +179,7 @@ const SERIAL_VISIBLE_CHARACTERS = 4;
 const BUSY_ASKS = 30;
 const BUSY_PAUSE_MS = 1_000;
 /** A part of an update takes about twenty seconds at most, so that little is lost when the link drops. */
+const LARGEST_FAST_PART = 32 * 1024;
 const LARGEST_PART = 16 * 1024;
 const LEAST_PART = 4 * 1024;
 
@@ -528,6 +529,7 @@ export class BluetoothService {
       if (!open.ok) return open;
       this.go('backup');
       return work({
+        largestFast: LARGEST_FAST_PART,
         largest: LARGEST_PART,
         least: LEAST_PART,
         read: () => this.readForUpdate(),

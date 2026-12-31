@@ -87,8 +87,8 @@ describe('an update over the cable', () => {
       ok: true,
       value: { version: '1.2.0', state: 'offered', sum: rotatingSum(update) },
     });
-    // Two questions, two parts.
-    expect(offers(camera.calls)).toBe(4);
+    // One question, for the answer to it is still there, and two parts.
+    expect(offers(camera.calls)).toBe(3);
     expect(progress.at(0)).toEqual({ sent: 0, total: update.length });
     expect(progress.at(-1)).toEqual({ sent: update.length, total: update.length });
     // Nothing has been written so far: that takes the button on the camera.
@@ -177,8 +177,8 @@ describe('an update over the cable', () => {
     await cable.ask();
     receiver.faults.loseParts = 2;
     expect(await cable.send(update)).toMatchObject({ ok: true, value: { state: 'offered' } });
-    // Two parts of up to 64 KB, both lost, then three of up to 32 KB; a question before each of the two.
-    expect(offers(camera.calls)).toBe(2 + 2 + 3);
+    // The question, two parts of up to 64 KB, both lost, then three of up to 32 KB.
+    expect(offers(camera.calls)).toBe(1 + 2 + 3);
   });
 
   it('gives up when nothing arrives', async () => {
@@ -201,7 +201,7 @@ describe('an update over the cable', () => {
     camera.calls.length = 0;
     expect(await cable.send(update)).toMatchObject({ ok: true, value: { state: 'offered' } });
     expect(progress[0]?.sent).toBe(65_536);
-    expect(offers(camera.calls)).toBe(2);
+    expect(offers(camera.calls)).toBe(1);
   });
 
   it('ends when the cable is pulled, and works again with it', async () => {
@@ -291,9 +291,9 @@ describe('an update over Bluetooth', () => {
   });
 
   it('asks only at the end what has arrived, and sends large pieces to a camera that takes them', async () => {
-    for (const [interfaceVersion, part] of [
-      ['1.2.3', 'offer'],
-      ['1.2.4', 'offer fast'],
+    for (const [interfaceVersion, part, length] of [
+      ['1.2.3', 'offer', 6],
+      ['1.2.4', 'offer fast', 3],
     ] as const) {
       const { radio, air, connect } = setup({ interfaceVersion });
       await connect();
@@ -301,7 +301,7 @@ describe('an update over Bluetooth', () => {
       await air.send(update);
       expect(radio.calls.filter((call) => call === 'backup' || call.startsWith('offer'))).toEqual([
         ...['backup', 'offer', 'backup'],
-        ...Array.from({ length: 6 }, () => part),
+        ...Array.from({ length }, () => part),
         'backup',
       ]);
     }
@@ -314,7 +314,7 @@ describe('an update over Bluetooth', () => {
       radio.faults = faults;
       expect(await air.send(update)).toMatchObject({ ok: true, value: { state: 'offered' } });
       const fast = radio.calls.filter((call) => call === 'offer fast').length;
-      expect(fast).toBe(faults.refusesFast ? 1 : 6);
+      expect(fast).toBe(faults.refusesFast ? 1 : 3);
       expect(offers(radio.calls)).toBe(1 + fast + 6);
       expect(receiver.page).toBe('offered');
       expect(progress.at(-1)).toEqual({ sent: update.length, total: update.length });

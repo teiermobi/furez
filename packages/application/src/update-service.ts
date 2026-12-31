@@ -24,7 +24,8 @@ export interface UpdateReading {
 
 /** The way to the camera that is open now, over the cable or over Bluetooth. Its service stores a backup first. */
 export interface UpdateLink {
-  /** Bytes of a part: with these it starts, and it never gets below those. */
+  /** Bytes of a part: with these it starts, fast or not, and it never gets below those. */
+  readonly largestFast: number;
   readonly largest: number;
   readonly least: number;
   read(): Promise<Result<UpdateReading, CameraError>>;
@@ -113,8 +114,9 @@ export class UpdateService {
     if (!asked.ok) return asked;
     let { file, answer } = asked.value;
     if (newer !== undefined && compareVersions(newer, answer.version) <= 0) return ok(answer);
-    let [size, losses, damages] = [link.largest, 0, 0];
+    let [losses, damages] = [0, 0];
     let fast = compareVersions(answer.version, FIRST_WITH_LARGE_PIECES) >= 0;
+    let size = fast ? link.largestFast : link.largest;
     for (;;) {
       if (holds(answer, update)) {
         this.deps.progress({ sent: total, total });
@@ -158,7 +160,7 @@ export class UpdateService {
         if (losses > LOSSES) return err(sent.ok ? incomplete(answer, update) : sent.error);
       }
       // Whatever did not get through the first time goes the way that settings go.
-      fast = false;
+      if (fast) [fast, size] = [false, link.largest];
     }
   }
 }
@@ -176,6 +178,10 @@ async function question(
   for (let asked = 1; ; asked++) {
     const before = await link.read();
     if (!before.ok) return before;
+    const known = before.value.answer;
+    // Asked before, and nothing that a question would change: no page to open again, nothing in the way.
+    if (known?.state === 'none' && known.obstacles.length === 0)
+      return ok({ file: before.value.file, answer: known });
     const sent = await link.offer(updateQuestion(before.value.file, about), () => undefined, false);
     const after = await link.read();
     if (!after.ok) return after;

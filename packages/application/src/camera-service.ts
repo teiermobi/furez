@@ -388,6 +388,7 @@ export class CameraService {
       this.secured.add(identity.serialHash);
     }
     return work({
+      largestFast: LARGEST_PART,
       largest: LARGEST_PART,
       least: LEAST_PART,
       read: () => this.readForUpdate(),

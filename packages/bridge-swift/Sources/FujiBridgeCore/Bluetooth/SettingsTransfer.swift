@@ -117,9 +117,19 @@ struct SettingsTransfer: Sendable {
         try await prepare(request: .restoreRequest, state: .restoreState, pieceSize: pieceSize)
         try await link.write(TransferFrames.information(name: "backup.dat", size: wire.count), to: .fileInformation)
         try await expect(State.started)
+        // How long the connection takes for a piece, and how long the camera after that.
+        var (carrying, taking) = (Duration.zero, Duration.zero)
+        defer {
+            let (count, clock) = (Double(max(frames.count, 1)), { (time: Duration) in time / .milliseconds(1) })
+            note(String(format: "Bluetooth pieces took %.0f ms on the way and %.0f ms in the camera", clock(carrying) / count, clock(taking) / count))
+        }
         for (index, frame) in frames.enumerated() {
             do {
+                let start = ContinuousClock.now
                 try await link.write(frame, to: .chunk)
+                let written = ContinuousClock.now
+                carrying += written - start
+                defer { taking += .now - written }
                 try await expect(index == frames.count - 1 ? State.finished : State.running)
                 progress(min((index + 1) * pieceSize, wire.count), wire.count)
             } catch let error as UnexpectedState where mayBeRefused && index == frames.count - 1 && error.state == State.failed {
