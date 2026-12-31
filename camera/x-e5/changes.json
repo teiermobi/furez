@@ -3,6 +3,32 @@
   "schemaVersion": 1,
   "versions": [
     {
+      "version": "1.2.2",
+      "changes": [
+        {
+          "title": { "de": "Ein Druck genügt", "en": "One press is enough" },
+          "text": {
+            "de": "Setup und die anderen Seiten des Menüs öffnen beim ersten Druck. Der Titel steht sofort da, auch wenn die Kamera noch lädt.",
+            "en": "Setup and the other pages of the menu open with the first press. The title is there at once, even while the camera still loads."
+          }
+        },
+        {
+          "title": { "de": "Der Neustart ist nicht zu übersehen", "en": "The restart in plain sight" },
+          "text": {
+            "de": "Nach einem Update sagt die Kamera deutlich, dass du sie einmal aus- und einschalten musst.",
+            "en": "After an update the camera says clearly that you have to switch it off and on once."
+          }
+        },
+        {
+          "title": { "de": "Bildqualität ohne Warten", "en": "Image quality without the wait" },
+          "text": {
+            "de": "Bildqualität und Bildgröße im einfachen Menü folgen jetzt jeder Taste sofort.",
+            "en": "Image quality and image size in the simple menu now follow every key at once."
+          }
+        }
+      ]
+    },
+    {
       "version": "1.2.0",
       "changes": [
         {
