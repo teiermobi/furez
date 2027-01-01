@@ -56,7 +56,9 @@ firmware, and the card builder checks every word it replaces.
   keys and addresses share one page. The typed text stands large above plain
   letters, and the character to change has the accent colour.
 - **C1 to C7:** each place shows its sign and its name in one line, also while
-  its settings are edited. An empty place asks whether to create it.
+  its settings are edited. An empty place asks whether to create it. In the
+  simple menu its first page is the recipe: every value from the film simulation
+  to the clarity, then focus and photo.
 - **Quick menu:** names and values without tiles, with 16, 12, 8 or 4 fields.
   The pages where its fields are chosen look the same, with names only.
 - **Movies:** format and remaining time in one line, and while recording a red
@@ -366,6 +368,11 @@ One X-E5 with factory 1.12 firmware:
   still refused the larger pieces, because the change was made in the check for the
   other of the two ways, and the app went on with small ones. The second one, which is
   version 1.2.4, took a whole update in three parts and 57 seconds.
+- **2027-01-01, version 1.2.4 in use:** the owner found that in the simple menu the way
+  to edit C1 to C7 ends at the short list with FS1 to FS3. Version 1.2.5 shows the
+  recipe of the place there. Two faults nearby that only the emulator showed are
+  corrected with it: the empty start page behind the last row of a place, and the old
+  key signs below the white balance.
 
 Version 1.0 differed from [`8be307d0`] only in the version number on the splash
 screen. Version 1.1.1 also corrects two faults of version 1.1 that only the
@@ -761,6 +768,16 @@ only the first works most of the time.
 
 **Movie mode.** The drive mode at `0x29e5bc0` is `0x2d`. The flag at
 `0x2a89c24` changes only when the movie menu opens.
+
+**Editing C1 to C7.** The settings of a place are the category pages again, so
+whatever changes their lists changes them there too. `0x2a85a7c` tells that a
+place is open: it is set 260 ms before the page opens and goes back as soon as
+the place is left, up to 300 ms before its page is gone. `0x2a89c10` looks like
+the same mark but is not: when the shutter button closes the menu it stays 1,
+and the next time the place opens it is 0. The
+page of a place is `0x1912ea0`, the list of the seven is `0x19922e8`. A place
+has the first three categories only; the key down after the last row of Photo
+opens the start page without any entry.
 
 **Keys.** `0x15fcf20`, called from `0x30f91dc`, gets each key: 60 up, 62 right,
 64 down, 66 left, plus `0x400` while held and `0x800` when released.
