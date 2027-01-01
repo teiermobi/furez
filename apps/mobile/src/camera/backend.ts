@@ -23,6 +23,7 @@ import { zlib } from '../core/zlib';
 import { DeviceFolder } from '../storage/device-folder';
 import { nativeBluetooth } from './native-bluetooth';
 import { realPhotos, type PhotoSource } from './photo-source';
+import { rehearsed } from './rehearsal';
 import { SimulatedPhotos } from './simulated-photos';
 
 /** Test builds only: `npm run ios:sim`. */
@@ -34,6 +35,8 @@ const LATENCY = 110;
 const SIMULATED_INTERFACE = '1.2.0';
 /** So long it writes into its memory. */
 const WRITING_MS = 4000;
+/** So long after the start somebody switches it on, when that is to be seen. */
+const LATE_MS = 9000;
 /** So often the simulated camera is asked before its menu is closed. */
 const MENU_ASKS = 3;
 
@@ -49,8 +52,14 @@ export interface Backend {
   /** The camera connected last: it is asked directly before anything is searched. */
   remembered: () => Promise<string | undefined>;
   photos: PhotoSource | undefined;
+  /** What somebody has said to iOS about Bluetooth. Looking asks nobody. */
+  permission: () => 'unasked' | 'allowed' | 'denied';
+  /** True once the app has been in the background for so many seconds, false as soon as it is in front again. */
+  away: (seconds: number) => Promise<boolean>;
   /** Switches the simulated camera off and on. */
   powerCycle?: () => void;
+  /** Switches it on, when it was off from the start. */
+  switchOn?: () => void;
   /** Presses MENU/OK on the simulated camera, where its page about a new version asks for it. */
   pressOk?: () => void;
 }
@@ -69,7 +78,7 @@ function backend(
   bluetooth: BluetoothPort,
   available: boolean,
   deps: Deps,
-): Omit<Backend, 'photos'> {
+): Omit<Backend, 'photos' | 'permission' | 'away'> {
   const backups = new FolderBackupStore(folder);
   const journal = new FolderJournal(folder);
   const trust = new FolderTrust(folder);
@@ -98,10 +107,15 @@ function backend(
 
 export function realCamera(deps: Deps): Backend {
   const folder = cameraLink ? new DeviceFolder(cameraLink.privateFolder()) : new MemoryFolder();
-  return { ...backend(folder, nativeBluetooth(cameraLink), cameraLink !== null, deps), photos: realPhotos() };
+  return {
+    ...backend(folder, nativeBluetooth(cameraLink), cameraLink !== null, deps),
+    photos: realPhotos(),
+    permission: () => cameraLink?.permission() ?? 'denied',
+    away: (seconds) => cameraLink?.away(seconds) ?? Promise.resolve(false),
+  };
 }
 
-export function simulatedCamera(deps: Deps): Backend {
+export async function simulatedCamera(deps: Deps): Promise<Backend> {
   const camera = new SimulatedCamera({
     map: parseFsMap(fsMapFile),
     bankMap: parseBankMap(bankMapFile),
@@ -109,17 +123,49 @@ export function simulatedCamera(deps: Deps): Backend {
   });
   camera.plug(false);
   const bluetooth = new SimulatedBluetooth(camera, zlib, LATENCY);
-  // As after the pairing, when the camera still shows its Bluetooth menu.
-  bluetooth.faults.menuOpen = MENU_ASKS;
-  const parts = backend(new MemoryFolder(), bluetooth, true, deps);
+  const folder = new MemoryFolder();
+  const state = rehearsed();
+  if (state === undefined) {
+    // As after the pairing, when the camera still shows its Bluetooth menu.
+    bluetooth.faults.menuOpen = MENU_ASKS;
+  } else {
+    await passTrial(camera, folder, deps);
+    bluetooth.know();
+    if (state === 'off' || state === 'late') bluetooth.switchOff();
+    if (state === 'late')
+      setTimeout(() => {
+        bluetooth.switchOn();
+      }, LATE_MS);
+    if (state === 'noBluetooth') bluetooth.faults.power = 'off';
+    if (state === 'forgotten') bluetooth.faults.refusePairing = true;
+  }
   return {
-    ...parts,
-    photos: new SimulatedPhotos(async () => (await parts.remembered()) !== undefined),
+    ...backend(folder, bluetooth, true, deps),
+    photos: new SimulatedPhotos(bluetooth),
+    permission: () => 'allowed',
+    away: () => Promise.resolve(false),
     powerCycle: () => {
       bluetooth.powerCycle();
+    },
+    switchOn: () => {
+      bluetooth.switchOn();
     },
     pressOk: () => {
       camera.receiver?.press(WRITING_MS);
     },
   };
+}
+
+/** What happened on an earlier day: paired, tried, switched off and on, compared. */
+async function passTrial(camera: SimulatedCamera, folder: Folder, deps: Deps): Promise<void> {
+  const quick = new SimulatedBluetooth(camera, zlib);
+  const silent = { ...deps, step: () => undefined, progress: () => undefined, note: () => undefined };
+  const { service } = backend(folder, quick, true, silent);
+  const [found] = await service.scan().then((all) => (all.ok ? all.value : []));
+  if (!found) return;
+  await service.connect(found.id);
+  await service.tryOut();
+  quick.powerCycle();
+  await service.connect(found.id);
+  await service.confirmTrial();
 }

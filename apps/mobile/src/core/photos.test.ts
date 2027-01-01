@@ -34,6 +34,7 @@ describe('the page with the photos', () => {
     expect(photosPage({ ...open, stage: 'network' })).toBe('way');
     expect(photosPage({ ...open, stage: 'permit' })).toBe('way');
     expect(photosPage({ ...open, stage: 'confirm' })).toBe('confirm');
+    expect(photosPage({ ...open, stage: 'away' })).toBe('away');
     expect(photosPage(open)).toBe('way');
     expect(photosPage({ ...open, total: 9, reading: true })).toBe('way');
     expect(
@@ -43,7 +44,7 @@ describe('the page with the photos', () => {
 
   it('keeps the pictures whatever happens to the connection', () => {
     const shots = groupShots([file('DSCF0001.JPG', AT(1))]);
-    for (const stage of ['resting', 'again', 'confirm', 'permit', 'open'] as const) {
+    for (const stage of ['resting', 'again', 'away', 'confirm', 'permit', 'open'] as const) {
       expect(photosPage({ ...open, stage, total: 9, read: 6, shots })).toBe('grid');
     }
     expect(photosPage({ ...open, stage: 'again', total: 9 })).toBe('way');

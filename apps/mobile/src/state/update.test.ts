@@ -20,6 +20,7 @@ vi.mock('expo-localization', () => ({ getLocales: () => [{ languageCode: 'en' }]
 vi.mock('../storage/device-folder', async () => ({
   DeviceFolder: (await import('../core/folder')).MemoryFolder,
 }));
+vi.mock('../camera/rehearsal', () => ({ rehearsed: () => undefined }));
 vi.mock('../camera/simulated-photos', () => ({
   SimulatedPhotos: class {
     listen = () => () => undefined;

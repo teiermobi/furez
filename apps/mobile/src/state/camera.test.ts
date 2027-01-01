@@ -2,7 +2,6 @@ import { madeUpInterface } from '@frs/domain';
 import { beforeEach, expect, it, vi } from 'vitest';
 import {
   askVersion,
-  look,
   lookAtUpdate,
   readSlots,
   search,
@@ -29,6 +28,7 @@ vi.mock('expo-localization', () => ({ getLocales: () => [{ languageCode: 'en' }]
 vi.mock('../storage/device-folder', async () => ({
   DeviceFolder: (await import('../core/folder')).MemoryFolder,
 }));
+vi.mock('../camera/rehearsal', () => ({ rehearsed: () => undefined }));
 vi.mock('../camera/simulated-photos', () => ({
   SimulatedPhotos: class {
     listen = () => () => undefined;
@@ -60,8 +60,6 @@ it('asks for the version after off and on, though the page below reads the slots
   await takeCamera(true);
   const offAndOn = async (): Promise<void> => {
     useCamera.getState().powerCycle?.();
-    await through(look());
-    expect(useCamera.getState().overview?.state.camera).toBeNull();
     await through(search());
   };
   await through(search());

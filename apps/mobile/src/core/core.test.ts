@@ -14,7 +14,7 @@ import { fromBase64, toBase64 } from './base64';
 import { changeRows, kelvin, moment, neutral, rowsOf, signed, valueText } from './describe';
 import { approach, clampIndex, DETENT, mixedAt } from './dial';
 import { cameraErrorText } from './errors';
-import { cameraPage, stepStates, type FlowInput } from './flow';
+import { cameraErrand, cameraPage, stepStates, type FlowInput } from './flow';
 import { MemoryFolder } from './folder';
 import { fileNameOf, readIncoming } from './importing';
 import { reasonText, REASON_CODES, targetText } from './reasons';
@@ -466,10 +466,14 @@ describe('the camera page', () => {
     interrupted: false,
     work: undefined,
     trialReturned: false,
+    trialPassed: false,
     paired: false,
     photos: false,
   };
-  const at = (stage: 'none' | 'returned' | 'confirmed', reconnected = true): FlowInput['overview'] => ({
+  const at = (
+    stage: 'none' | 'returned' | 'confirmed' | undefined,
+    reconnected = true,
+  ): FlowInput['overview'] => ({
     state: { power: 'on', camera: { model: 'X-E5', firmware: '1.12' } },
     stage,
     reconnected,
@@ -490,6 +494,29 @@ describe('the camera page', () => {
     expect(cameraPage({ ...nothing, overview: at('confirmed') })).toBe('ready');
     // The phone is on the camera's Wi-Fi: no page may offer a transfer now.
     expect(cameraPage({ ...nothing, overview: at('confirmed'), photos: true })).toBe('photos');
+  });
+
+  it('shows the places of a camera that connected by itself before it was asked for them', () => {
+    const met = { ...nothing, paired: true, overview: at(undefined) };
+    expect(cameraPage({ ...met, trialPassed: true })).toBe('ready');
+    expect(cameraPage(met)).toBe('start');
+    expect(cameraPage({ ...met, trialPassed: true, trialReturned: true })).toBe('start');
+    expect(cameraPage({ ...met, interrupted: true })).toBe('interrupted');
+  });
+
+  it('asks a camera that is there by itself, one thing after the other', () => {
+    const idle = { interrupted: false, work: undefined, failed: false, read: false } as const;
+    expect(cameraErrand({ ...idle, overview: undefined })).toBeUndefined();
+    expect(cameraErrand({ ...idle, overview: at(undefined) })).toBe('meet');
+    expect(cameraErrand({ ...idle, overview: at('confirmed') })).toBe('read');
+    expect(cameraErrand({ ...idle, overview: at('confirmed'), read: true })).toBeUndefined();
+    // The trial is written to the camera: that takes a yes. The look after off and on does not.
+    expect(cameraErrand({ ...idle, overview: at('none') })).toBeUndefined();
+    expect(cameraErrand({ ...idle, overview: at('returned', false) })).toBeUndefined();
+    expect(cameraErrand({ ...idle, overview: at('returned') })).toBe('compare');
+    for (const way of [{ interrupted: true }, { failed: true }, { work: 'read' }] as const) {
+      expect(cameraErrand({ ...idle, ...way, overview: at('confirmed') })).toBeUndefined();
+    }
   });
 
   it('leads to KOPPLUNG only as long as the camera does not know the phone', () => {

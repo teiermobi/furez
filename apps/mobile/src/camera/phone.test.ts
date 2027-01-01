@@ -12,7 +12,7 @@ import {
 import { DEFAULT_SETTINGS, madeUpInterface, parseBankMap, parseFsMap } from '@frs/domain';
 import bankMapFile from '@frs/domain/maps/bank-map.x-e5.json';
 import fsMapFile from '@frs/domain/maps/fs-map.x-e5.json';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { CameraLink, LinkAnswer } from '../../modules/camera-link';
 import { fromBase64, toBase64 } from '../core/base64';
 import { MemoryFolder } from '../core/folder';
@@ -43,10 +43,15 @@ function linkTo(port: BluetoothPort): CameraLink {
     const result = await work;
     return result.ok ? { ok: true, value: map(result.value as T) } : { ok: false, ...result.error };
   };
-  const listeners = new Set<(event: { sent: number; total: number }) => void>();
+  const listeners = new Map<object, string>();
+  const tell = (name: string, event: object): void => {
+    for (const [listener, wanted] of listeners) {
+      if (wanted === name) (listener as (event: object) => void)(event);
+    }
+  };
   return {
-    addListener: (_event, listener) => {
-      listeners.add(listener);
+    addListener: (event: string, listener: object) => {
+      listeners.set(listener, event);
       return { remove: () => listeners.delete(listener) };
     },
     state: async () => {
@@ -57,6 +62,15 @@ function linkTo(port: BluetoothPort): CameraLink {
     },
     scan: () => answer(port.scan(), (found) => found),
     connect: (id) => answer(port.connect(id), (camera) => camera),
+    call: (id) =>
+      answer(
+        port.call?.(id, (silent) => {
+          tell('silence', { silent });
+        }) ?? port.connect(id),
+        (camera) => camera,
+      ),
+    permission: () => 'allowed',
+    away: () => Promise.resolve(false),
     disconnect: () => port.disconnect(),
     backup: () => answer(port.backup(), ({ size, wire }) => ({ size, wire: toBase64(wire) })),
     restore: (wire) => answer(port.restore(fromBase64(wire)), () => true as const),
@@ -65,7 +79,7 @@ function linkTo(port: BluetoothPort): CameraLink {
         port.offer(
           fromBase64(wire),
           (share) => {
-            for (const listener of listeners) listener({ sent: Math.round(share * 1000), total: 1000 });
+            tell('offered', { sent: Math.round(share * 1000), total: 1000 });
           },
           fast,
         ),
@@ -218,6 +232,22 @@ describe('the way to a camera this phone knows', () => {
   it('goes straight there, without a search', async () => {
     const { service } = phone();
     expect(await direct(service, 'sim-0001')).toEqual({ ok: true, value: 'none' });
+  });
+
+  it('waits for it without a limit, and hears over the bridge that it is silent', async () => {
+    const { service, radio } = phone();
+    radio.know();
+    radio.switchOff();
+    const silence: boolean[] = [];
+    const call = service.call('sim-0001', (silent) => silence.push(silent));
+    await vi.waitFor(() => {
+      expect(silence).toEqual([true]);
+    });
+    radio.switchOn();
+    expect(await call).toEqual({ ok: true, value: true });
+    expect(silence).toEqual([true, false]);
+    // Nothing was read for that.
+    expect(radio.calls).toEqual([]);
   });
 
   it('says when it is away, so that a search follows, and does not find the same silent one again', async () => {

@@ -8,6 +8,7 @@ import type { PhotoProblem, PhotoResult, PhotoSource, PhotoStage } from '../came
 import { photoProblemText } from '../core/errors';
 import { endsTheWay, LatestFirst, partOf, sizeOf, wholeShots, type Part } from '../core/photos';
 import { tell, useApp } from './library';
+import { makeRoom, wantBack } from './link';
 
 /** What is being fetched: which picture of how many, and how far it is (0 to 1). */
 export interface Fetching {
@@ -68,6 +69,12 @@ let files: CameraFile[] = [];
 /** The person asked for the end, or for one that just began. */
 let closing = false;
 let cancelled = false;
+/** The end that is under way. */
+let ending: Promise<void> | undefined;
+/** The way that was begun last has reported its first step. Whatever comes before that is about an earlier one. */
+let begun = false;
+/** The camera was silent before it was asked for the photos: there is no need to find that out again. */
+let wasSilent = false;
 /** The list is wanted up to this file. */
 let wanted = 0;
 /** Counts sessions: what an earlier one still answers no longer counts. */
@@ -108,10 +115,15 @@ export function takePhotos(next: PhotoSource | undefined): void {
 
 function enter(stage: PhotoStage): void {
   const { stage: before, total, openings } = photos();
+  const first = !begun && stage === 'bluetooth';
   if (stage === 'closed') {
-    const lost = total !== undefined && !closing;
+    // Whoever closes it, or opens it, says what comes of that.
+    if (closing || !begun || total === undefined) return;
     forget();
-    set({ ...EMPTY, ...(lost ? { problem: 'DISCONNECTED' } : {}) });
+    set({ ...EMPTY, problem: 'DISCONNECTED' });
+  } else if (first) {
+    begun = true;
+    if (!wasSilent) set({ stage });
   } else if (stage === 'open') {
     if (before !== 'open') set({ stage, problem: undefined, openings: openings + 1 });
   } else if (before !== 'open' || stage === 'again' || stage === 'resting') {
@@ -128,14 +140,26 @@ function forget(): void {
   seen.large.clear();
 }
 
+/** All the way to the photos. For a camera that is off it waits: switched on, it is found without another tap. */
 export async function openPhotos(): Promise<void> {
   if (!source || photos().stage !== 'closed') return;
+  const from = source;
   closing = false;
+  begun = false;
+  wasSilent = false;
   forget();
+  const own = session;
   set({ ...EMPTY, stage: 'bluetooth', problem: undefined });
-  const total = await source.open();
+  await ending;
+  const silent = await makeRoom();
+  wantBack();
+  if (own !== session) return;
+  wasSilent = silent;
+  if (silent) set({ stage: 'away' });
+  const total = await from.open();
+  if (own !== session) return;
   if (!total.ok) {
-    set({ ...EMPTY, ...(leaving() ? {} : { problem: total.error.kind }) });
+    set({ ...EMPTY, problem: total.error.kind });
     return;
   }
   // Not only through the news: they may still be on their way.
@@ -158,7 +182,12 @@ export async function reopenPhotos(): Promise<void> {
   await read();
 }
 
-export async function closePhotos(): Promise<void> {
+export function closePhotos(): Promise<void> {
+  ending ??= close().finally(() => (ending = undefined));
+  return ending;
+}
+
+async function close(): Promise<void> {
   closing = true;
   cancelled = true;
   forget();
@@ -291,7 +320,6 @@ async function fetchEach(
 }
 
 const stopped = (): boolean => cancelled;
-const leaving = (): boolean => closing;
 
 async function fetchOne(file: ShotFile): Promise<string | undefined> {
   const uri = await ask((from) => from.original(file));

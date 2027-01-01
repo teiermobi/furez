@@ -5,7 +5,8 @@ import { FlatList, Image, StyleSheet, useWindowDimensions, View } from 'react-na
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { dayText, formatsText, linesOf, type Line } from '../core/photos';
 import { useApp, useStrings } from '../state/library';
-import { closePhotos, pick, readMore, togglePicked, usePhotos, useSmall } from '../state/photos';
+import { pick, readMore, togglePicked, usePhotos, useSmall } from '../state/photos';
+import { endPhotos } from '../state/visit';
 import { Head, HeadWord, useEdges } from './Head';
 import { Icon } from './Icon';
 import { PhotoActions } from './PhotoActions';
@@ -75,10 +76,10 @@ export function PhotoGrid() {
       <Head
         left={
           <HeadWord
-            text={picked ? t.common.cancel : t.camera.disconnect}
+            text={picked ? t.common.cancel : t.common.done}
             onPress={() => {
               if (picked) pick(undefined);
-              else void closePhotos();
+              else endPhotos();
             }}
           />
         }

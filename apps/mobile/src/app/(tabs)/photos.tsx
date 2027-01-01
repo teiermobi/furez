@@ -3,34 +3,55 @@ import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { Linking, StyleSheet } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
+import type { PhotoStage } from '../../camera/photo-source';
 import { photoProblemText } from '../../core/errors';
 import { photosPage } from '../../core/photos';
-import { useCamera } from '../../state/camera';
+import { guide, useCamera } from '../../state/camera';
 import { useApp, useStrings } from '../../state/library';
-import { closePhotos, openPhotos, usePhotos } from '../../state/photos';
+import { usePhotos } from '../../state/photos';
+import { againPhotos, endPhotos, useVisit } from '../../state/visit';
 import { CameraDrawing } from '../../ui/CameraDrawing';
 import { HeadWord } from '../../ui/Head';
 import { PhotoGrid } from '../../ui/PhotoGrid';
 import { Button } from '../../ui/Press';
+import { Progress } from '../../ui/Progress';
 import { Passage } from '../../ui/Row';
 import { Screen } from '../../ui/Screen';
-import { StepLines } from '../../ui/Steps';
 import { FADE_MS, MARGIN } from '../../ui/theme';
 import { Txt } from '../../ui/Txt';
 
 /** Where the camera asks. What it says there is only on the camera. */
 const ASKING = ['OK'];
-const WAY = ['bluetooth', 'network', 'camera'] as const;
+/** How far the way is at each of its stages, for the line that fills. */
+const SHARES: Readonly<Partial<Record<PhotoStage, number>>> = {
+  bluetooth: 0.12,
+  network: 0.34,
+  permit: 0.5,
+  camera: 0.66,
+  confirm: 0.78,
+  open: 0.9,
+};
 
-/** The pictures on the camera, without a cable: over its own Wi-Fi, which the phone joins for that time. */
+/**
+ * The pictures on the camera, without a cable: over its own Wi-Fi, which the phone joins for that time. To come here is
+ * all it takes (state/visit.ts); the page says what is going on, and what there is to do at the camera.
+ */
 export default function PhotosPlace() {
-  const page = usePhotos(photosPage);
-  const connected = usePhotos((state) => state.stage !== 'closed' && state.stage !== 'resting');
+  const state = usePhotos(photosPage);
+  const awaited = useVisit(({ present, wished }) => present && wished);
+  const paired = useApp((app) => app.preferences.paired);
+  // A trial waits for the camera to be switched off and on. Until then nothing else may connect to it.
+  const trial = useCamera(({ trialReturned }) => trialReturned);
+  const available = usePhotos((photos) => photos.available);
+  const opens = awaited && available && paired && !trial;
+  const page = state === 'closed' && opens ? 'way' : state;
+  const connected = usePhotos(({ stage }) => stage !== 'closed' && stage !== 'resting' && stage !== 'away');
   return (
     <Animated.View key={page} entering={FadeIn.duration(FADE_MS)} style={styles.page}>
       {connected && <Awake />}
-      {page === 'closed' && <Closed />}
+      {page === 'closed' && <Closed trial={trial} paired={paired} available={available} />}
       {page === 'way' && <OnTheWay />}
+      {page === 'away' && <Away />}
       {page === 'confirm' && <Confirm />}
       {page === 'none' && <None />}
       {page === 'grid' && <PhotoGrid />}
@@ -44,16 +65,14 @@ function Awake() {
   return null;
 }
 
-function Closed() {
+/** Nothing opens by itself: somebody has closed the photos, or something has to be done first. */
+function Closed({ trial, paired, available }: { trial: boolean; paired: boolean; available: boolean }) {
   const t = useStrings();
   const p = t.photos;
-  const available = usePhotos((state) => state.available);
   const problem = usePhotos((state) => state.problem);
-  const paired = useApp((state) => state.preferences.paired);
-  // A trial waits for the camera to be switched off and on. Until then nothing else may connect to it.
-  const trial = useCamera((state) => state.trialReturned);
   const busy = useCamera((state) => state.work !== undefined);
   const toCamera = (): void => {
+    if (!trial) guide(1, 'photos');
     router.navigate('/camera');
   };
   if (!available)
@@ -78,7 +97,7 @@ function Closed() {
       picture={<CameraDrawing part="shutter" />}
       foot={
         <>
-          <Button label={p.connect} disabled={busy} onPress={() => void openPhotos()} />
+          <Button label={p.connect} disabled={busy} onPress={againPhotos} />
           {problem === 'NETWORK_DENIED' && (
             <Button kind="quiet" label={p.settings} onPress={() => void Linking.openSettings()} />
           )}
@@ -97,7 +116,27 @@ function Closed() {
 
 function Stop() {
   const t = useStrings();
-  return <Button kind="quiet" label={t.common.cancel} onPress={() => void closePhotos()} />;
+  return <Button kind="quiet" label={t.common.cancel} onPress={endPhotos} />;
+}
+
+/** The camera is off. As soon as it is on, the way goes on. */
+function Away() {
+  const t = useStrings();
+  const switchOn = useCamera((state) => state.switchOn);
+  return (
+    <Screen
+      title={t.camera.onTitle}
+      picture={<CameraDrawing part="switch" waiting />}
+      foot={
+        <>
+          {switchOn && <Button kind="quiet" label={t.camera.simulatedOn} onPress={switchOn} />}
+          <Stop />
+        </>
+      }
+    >
+      <Text>{t.photos.away}</Text>
+    </Screen>
+  );
 }
 
 function Confirm() {
@@ -109,6 +148,7 @@ function Confirm() {
       foot={<Stop />}
     >
       <Text>{p.confirm}</Text>
+      <Progress share={SHARES.confirm ?? 0} label={p.confirmTitle} />
     </Screen>
   );
 }
@@ -120,30 +160,26 @@ function None() {
     <Screen
       title={t.photos.noneTitle}
       picture={<CameraDrawing part="shutter" />}
-      left={<HeadWord text={t.camera.disconnect} onPress={() => void closePhotos()} />}
+      left={<HeadWord text={t.common.done} onPress={endPhotos} />}
     >
       <Text>{t.photos.noneText}</Text>
     </Screen>
   );
 }
 
+/** One line says what is going on, another one how far it is. What iOS asks on the way is said before it does. */
 function OnTheWay() {
   const p = useStrings().photos;
   const stage = usePhotos((state) => state.stage);
-  const again = stage === 'again' || stage === 'resting';
-  // The question about the local network belongs to joining the camera's Wi-Fi.
-  const now = again || stage === 'permit' ? 'network' : (WAY.find((step) => step === stage) ?? 'camera');
-  const at = WAY.indexOf(now);
+  const stages: Readonly<Partial<Record<PhotoStage, string>>> = p.stages;
+  const text = stages[stage] ?? p.stages.bluetooth;
   return (
-    <Screen title={again ? p.again : p.opening} foot={<Stop />}>
-      <StepLines
-        steps={WAY.map((step, index) => ({
-          key: step,
-          text: p.stages[step],
-          state: index < at ? 'done' : index === at ? 'now' : 'next',
-        }))}
-        note={p.stageNotes[stage === 'permit' ? stage : now]}
-      />
+    <Screen title={p.opening} picture={<CameraDrawing part="shutter" />} foot={<Stop />}>
+      <Animated.View key={text} entering={FadeIn.duration(FADE_MS)} accessibilityLiveRegion="polite">
+        <Text>{text}</Text>
+      </Animated.View>
+      <Progress share={SHARES[stage] ?? SHARES.bluetooth ?? 0} label={text} />
+      <Passage>{p.asks}</Passage>
     </Screen>
   );
 }

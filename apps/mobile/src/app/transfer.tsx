@@ -69,7 +69,7 @@ function Transfer({ slot, recipe }: { slot: string; recipe: Recipe }) {
   ) : nothingToDo ? (
     <Button label={t.common.done} onPress={goBack} />
   ) : (
-    <Button label={t.transfer.start} disabled={!plan} onPress={() => void start()} />
+    <Button label={t.transfer.start} disabled={!plan || work !== undefined} onPress={() => void start()} />
   );
 
   return (

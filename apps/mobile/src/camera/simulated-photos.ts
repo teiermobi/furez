@@ -1,8 +1,9 @@
-import type { CameraFile, ShotFile } from '@frs/application';
-import { err, ok } from '@frs/domain';
+import type { CameraFile, ShotFile, SimulatedBluetooth } from '@frs/application';
+import { err, ok, type Result } from '@frs/domain';
 import { Directory, File, Paths } from 'expo-file-system';
-import { AppState, Image, Settings } from 'react-native';
-import type { PhotoNews, PhotoResult, PhotoSource, PhotoStage } from './photo-source';
+import { AppState, Image } from 'react-native';
+import type { PhotoNews, PhotoProblem, PhotoResult, PhotoSource, PhotoStage } from './photo-source';
+import { breakdown, refusal } from './rehearsal';
 
 /* eslint-disable @typescript-eslint/no-require-imports -- pictures come into the bundle this way */
 const SAMPLES = [
@@ -24,6 +25,14 @@ const LATE = 60;
 const PATIENCE = 20_000;
 /** The first connection of an iPhone ended after 14 seconds: iOS had left the Wi-Fi. */
 const BREAK = 14_000;
+/** So long a camera that has gone stays off. */
+const GONE = 12_000;
+/** Where the way ends when something is in it, and what that is called. */
+const REFUSALS: Readonly<Partial<Record<string, { stage: PhotoStage; kind: string }>>> = {
+  busy: { stage: 'network', kind: 'CAMERA_BUSY' },
+  noJoin: { stage: 'network', kind: 'NETWORK_FAILED' },
+  noLocal: { stage: 'permit', kind: 'NETWORK_DENIED' },
+};
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -36,19 +45,20 @@ export class SimulatedPhotos implements PhotoSource {
   /** One question at a time. */
   private turn: Promise<unknown> = Promise.resolve();
   private left = 0;
-  /**
-   * `-photosBreak back` as a launch argument: the network goes away after a while and comes back. `gone`: it does not
-   * come back by itself, only when somebody asks for it.
-   */
-  private toBreak = String(Settings.get('photosBreak') ?? '');
-  private wayBack = true;
+  /** `back`: the network goes away after a while and comes back. `gone`: the camera is off for a while. Once. */
+  private toBreak = breakdown();
+  /** Once as well. */
+  private toRefuse = REFUSALS[refusal()];
 
-  /** `paired` says whether the simulated camera knows this phone. */
-  constructor(private readonly paired: () => Promise<boolean>) {
+  constructor(private readonly bluetooth: SimulatedBluetooth) {
     AppState.addEventListener('change', (state) => {
       if (state === 'background') this.left = Date.now();
       else if (state === 'active' && this.left > 0) {
-        if (Date.now() - this.left > PATIENCE) this.rest();
+        // What is not open yet closes, as nobody could answer iOS.
+        if (Date.now() - this.left > PATIENCE) {
+          if (this.stage === 'open') this.rest();
+          else if (this.stage !== 'resting') void this.close();
+        }
         this.left = 0;
       }
     });
@@ -70,30 +80,64 @@ export class SimulatedPhotos implements PhotoSource {
   }
 
   async open(): PhotoResult<number> {
-    // Somebody asks for it by hand: the camera is there again.
-    this.wayBack = true;
     if (this.now() !== 'closed') return this.answer(0, () => this.card.length);
-    if (!(await this.paired())) return err({ kind: 'NOT_PAIRED' });
-    for (const stage of ['bluetooth', 'network', 'permit', 'camera', 'confirm'] as const) {
+    const there = await this.wake('bluetooth');
+    if (!there.ok) {
+      this.enter('closed');
+      return there;
+    }
+    for (const stage of ['network', 'permit', 'camera', 'confirm'] as const) {
       this.enter(stage);
       await pause(stage === 'confirm' ? PACE.confirm : PACE.stage);
       // Somebody has closed it in the meantime.
       if (this.stage !== stage) return err({ kind: 'DISCONNECTED' });
+      if (this.toRefuse?.stage === stage) {
+        const { kind } = this.toRefuse;
+        this.toRefuse = undefined;
+        this.enter('closed');
+        return err({ kind });
+      }
     }
     this.enter('open');
     if (this.toBreak) {
-      this.wayBack = this.toBreak === 'back';
-      this.toBreak = '';
-      setTimeout(() => {
-        this.rest();
-      }, BREAK);
+      setTimeout(() => void this.breakAway(), BREAK);
     }
     return ok(this.card.length);
   }
 
-  close(): Promise<void> {
+  async close(): Promise<void> {
+    const waits = this.stage === 'bluetooth' || this.stage === 'away' || this.stage === 'again';
     this.enter('closed');
-    return Promise.resolve();
+    if (waits) await this.bluetooth.disconnect();
+  }
+
+  /** Calls the camera, and waits for it when it is off. */
+  private async wake(stage: 'bluetooth' | 'again'): Promise<Result<true, PhotoProblem>> {
+    const state = await this.bluetooth.state();
+    const known = state.ok ? state.value.known : undefined;
+    if (known === undefined) return err({ kind: 'NOT_PAIRED' });
+    this.enter(stage);
+    if (state.ok && state.value.camera) {
+      await pause(PACE.stage);
+      return this.now() === stage ? ok(true) : err({ kind: 'DISCONNECTED' });
+    }
+    const linked = await this.bluetooth.call(known, (silent) => {
+      if (this.now() === (silent ? stage : 'away')) this.enter(silent ? 'away' : stage);
+    });
+    if (this.now() !== stage) return err({ kind: 'DISCONNECTED' });
+    return linked.ok ? ok(true) : err({ kind: linked.error.kind });
+  }
+
+  private async breakAway(): Promise<void> {
+    if (this.toBreak === 'gone') {
+      this.bluetooth.switchOff();
+      setTimeout(() => {
+        this.bluetooth.switchOn();
+      }, GONE);
+    }
+    this.toBreak = '';
+    this.rest();
+    await this.bluetooth.disconnect();
   }
 
   async files(from: number, count: number): PhotoResult<{ files: CameraFile[]; total: number }> {
@@ -154,9 +198,9 @@ export class SimulatedPhotos implements PhotoSource {
     const answer = this.turn.then(async () => {
       do {
         if (this.now() === 'resting') {
-          this.enter('again');
-          await pause(PACE.again);
-          if (this.now() === 'again') this.enter(this.wayBack ? 'open' : 'resting');
+          const there = await this.wake('again');
+          if (there.ok) await pause(PACE.again);
+          if (this.now() === 'again' || this.now() === 'away') this.enter(there.ok ? 'open' : 'resting');
           if (this.now() !== 'open') break;
         }
         await pause(ms);

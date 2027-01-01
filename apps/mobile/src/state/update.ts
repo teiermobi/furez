@@ -5,6 +5,7 @@ import { releaseProblemText, type Offer } from '../core/update';
 import { inflateRaw } from '../core/zlib';
 import { search, sendUpdate, useCamera } from './camera';
 import { useApp } from './library';
+import { useLink } from './link';
 import { news, useNews } from './news';
 
 interface UpdateState {
@@ -50,16 +51,29 @@ export async function lookForRelease(): Promise<void> {
 }
 
 const connected = (): boolean => useCamera.getState().overview?.state.camera != null;
+/** The camera is off and is being waited for: a search would only find that out again. */
+const isAwaited = (): boolean => useLink.getState().phase === 'silent';
+
+let isBringing = false;
 
 /**
  * Brings the newest version to the camera in one go: finds the camera, fetches the version, sends it. A camera that has
- * it already gets nothing. Whatever is missing, the page says it, and its button goes on from there.
+ * it already gets nothing. Whatever is missing, the page says it, and goes on from there as soon as it is there.
  */
 export async function bringNewest(): Promise<void> {
   const { newest } = useNews.getState();
-  if (newest === null || update().busy) return;
+  if (newest === null || update().busy || isBringing) return;
+  isBringing = true;
+  try {
+    await bring(newest);
+  } finally {
+    isBringing = false;
+  }
+}
+
+async function bring(newest: string): Promise<void> {
   set({ bringing: true, problem: undefined });
-  if (!connected()) await search();
+  if (!connected() && !isAwaited()) await search();
   if (!connected() || !update().bringing) return;
   try {
     if (fetched?.version !== newest) {

@@ -1,0 +1,312 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Rehearsed } from '../camera/rehearsal';
+import { cameraErrand } from '../core/flow';
+import { compare, guide, meet, readSlots, seek, takeCamera, tryOut, useCamera } from './camera';
+import { prefer, useApp } from './library';
+import { seen, useLink, wantBack } from './link';
+import { usePhotos } from './photos';
+import { goneTo } from './place';
+import { againPhotos, endPhotos, followVisits, useVisit, visitSeen } from './visit';
+
+/*
+ * The whole way to the camera as somebody goes it: which page they are at, and nothing else. Camera and photos are the
+ * simulated ones, everything between them and the pages is the app's own.
+ */
+
+const rehearsal = vi.hoisted(() => {
+  vi.stubGlobal('__DEV__', true);
+  // The sample pictures are a matter of the bundler.
+  const { _extensions: kinds } = process.getBuiltinModule('node:module') as unknown as {
+    _extensions: Record<string, (module: { exports: unknown }) => void>;
+  };
+  kinds['.jpg'] = (module) => (module.exports = 1);
+  const app = new Set<(state: string) => void>();
+  const play: { state: string | undefined; refusal: string; breakdown: string } = {
+    state: undefined,
+    refusal: '',
+    breakdown: '',
+  };
+  return { ...play, app };
+});
+vi.mock('../camera/rehearsal', () => ({
+  rehearsed: () => rehearsal.state,
+  refusal: () => rehearsal.refusal,
+  breakdown: () => rehearsal.breakdown,
+}));
+vi.mock('react-native', () => ({
+  AppState: {
+    addEventListener: (_event: string, listener: (state: string) => void) => rehearsal.app.add(listener),
+  },
+  Image: { resolveAssetSource: () => ({ uri: 'sample.jpg' }) },
+}));
+vi.mock('expo', () => ({ requireOptionalNativeModule: () => null }));
+vi.mock('expo/fetch', () => ({ fetch: () => Promise.reject(new Error('offline')) }));
+vi.mock('expo-constants', () => ({ default: {} }));
+vi.mock('expo-crypto', () => ({ randomUUID: () => crypto.randomUUID() }));
+vi.mock('expo-file-system', () => ({
+  Paths: {
+    document: { uri: 'file:///documents' },
+    cache: { uri: 'file:///cache' },
+    availableDiskSpace: 1e12,
+  },
+  Directory: class {
+    create = () => undefined;
+  },
+  File: class {
+    uri = 'file:///copy';
+    exists = true;
+  },
+}));
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageCode: 'en' }] }));
+vi.mock('../storage/device-folder', async () => ({
+  DeviceFolder: (await import('../core/folder')).MemoryFolder,
+}));
+
+const { setImmediate: soon } = globalThis;
+const STEP_MS = 50;
+
+/** Time goes by in small steps, and what is worked out beside it, such as the sum of a backup, has a real moment each time. */
+async function moment(ms: number): Promise<void> {
+  for (let gone = 0; gone < ms; gone += STEP_MS) {
+    await vi.advanceTimersByTimeAsync(STEP_MS);
+    await new Promise<void>((resolve) => void soon(resolve));
+  }
+}
+const stage = () => usePhotos.getState().stage;
+const camera = () => useCamera.getState();
+const isConnected = (): boolean => camera().overview?.state.camera != null;
+
+/** Every stage the way goes through from now on. */
+function stages(): string[] {
+  const all: string[] = [];
+  usePhotos.subscribe((now, before) => {
+    if (now.stage !== before.stage) all.push(now.stage);
+  });
+  return all;
+}
+
+/** What the page of the camera does as long as somebody is there (app/(tabs)/camera.tsx). */
+function cameraPage(): () => void {
+  const look = (): void => {
+    const { overview, interrupted, work, error, slots } = camera();
+    const errand = cameraErrand({
+      overview,
+      interrupted: interrupted !== undefined,
+      work,
+      failed: error !== undefined,
+      read: slots !== undefined,
+    });
+    if (errand === 'meet') void meet();
+    else if (errand === 'compare') void compare();
+    else if (errand === 'read') void readSlots();
+  };
+  const end = useCamera.subscribe(look);
+  look();
+  return end;
+}
+
+/** Somebody opens the app. */
+async function open(state: Rehearsed | undefined): Promise<void> {
+  rehearsal.state = state;
+  await prefer({ paired: state !== undefined });
+  const taken = takeCamera(true);
+  await moment(100);
+  await taken;
+  seen(true);
+}
+
+let stop = (): void => undefined;
+beforeEach(() => {
+  vi.useFakeTimers();
+  rehearsal.refusal = '';
+  rehearsal.breakdown = '';
+  goneTo('/');
+  stop = followVisits();
+  return async () => {
+    endPhotos();
+    await moment(1000);
+    goneTo('/');
+    stop();
+    seen(false);
+    vi.useRealTimers();
+  };
+});
+
+describe('a camera this phone knows', () => {
+  it('is connected before anybody has tapped anything, and is asked nothing', async () => {
+    await open('known');
+    await moment(3000);
+    expect(isConnected()).toBe(true);
+    expect(useLink.getState().phase).toBe('here');
+    expect(camera()).toMatchObject({ slots: undefined, work: undefined, error: undefined });
+  });
+
+  it('shows its places to whoever comes to its page', async () => {
+    await open('known');
+    await moment(3000);
+    const leave = cameraPage();
+    await moment(5000);
+    leave();
+    expect(camera().overview?.stage).toBe('confirmed');
+    expect(camera().slots).toHaveLength(3);
+  });
+
+  it('is waited for when it is off, and connects as soon as it is on', async () => {
+    await open('off');
+    await moment(3000);
+    expect(useLink.getState().phase).toBe('silent');
+    await moment(60_000);
+    camera().switchOn?.();
+    await moment(1000);
+    expect(isConnected()).toBe(true);
+    expect(camera().error).toBeUndefined();
+  });
+
+  it('says it when it does not know the phone any more, and tries again when somebody says so', async () => {
+    await open('forgotten');
+    await moment(3000);
+    expect(useLink.getState()).toMatchObject({ phase: 'refused', problem: { kind: 'PAIRING_FAILED' } });
+    wantBack();
+    await moment(3000);
+    expect(isConnected()).toBe(true);
+  });
+
+  it('says it when Bluetooth is off', async () => {
+    await open('noBluetooth');
+    await moment(3000);
+    expect(useLink.getState().phase).toBe('bluetoothOff');
+  });
+});
+
+describe('the photos on it', () => {
+  it('come because somebody goes to their page, with no other tap', async () => {
+    await open('known');
+    await moment(3000);
+    const way = stages();
+    goneTo('/photos');
+    await moment(9000);
+    expect(way).toEqual(['bluetooth', 'network', 'permit', 'camera', 'confirm', 'open']);
+    expect(usePhotos.getState().shots.length).toBeGreaterThan(0);
+  });
+
+  it('wait for a camera that is off, and come as soon as it is on', async () => {
+    await open('off');
+    await moment(3000);
+    const way = stages();
+    goneTo('/photos');
+    await moment(30_000);
+    // It was known to be off, so nobody has to wait until that is found out again.
+    expect(way).toEqual(['bluetooth', 'away']);
+    camera().switchOn?.();
+    await moment(9000);
+    expect(stage()).toBe('open');
+    expect(usePhotos.getState().problem).toBeUndefined();
+  });
+
+  it('stay for a moment when somebody looks at a recipe, and close then', async () => {
+    await open('known');
+    goneTo('/photos');
+    await moment(12_000);
+    goneTo('/');
+    goneTo('/recipe/1');
+    await moment(15_000);
+    expect(stage()).toBe('open');
+    goneTo('/photos');
+    await moment(30_000);
+    expect(stage()).toBe('open');
+    goneTo('/settings');
+    await moment(20_000);
+    expect(stage()).toBe('closed');
+  });
+
+  it('close at once for the page of the camera, which is connected there again by itself', async () => {
+    await open('known');
+    goneTo('/photos');
+    await moment(12_000);
+    goneTo('/camera');
+    const leave = cameraPage();
+    await moment(100);
+    expect(stage()).toBe('closed');
+    await moment(8000);
+    leave();
+    expect(camera().slots).toHaveLength(3);
+  });
+
+  it('say once what is in the way, and open with one tap after that', async () => {
+    rehearsal.refusal = 'busy';
+    await open('known');
+    goneTo('/photos');
+    await moment(20_000);
+    expect(usePhotos.getState()).toMatchObject({ stage: 'closed', problem: 'CAMERA_BUSY' });
+    expect(useVisit.getState().wished).toBe(false);
+    againPhotos();
+    await moment(12_000);
+    expect(usePhotos.getState()).toMatchObject({ stage: 'open', problem: undefined });
+  });
+
+  it('do not open again after somebody has closed them, and do when they come back', async () => {
+    await open('known');
+    goneTo('/photos');
+    await moment(12_000);
+    endPhotos();
+    await moment(30_000);
+    expect(stage()).toBe('closed');
+    goneTo('/');
+    goneTo('/photos');
+    await moment(12_000);
+    expect(stage()).toBe('open');
+  });
+
+  it('open again by themselves when the app was left on the way', async () => {
+    await open('known');
+    await moment(3000);
+    goneTo('/photos');
+    await moment(1500);
+    const way = stages();
+    visitSeen(false);
+    for (const app of rehearsal.app) app('background');
+    // Everything stands still there.
+    vi.setSystemTime(Date.now() + 60_000);
+    for (const app of rehearsal.app) app('active');
+    visitSeen(true);
+    await moment(12_000);
+    expect(way.filter((step) => step === 'bluetooth')).toHaveLength(2);
+    expect(usePhotos.getState()).toMatchObject({ stage: 'open', problem: undefined });
+  });
+
+  it('keep their place when the camera goes off in between, and go on once it is on', async () => {
+    rehearsal.breakdown = 'gone';
+    await open('known');
+    goneTo('/photos');
+    await moment(12_000);
+    const way = stages();
+    await moment(14_000);
+    const { shots } = usePhotos.getState();
+    expect(shots.length).toBeGreaterThan(10);
+    await moment(30_000);
+    expect(way.slice(0, 3)).toEqual(['resting', 'again', 'away']);
+    expect(way.at(-1)).toBe('open');
+    expect(usePhotos.getState().shots.length).toBeGreaterThanOrEqual(shots.length);
+  });
+});
+
+it('leads from the first connection through the trial with two taps, and compares by itself', async () => {
+  await open(undefined);
+  await moment(3000);
+  expect(camera().overview).toBeUndefined();
+  goneTo('/camera');
+  const leave = cameraPage();
+  guide(2, 'photos');
+  void seek(() => true);
+  await moment(12_000);
+  expect(camera()).toMatchObject({ guide: 0, onwards: 'photos', overview: { stage: 'none' } });
+  expect(useApp.getState().preferences.paired).toBe(true);
+  void tryOut();
+  await moment(15_000);
+  expect(camera().overview).toMatchObject({ stage: 'returned', reconnected: false });
+  camera().powerCycle?.();
+  await moment(25_000);
+  leave();
+  expect(camera()).toMatchObject({ trialPassed: true, trialReturned: false, error: undefined });
+  expect(camera().slots).toHaveLength(3);
+});

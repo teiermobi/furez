@@ -6,6 +6,7 @@ import type {
   BluetoothStage,
   BluetoothStep,
   CameraError,
+  CameraErrorKind,
   PendingOperation,
   UpdateProgress,
   WriteOutcome,
@@ -13,10 +14,11 @@ import type {
 import { ok, rotatingSum, type FsSlot, type Recipe, type Result, type UpdateAnswer } from '@frs/domain';
 import { create } from 'zustand';
 import { CAN_SIMULATE, realCamera, simulatedCamera, type Backend } from '../camera/backend';
-import { direct, heard } from '../camera/reach';
+import { direct, heard, isNotThere } from '../camera/reach';
 import { cameraErrorText } from '../core/errors';
 import type { RunStep, Work } from '../core/flow';
 import { clock, ids, prefer, useApp } from './library';
+import { letGo, makeRoom, occupy, tie, untie, wantBack } from './link';
 import { noteCamera } from './log';
 import { news } from './news';
 import { closePhotos, takePhotos, usePhotos } from './photos';
@@ -27,6 +29,8 @@ interface CameraState {
   overview: BluetoothOverview | undefined;
   interrupted: PendingOperation | undefined;
   trialReturned: boolean;
+  /** This phone has been through the whole trial with a camera. */
+  trialPassed: boolean;
   work: Work | undefined;
   step: RunStep | undefined;
   /** The camera has a menu open and hands out nothing: it is asked again until somebody taps the shutter button. */
@@ -36,8 +40,14 @@ interface CameraState {
   slots: FsSlot[] | undefined;
   backups: BackupSummary[];
   error: string | undefined;
+  /** What kind of failure that is. */
+  failure: CameraErrorKind | undefined;
   /** The recipe someone brought here to put it on the camera. */
   carrying: string | undefined;
+  /** The step of the way to the first connection that is shown. 0 is the page before it. */
+  guide: number;
+  /** Somebody only came here to pair the camera: where they wanted to go. */
+  onwards: 'photos' | undefined;
   /** What the camera last said about its FUREZ and the page on its screen. */
   update: UpdateAnswer | undefined;
   /** The version that was sent from here, by its sum: the camera names only that. */
@@ -46,6 +56,7 @@ interface CameraState {
   share: number | undefined;
   /** Set for the simulated camera. */
   powerCycle: (() => void) | undefined;
+  switchOn: (() => void) | undefined;
   pressOk: (() => void) | undefined;
 }
 
@@ -54,6 +65,7 @@ export const useCamera = create<CameraState>(() => ({
   overview: undefined,
   interrupted: undefined,
   trialReturned: false,
+  trialPassed: false,
   work: undefined,
   step: undefined,
   waiting: false,
@@ -61,11 +73,15 @@ export const useCamera = create<CameraState>(() => ({
   slots: undefined,
   backups: [],
   error: undefined,
+  failure: undefined,
   carrying: undefined,
+  guide: 0,
+  onwards: undefined,
   update: undefined,
   sent: undefined,
   share: undefined,
   powerCycle: undefined,
+  switchOn: undefined,
   pressOk: undefined,
 }));
 
@@ -86,22 +102,65 @@ let backend: Backend | undefined;
 
 /** Takes the real or the simulated camera. The other one is let go. */
 export async function takeCamera(simulated: boolean): Promise<void> {
+  await untie();
   await backend?.service.disconnect().catch(() => undefined);
-  backend = simulated && CAN_SIMULATE ? simulatedCamera(deps) : realCamera(deps);
-  takePhotos(backend.photos);
+  const next = simulated && CAN_SIMULATE ? await simulatedCamera(deps) : realCamera(deps);
+  backend = next;
+  takePhotos(next.photos);
   set({
-    available: backend.available,
-    powerCycle: backend.powerCycle,
-    pressOk: backend.pressOk,
+    available: next.available,
+    powerCycle: next.powerCycle,
+    switchOn: next.switchOn,
+    pressOk: next.pressOk,
     update: undefined,
     sent: undefined,
     overview: undefined,
     found: undefined,
     slots: undefined,
     error: undefined,
+    failure: undefined,
   });
   await readStored();
+  tie({
+    allowed: () => next.permission() === 'allowed',
+    wanted: () => isPaired(),
+    known: next.remembered,
+    call: (id, silence) => next.service.call(id, silence),
+    hangUp: () => next.service.disconnect(),
+    look: async () => {
+      await readOverview();
+      return camera().overview?.state;
+    },
+    free: isFree,
+    // Switched off and on is what the trial waits for. A connection that ends from here would look the same.
+    holds: () => camera().trialReturned,
+    away: next.away,
+    came: () => void arrivedByItself(),
+  });
 }
+
+const isPaired = (): boolean => useApp.getState().preferences.paired;
+
+/** Looking disturbs nobody. Before anyone wanted Bluetooth it is left alone: iOS would ask for permission. */
+function isFree(): boolean {
+  const { available, overview, work } = camera();
+  return (
+    available &&
+    work === undefined &&
+    usePhotos.getState().stage === 'closed' &&
+    (isPaired() || overview !== undefined)
+  );
+}
+
+/** What was wrong because the camera was not there is over. */
+async function arrivedByItself(): Promise<void> {
+  const { failure } = camera();
+  if (failure !== undefined && isNotThere(failure)) forgetError();
+  if (camera().work === undefined) await readOverview();
+}
+
+/** What the phone has been told about Bluetooth. Looking asks nobody. */
+export const bluetoothPermission = (): ReturnType<Backend['permission']> => current().permission();
 
 function current(): Backend {
   if (!backend) throw new Error('camera not started');
@@ -117,14 +176,8 @@ async function readStored(): Promise<void> {
     interrupted,
     backups: await backups.list(),
     trialReturned: trusted.some((entry) => entry.stage === 'returned'),
+    trialPassed: trusted.some((entry) => entry.stage === 'confirmed'),
   });
-}
-
-/** Looks at the connection. Only once Bluetooth is in use. */
-export async function look(): Promise<void> {
-  if (camera().overview === undefined || camera().work !== undefined) return;
-  if (usePhotos.getState().stage !== 'closed') return;
-  await readOverview();
 }
 
 async function readOverview(): Promise<void> {
@@ -139,22 +192,35 @@ async function letGoOfPhotos(): Promise<void> {
   if (usePhotos.getState().stage !== 'closed') await closePhotos();
 }
 
+/** Resolves once nothing is going on with the camera any more. */
+async function idle(): Promise<void> {
+  if (camera().work === undefined) return;
+  await new Promise<void>((resolve) => {
+    const end = useCamera.subscribe(({ work }) => {
+      if (work !== undefined) return;
+      end();
+      resolve();
+    });
+  });
+}
+
 /** One thing after another; the page changes when all of it is through. */
 async function run<T>(work: Work, action: () => Promise<Result<T, CameraError>>): Promise<T | undefined> {
   if (camera().work !== undefined) return undefined;
-  set({ work, step: undefined, waiting: false, error: undefined });
+  set({ work, step: undefined, waiting: false, error: undefined, failure: undefined });
   const start = Date.now();
   try {
     await letGoOfPhotos();
+    await makeRoom();
     const result = await action();
     const took = `after ${((Date.now() - start) / 1000).toFixed(1)} s`;
     noteCamera(`${work}: ${result.ok ? 'good' : result.error.kind} ${took}`);
     if (result.ok) return result.value;
-    set({ error: explain(result.error) });
+    set({ error: explain(result.error), failure: result.error.kind });
     // Whoever has to pair anew is led there again.
     if (result.error.kind === 'PAIRING_FAILED') await prefer({ paired: false });
   } catch (error) {
-    set({ error: explain({ kind: 'INTERNAL', message: String(error) }) });
+    set({ error: explain({ kind: 'INTERNAL', message: String(error) }), failure: 'INTERNAL' });
   } finally {
     await readStored();
     await readOverview();
@@ -170,18 +236,74 @@ function explain(error: CameraError): string {
   return cameraErrorText(error, t);
 }
 
-export async function search(): Promise<void> {
-  set({ found: undefined });
-  const known = useApp.getState().preferences.paired ? await current().remembered() : undefined;
-  if (known !== undefined) {
-    const there = await run('connect', () => direct(current().service, known));
-    if (there !== 'away') return arrived(there);
+/** Looks for a camera: first for the one this phone knows, unless it is to be paired `anew`. */
+export async function search({ anew = false } = {}): Promise<void> {
+  if (camera().work !== undefined) return;
+  const over = occupy();
+  wantBack();
+  try {
+    set({ found: undefined });
+    const known = isPaired() && !anew ? await current().remembered() : undefined;
+    if (known !== undefined) {
+      const there = await run('connect', () => direct(current().service, known));
+      if (there !== 'away') {
+        await arrived(there);
+        return;
+      }
+    }
+    const all = await run('search', () => current().service.scan());
+    const found = all && heard(all, known);
+    const [only] = found ?? [];
+    if (only && found?.length === 1) await connect(only.id);
+    else set({ found });
+  } finally {
+    over();
   }
-  const all = await run('search', () => current().service.scan());
-  const found = all && heard(all, known);
-  const [only] = found ?? [];
-  if (only && found?.length === 1) await connect(only.id);
-  else set({ found });
+}
+
+/** So many searches in a row, while somebody finds the line KOPPLUNG in the menu of the camera. */
+const SEEKS = 3;
+
+/** Looks for a camera that is being led to its menu right now, as long as somebody is at that page. */
+export async function seek(isThere: () => boolean): Promise<void> {
+  for (let round = 0; round < SEEKS && isThere(); round += 1) {
+    await search({ anew: true });
+    if (camera().found?.length !== 0 || camera().error !== undefined) return;
+  }
+}
+
+let guided: (() => void) | undefined;
+
+/** Leads somebody to the first connection, or to a new one. Nobody else calls the camera in the meantime. */
+export function guide(step: number, onwards = step === 0 ? undefined : camera().onwards): void {
+  set({ guide: step, onwards, found: undefined, error: undefined, failure: undefined });
+  if (step === 0) {
+    guided?.();
+    guided = undefined;
+  } else if (!guided) {
+    guided = occupy();
+    void makeRoom();
+  }
+}
+
+/** So often a camera that has connected by itself may leave again before that is said. */
+const MEETINGS = 3;
+let missed = 0;
+
+/** The camera has connected by itself, and somebody wants to see what is on it. */
+export async function meet(): Promise<void> {
+  const known = await current().remembered();
+  if (known === undefined) return;
+  const there = await run('connect', () => direct(current().service, known));
+  if (there !== 'away') {
+    missed = 0;
+    await arrived(there);
+    return;
+  }
+  missed += 1;
+  if (missed < MEETINGS) return;
+  missed = 0;
+  set({ error: useApp.getState().t.errors.TIMEOUT, failure: 'TIMEOUT' });
 }
 
 export async function connect(id: string): Promise<void> {
@@ -190,7 +312,7 @@ export async function connect(id: string): Promise<void> {
 
 async function arrived(stage: BluetoothStage | undefined): Promise<void> {
   if (stage === undefined) return;
-  set({ found: undefined });
+  guide(0, camera().onwards);
   await prefer({ paired: true });
   if (stage === 'confirmed') await readSlots();
   if (stage === 'returned' && camera().overview?.reconnected) await compare();
@@ -223,8 +345,9 @@ async function fetchSlots(): Promise<void> {
 }
 
 export async function disconnect(): Promise<void> {
+  await letGo();
   await current().service.disconnect();
-  set({ error: undefined, slots: undefined });
+  set({ error: undefined, failure: undefined, slots: undefined });
   await readOverview();
 }
 
@@ -246,15 +369,40 @@ export async function backUp(): Promise<boolean> {
   return (await run('backup', () => current().service.backupNow())) !== undefined;
 }
 
+/**
+ * A connection that came by itself knows nothing yet about the trial, and after a while in another app it is a new one.
+ * Nothing is written before that is clear.
+ */
+async function acquainted<T>(
+  next: (service: Backend['service']) => Promise<Result<T, CameraError>>,
+): Promise<Result<T, CameraError>> {
+  const { service, remembered } = current();
+  const overview = await service.overview();
+  if (!overview.ok) return overview;
+  const known = overview.value.stage === undefined ? await remembered() : undefined;
+  if (known !== undefined) {
+    const stage = await service.connect(known);
+    if (!stage.ok) return stage;
+  }
+  return next(service);
+}
+
 /** Reads the camera and works out what a recipe would change. Writes nothing. */
 export async function prepare(slot: string, recipe: Recipe): Promise<Result<BluetoothPlan, CameraError>> {
-  await letGoOfPhotos();
-  return current().service.prepare(slot, recipe);
+  const over = occupy();
+  try {
+    await idle();
+    await letGoOfPhotos();
+    await makeRoom();
+    return await acquainted((service) => service.prepare(slot, recipe));
+  } finally {
+    over();
+  }
 }
 
 /** The page showed the plan, and the person said yes to it. */
 export async function transfer(plan: BluetoothPlan, recipe: Recipe): Promise<WriteOutcome | undefined> {
-  const outcome = await run('transfer', () => current().service.execute(plan));
+  const outcome = await run('transfer', () => acquainted((service) => service.execute(plan)));
   if (outcome) {
     set({ carrying: undefined, slots: undefined });
     const { onCamera, sent } = useApp.getState().preferences;
@@ -268,7 +416,7 @@ export async function transfer(plan: BluetoothPlan, recipe: Recipe): Promise<Wri
 }
 
 export async function restore(backupId: string): Promise<WriteOutcome | undefined> {
-  const outcome = await run('restore', () => current().service.restoreBackup(backupId));
+  const outcome = await run('restore', () => acquainted((service) => service.restoreBackup(backupId)));
   // Whatever the camera has now is read again before it is shown.
   if (outcome) set({ slots: undefined });
   return outcome;
@@ -309,8 +457,10 @@ export async function sendUpdate(
   bytes: Uint8Array,
   options?: { onlyNewer: boolean },
 ): Promise<void> {
-  if (camera().work !== undefined) return;
+  if (camera().share !== undefined) return;
   set({ share: 0, sent: { version, sum: rotatingSum(bytes) } });
+  // The page below may just be reading the places.
+  await idle();
   const update = await run('update', () => current().update.send(bytes, options));
   set({ share: undefined, ...(update ? { update } : {}) });
   if (update) await news.onCamera(update.version);
@@ -325,5 +475,5 @@ export function carry(recipeId: string | undefined): void {
 }
 
 export function forgetError(): void {
-  set({ error: undefined });
+  set({ error: undefined, failure: undefined });
 }

@@ -6,7 +6,8 @@ import { StyleSheet } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { judge, updatePage, type UpdatePage } from '../core/update';
 import { askVersion, forgetError, lookAtUpdate, search, stopUpdate, useCamera } from '../state/camera';
-import { tell, useStrings } from '../state/library';
+import { tell, useApp, useStrings } from '../state/library';
+import { occupy, useLink } from '../state/link';
 import { news, useNews } from '../state/news';
 import {
   bringNewest,
@@ -26,7 +27,6 @@ import { Screen } from '../ui/Screen';
 import { WorkingLine } from '../ui/Steps';
 import { FADE_MS, MARGIN } from '../ui/theme';
 import { Txt } from '../ui/Txt';
-import { useWatch } from '../ui/useWatch';
 
 const AWAKE = 'update';
 
@@ -50,7 +50,14 @@ export default function Update() {
     bringing,
   });
   const running = work === 'update' || loading;
-  useWatch();
+  const ready = bringing && connected && work === undefined && !loading;
+  useEffect(() => {
+    // The camera was off when somebody wanted it there, and has connected by itself since.
+    if (ready) void bringNewest();
+  }, [ready]);
+  const handed = update?.state === 'offered' || update?.state === 'writing' || update?.state === 'failed';
+  // It may be writing. Nothing calls it then until somebody has seen it switched off and on.
+  useEffect(() => (handed ? occupy() : undefined), [handed]);
   useEffect(() => {
     forgetError();
     void lookForRelease();
@@ -80,7 +87,10 @@ export default function Update() {
 function Page({ page, connected }: { page: UpdatePage; connected: boolean }) {
   const t = useStrings();
   const u = t.update;
-  const { work, error, found, update, sent, share = 0, powerCycle, pressOk } = useCamera();
+  const { work, error, found, update, sent, share = 0, powerCycle, switchOn, pressOk } = useCamera();
+  const paired = useApp((state) => state.preferences.paired);
+  // A camera that is off is waited for, whoever switches it on needs no button here.
+  const awaited = useLink(({ phase }) => phase === 'silent') && paired;
   const { chosen, busy, problem, bringing } = useUpdate();
   const { version: offered, installed, changes, newest } = useNews();
   const [stopping, setStopping] = useState(false);
@@ -143,16 +153,21 @@ function Page({ page, connected }: { page: UpdatePage; connected: boolean }) {
         <Screen
           back
           title={t.camera.onTitle}
-          picture={<CameraDrawing part="switch" />}
+          picture={<CameraDrawing part="switch" waiting={awaited} />}
           foot={
-            <Button
-              label={connectOr(t.camera.search)}
-              disabled={working}
-              onPress={() => void (bringing ? bringNewest() : search())}
-            />
+            <>
+              {awaited && switchOn && <Button kind="quiet" label={t.camera.simulatedOn} onPress={switchOn} />}
+              {!awaited && (
+                <Button
+                  label={connectOr(t.camera.connect)}
+                  disabled={working}
+                  onPress={() => void (bringing ? bringNewest() : search())}
+                />
+              )}
+            </>
           }
         >
-          <Text>{bringing ? `${t.camera.onHint} ${u.goesOn}` : t.camera.onHint}</Text>
+          <Text>{bringing || awaited ? `${t.camera.onHint} ${u.goesOn}` : t.camera.onHint}</Text>
           {failure}
           {missed}
         </Screen>

@@ -86,8 +86,9 @@ function WayBar() {
   const t = useStrings();
   const accent = useAccent();
   const problem = usePhotos((state) => state.problem);
-  const confirm = usePhotos((state) => state.stage === 'confirm');
-  const text = problem ? photoProblemText(problem, t) : confirm ? t.photos.confirmTitle : t.photos.again;
+  const stage = usePhotos((state) => state.stage);
+  const todo = stage === 'confirm' ? t.photos.confirmTitle : stage === 'away' ? t.camera.onTitle : undefined;
+  const text = problem ? photoProblemText(problem, t) : (todo ?? t.photos.again);
   return (
     <Animated.View
       entering={FadeIn.duration(FADE_MS)}

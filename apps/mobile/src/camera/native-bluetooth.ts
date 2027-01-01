@@ -35,6 +35,20 @@ class NativeBluetooth implements BluetoothPort {
     return result(await this.link.connect(id));
   }
 
+  async call(
+    id: string,
+    silence: (silent: boolean) => void,
+  ): Promise<Result<NonNullable<BluetoothState['camera']>, CameraError>> {
+    const heard = this.link.addListener('silence', ({ silent }) => {
+      silence(silent);
+    });
+    try {
+      return result(await this.link.call(id));
+    } finally {
+      heard.remove();
+    }
+  }
+
   disconnect(): Promise<void> {
     return this.link.disconnect();
   }

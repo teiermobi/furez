@@ -20,6 +20,7 @@ import { THUMB } from '../../look/thumbs';
 import { useCollection } from '../../state/collection';
 import { useNews } from '../../state/news';
 import { addStarters, begin, prefer, useApp, useStrings } from '../../state/library';
+import { CameraLine, CAMERA_ROOM } from '../../ui/CameraLine';
 import { Dial, lettersOf, type DialName } from '../../ui/Dial';
 import { GlassButton } from '../../ui/Glass';
 import { GLASS_EDGE, useEdges } from '../../ui/Head';
@@ -62,12 +63,13 @@ export default function Recipes() {
   const window = useWindowDimensions();
   const size = useMemo(() => ({ width: window.width, height: window.height }), [window.width, window.height]);
   const recipes = useApp((state) => state.recipes);
-  const { lastRecipe, onCamera, sent, view } = useApp((state) => state.preferences);
+  const { lastRecipe, onCamera, sent, view, paired } = useApp((state) => state.preferences);
   const notice = useApp((state) => state.notice !== undefined);
   const news = useCollection((state) => state.fresh.length > 0);
   const release = useNews((state) => (state.fresh ? state.version : null));
   /** Where the page begins below the head. */
-  const under = head + TARGET + (release === null ? 0 : NEWS_ROOM);
+  const line = head + TARGET + (paired ? CAMERA_ROOM : 0);
+  const under = line + (release === null ? 0 : NEWS_ROOM);
 
   const settings = useMemo(() => recipes.map((recipe) => recipe.settings), [recipes]);
   const wanted = clampIndex(
@@ -257,7 +259,8 @@ export default function Recipes() {
           <ViewSwitch view={view} part={part} onChange={change} />
         </Animated.View>
       )}
-      {release !== null && <NewsLine version={release} top={head + TARGET + 10} />}
+      {release !== null && <NewsLine version={release} top={line + 10} />}
+      <CameraLine top={head + TARGET} />
       <View style={[styles.head, { top: head }]} pointerEvents="box-none">
         <FurezMark height={26} />
         <View style={styles.space} />

@@ -1,28 +1,36 @@
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { router } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Linking, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { moment } from '../../core/describe';
-import { cameraPage, type CameraPage, type Work } from '../../core/flow';
+import { cameraErrorText } from '../../core/errors';
+import { cameraErrand, cameraPage, type CameraPage, type Work } from '../../core/flow';
+import { cameraSign, type CameraSign } from '../../core/link';
 import { targetText } from '../../core/reasons';
 import type { Strings } from '../../i18n/strings';
 import {
+  bluetoothPermission,
   carry,
   compare,
   connect,
   disconnect,
   forgetError,
+  guide,
   leave,
+  meet,
   readSlots,
   recover,
   search,
+  seek,
   tryOut,
   useCamera,
 } from '../../state/camera';
 import { recipeOf, useApp, useStrings } from '../../state/library';
+import { useLink, wantBack } from '../../state/link';
 import { useNews } from '../../state/news';
-import { closePhotos, usePhotos } from '../../state/photos';
+import { stopFetching, usePhotos } from '../../state/photos';
+import { usePlace } from '../../state/place';
 import { CameraDrawing, type CameraPart } from '../../ui/CameraDrawing';
 import { HeadWord } from '../../ui/Head';
 import { Icon } from '../../ui/Icon';
@@ -32,21 +40,21 @@ import { Screen } from '../../ui/Screen';
 import { TransferSteps, WorkingLine } from '../../ui/Steps';
 import { COLOR, FADE_MS, MARGIN, useAccent, LARGEST_DIAL_TEXT } from '../../ui/theme';
 import { Txt } from '../../ui/Txt';
-import { useWatch } from '../../ui/useWatch';
 
 const AWAKE = 'camera';
 /** What is lit on the pages of the guide. */
-const PARTS: readonly CameraPart[] = ['switch', 'bluetooth', 'menu'];
+const PARTS: readonly CameraPart[] = ['bluetooth', 'menu'];
 /** Where the camera shows its code. The real one is only on the camera and in the message of the phone. */
 const DIGITS = ['•  •  •  •  •  •'];
 
 /**
  * The way to the camera, one page after the other: connect, trial, off and on, compare, and then its three slots. The
- * order is that of BluetoothService, which refuses everything out of turn.
+ * order is that of BluetoothService, which refuses everything out of turn. A camera the phone knows connects by itself
+ * (state/link.ts), and whoever comes here sees what is on it without asking for it.
  */
 export default function CameraPlace() {
   const state = useCamera();
-  const { work, available, overview, interrupted, trialReturned, error } = state;
+  const { work, available, overview, interrupted, trialReturned, trialPassed, error, slots, onwards } = state;
   const paired = useApp((app) => app.preferences.paired);
   const page = cameraPage({
     available,
@@ -54,12 +62,37 @@ export default function CameraPlace() {
     interrupted: interrupted !== undefined,
     work,
     trialReturned,
-    paired,
-    photos: usePhotos((state) => state.stage !== 'closed'),
+    trialPassed,
+    // Somebody who pairs anew goes the whole way.
+    paired: paired && state.guide === 0,
+    // They close as soon as somebody comes here. Only what is on its way to the phone is waited for.
+    photos: usePhotos((state) => state.fetching !== undefined),
   });
-  const { slots } = state;
+  const isHere = usePlace(({ place }) => place === 'camera');
+  const errand = cameraErrand({
+    overview,
+    interrupted: interrupted !== undefined,
+    work,
+    failed: error !== undefined,
+    read: slots !== undefined,
+  });
 
-  useWatch();
+  useEffect(() => {
+    if (!isHere) return;
+    if (errand === 'meet') void meet();
+    else if (errand === 'compare') void compare();
+    else if (errand === 'read') void readSlots();
+  }, [isHere, errand]);
+  const connected = overview?.state.camera != null;
+  useEffect(() => {
+    if (!isHere) {
+      // Whoever goes somewhere else in the middle of it has their camera back as it was.
+      if (paired && useCamera.getState().guide > 0) guide(0);
+    } else if (onwards === 'photos' && connected && paired && work === undefined) {
+      guide(0);
+      router.navigate('/photos');
+    }
+  }, [isHere, onwards, connected, paired, work]);
   useEffect(() => {
     if (work === undefined) return;
     void activateKeepAwakeAsync(AWAKE);
@@ -67,9 +100,6 @@ export default function CameraPlace() {
       void deactivateKeepAwake(AWAKE);
     };
   }, [work]);
-  useEffect(() => {
-    if (page === 'ready' && !slots && work === undefined && error === undefined) void readSlots();
-  }, [page, slots, work, error]);
 
   return (
     <Animated.View key={page} entering={FadeIn.duration(FADE_MS)} style={styles.page}>
@@ -82,6 +112,7 @@ function Page({ page }: { page: CameraPage }) {
   const t = useStrings();
   const { work, step, error, found, slots, overview, interrupted, carrying, backups, powerCycle } =
     useCamera();
+  const guiding = useCamera((state) => state.guide > 0);
   const paired = useApp((state) => state.preferences.paired);
   const c = t.camera;
   const connected = overview?.state.camera ?? undefined;
@@ -129,7 +160,7 @@ function Page({ page }: { page: CameraPage }) {
         <Screen
           title={t.photos.openTitle}
           picture={<CameraDrawing part="film" />}
-          left={<HeadWord text={c.disconnect} onPress={() => void closePhotos()} />}
+          left={<HeadWord text={t.common.cancel} onPress={stopFetching} />}
           foot={
             <Button
               label={t.photos.toPhotos}
@@ -143,39 +174,46 @@ function Page({ page }: { page: CameraPage }) {
         </Screen>
       );
 
-    case 'start':
-      return (
-        <Guide
-          seen={seen}
-          notes={failure || missed || undefined}
-          stored={
-            <>
-              {news}
-              {stored}
-            </>
-          }
-        />
+    case 'start': {
+      const more = (
+        <>
+          {news}
+          {stored}
+        </>
       );
-
-    case 'switchOn':
+      if (guiding) return <Guide seen={seen} notes={failure || missed || undefined} />;
+      if (paired) return <Absent more={more} />;
       return (
         <Screen
-          title={c.onAgainTitle}
-          picture={<CameraDrawing part="switch" waiting={work === undefined} />}
+          title={c.connectTitle}
+          picture={<CameraDrawing part="film" />}
           foot={
-            <Button
-              label={busyText(work, t) ?? c.onAgain}
-              disabled={work !== undefined}
-              onPress={() => void search()}
-            />
+            <>
+              <Button
+                label={c.begin}
+                onPress={() => {
+                  guide(1);
+                }}
+              />
+              <Button
+                kind="quiet"
+                label={busyText(work, t) ?? c.paired}
+                disabled={work !== undefined}
+                onPress={() => void search()}
+              />
+            </>
           }
         >
-          <Text>{`${c.onHint} ${c.onText}`}</Text>
-          {failure}
-          {missed}
+          <Text>{c.connectText}</Text>
+          {failure || missed || <Passage>{c.onlyFor}</Passage>}
           {seen}
+          {more}
         </Screen>
       );
+    }
+
+    case 'switchOn':
+      return <Absent again />;
 
     case 'pairing':
       return (
@@ -204,7 +242,7 @@ function Page({ page }: { page: CameraPage }) {
               </>
             ) : (
               <Button
-                label={busyText(work, t) ?? c.search}
+                label={busyText(work, t) ?? c.connect}
                 disabled={work !== undefined}
                 onPress={() => void search()}
               />
@@ -262,18 +300,17 @@ function Page({ page }: { page: CameraPage }) {
           picture={<CameraDrawing part="film" />}
           left={work === undefined && letGo}
           foot={
-            work === undefined && (
+            work === undefined &&
+            error !== undefined && (
               <>
                 <Button label={c.compare} onPress={() => void compare()} />
-                {error !== undefined && (
-                  <Button kind="quiet" label={c.trialAgain} onPress={() => void tryOut()} />
-                )}
+                <Button kind="quiet" label={c.trialAgain} onPress={() => void tryOut()} />
               </>
             )
           }
         >
           <Text>{c.compareText}</Text>
-          {work !== undefined && <WorkingLine text={c.working.compare} />}
+          {error === undefined && <WorkingLine text={c.working.compare} />}
           {failure}
         </Screen>
       );
@@ -300,23 +337,22 @@ function Page({ page }: { page: CameraPage }) {
             work === undefined && <Button label={t.common.again} onPress={forgetError} />
           }
         >
-          {overview?.stage === 'confirmed' &&
-            ['FS1', 'FS2', 'FS3'].map((label) => {
-              const slot = slots?.find((entry) => entry.slot === label);
-              return (
-                <SlotRow
-                  key={label}
-                  slot={label}
-                  {...(slot ? slotText(slot, t) : { name: '…' })}
-                  disabled={work !== undefined || slot === undefined}
-                  onPress={() => {
-                    router.push(
-                      recipe ? `/transfer?slot=${label}&recipe=${recipe.id}` : `/choose?slot=${label}`,
-                    );
-                  }}
-                />
-              );
-            })}
+          {['FS1', 'FS2', 'FS3'].map((label) => {
+            const slot = slots?.find((entry) => entry.slot === label);
+            return (
+              <SlotRow
+                key={label}
+                slot={label}
+                {...(slot ? slotText(slot, t) : { name: '…' })}
+                disabled={work !== undefined || slot === undefined}
+                onPress={() => {
+                  router.push(
+                    recipe ? `/transfer?slot=${label}&recipe=${recipe.id}` : `/choose?slot=${label}`,
+                  );
+                }}
+              />
+            );
+          })}
           {failure}
           <Passage>{c.slotsNote}</Passage>
           <View style={styles.apart}>
@@ -347,88 +383,170 @@ function busyText(work: Work | undefined, t: Strings): string | undefined {
   return work === undefined ? undefined : t.camera.working.connect;
 }
 
-/** The way to the first connection, one thing at a time. Whoever has been through it starts at the search. */
-function Guide({ seen, notes, stored }: { seen: ReactNode; notes: ReactNode; stored: ReactNode }) {
+/**
+ * The camera this phone knows is not connected yet. It connects by itself, so the page says what it waits for; a button
+ * is only there for what nothing but a tap can do. `again`: the trial has sent somebody to switch it off and on.
+ */
+function Absent({ again = false, more }: { again?: boolean; more?: ReactNode }) {
   const t = useStrings();
   const c = t.camera;
-  const work = useCamera((state) => state.work);
-  const paired = useApp((state) => state.preferences.paired);
-  /** 0 is the page before the first step. */
-  const [step, setStep] = useState(0);
-  const find = (
+  const { overview, error, switchOn } = useCamera();
+  const { phase, problem, letGo } = useLink();
+  const connected = overview?.state.camera != null;
+  const said = cameraSign({ paired: true, phase, connected, photos: false, letGo }) ?? 'calling';
+  // Somebody has just switched it off themselves: they need not wait until that is found out.
+  const sign: CameraSign = again && said === 'calling' ? 'silent' : said;
+  const unasked = sign === 'notAllowed' && bluetoothPermission() === 'unasked';
+  const pairAgain = (kind: 'main' | 'quiet') => (
     <Button
-      label={busyText(work, t) ?? c.search}
-      disabled={work !== undefined}
-      onPress={() => void search()}
+      kind={kind}
+      label={c.pairAgain}
+      onPress={() => {
+        guide(1);
+      }}
     />
   );
-  const now = c.steps[step - 1];
+  const page = (title: string, part: CameraPart, text: ReactNode, foot?: ReactNode) => (
+    <Screen title={title} picture={<CameraDrawing part={part} waiting={sign === 'silent'} />} foot={foot}>
+      {text}
+      {more}
+    </Screen>
+  );
+  const show = (): ReactNode => {
+    if (error !== undefined)
+      return page(
+        c.failed,
+        'film',
+        <Passage warn>{error}</Passage>,
+        <>
+          <Button
+            label={t.common.again}
+            onPress={() => {
+              forgetError();
+              wantBack();
+            }}
+          />
+          {pairAgain('quiet')}
+        </>,
+      );
+    switch (sign) {
+      case 'here':
+      case 'calling':
+        return page(c.connecting, 'film', <WorkingLine text={c.working.connect} />);
+      case 'silent':
+        return page(
+          again ? c.onAgainTitle : c.onTitle,
+          'switch',
+          <Text>{`${again ? c.onText : c.onItsOwn} ${c.onHint}`}</Text>,
+          <>
+            {switchOn && <Button kind="quiet" label={c.simulatedOn} onPress={switchOn} />}
+            {pairAgain('quiet')}
+          </>,
+        );
+      case 'bluetoothOff':
+        return page(c.offTheAir, 'film', <Text>{c.offTheAirText}</Text>);
+      case 'notAllowed':
+        return page(
+          unasked ? c.unasked : c.notAllowed,
+          'film',
+          <Text>{unasked ? c.unaskedText : c.notAllowedText}</Text>,
+          unasked ? (
+            <Button label={c.connect} onPress={() => void search()} />
+          ) : (
+            <Button label={t.photos.settings} onPress={() => void Linking.openSettings()} />
+          ),
+        );
+      case 'refused':
+        return page(
+          c.refused,
+          'bluetooth',
+          <Text>{problem ? cameraErrorText(problem, t) : c.forgotten}</Text>,
+          <>
+            {pairAgain('main')}
+            {problem && <Button kind="quiet" label={t.common.again} onPress={wantBack} />}
+          </>,
+        );
+      case 'letGo':
+        return page(
+          c.away,
+          'film',
+          <Text>{c.awayText}</Text>,
+          <Button label={c.connect} onPress={wantBack} />,
+        );
+    }
+  };
+  return (
+    <Animated.View key={sign} entering={FadeIn.duration(FADE_MS)} style={styles.page}>
+      {show()}
+    </Animated.View>
+  );
+}
+
+/** The way to the first connection, or to a new one: two things at the camera. The search begins with the second. */
+function Guide({ seen, notes }: { seen: ReactNode; notes: ReactNode }) {
+  const t = useStrings();
+  const c = t.camera;
+  const { guide: step, error, found } = useCamera();
   const last = step === c.steps.length;
+  const now = c.steps[step - 1];
+  const [seeking, setSeeking] = useState(false);
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    if (!last) return;
+    const { error, found } = useCamera.getState();
+    // Something has come of the search before: somebody has to read it first.
+    if (round === 0 && (error !== undefined || found !== undefined)) return;
+    let isThere = true;
+    setSeeking(true);
+    void seek(() => isThere).finally(() => {
+      if (isThere) setSeeking(false);
+    });
+    return () => {
+      isThere = false;
+      setSeeking(false);
+    };
+  }, [last, round]);
+  if (!now) return null;
+  const over = !seeking && (error !== undefined || found !== undefined);
   return (
     <Animated.View key={step} entering={FadeIn.duration(FADE_MS)} style={styles.page}>
-      {now ? (
-        <Screen
-          back
-          full={false}
-          onBack={() => {
-            setStep(step - 1);
-          }}
-          title={now.title}
-          above={t.home.of(step, c.steps.length)}
-          picture={
-            <CameraDrawing part={PARTS[step - 1] ?? 'menu'} waiting screen={last ? c.menu : undefined} />
-          }
-          foot={
-            last ? (
-              find
-            ) : (
+      <Screen
+        back
+        full={false}
+        onBack={() => {
+          guide(step - 1);
+        }}
+        title={now.title}
+        above={t.home.of(step, c.steps.length)}
+        picture={
+          <CameraDrawing part={PARTS[step - 1] ?? 'menu'} waiting screen={last ? c.menu : undefined} />
+        }
+        foot={
+          last ? (
+            over && (
               <Button
-                label={c.next}
+                label={t.common.again}
                 onPress={() => {
-                  setStep(step + 1);
+                  setRound(round + 1);
                 }}
               />
             )
-          }
-        >
-          <Text>{now.text}</Text>
-          {notes}
-          {seen}
-        </Screen>
-      ) : (
-        <Screen
-          title={paired ? c.onTitle : c.connectTitle}
-          picture={<CameraDrawing part={paired ? 'switch' : 'film'} />}
-          foot={
-            <>
-              {paired ? (
-                find
-              ) : (
-                <Button
-                  label={c.begin}
-                  onPress={() => {
-                    setStep(1);
-                  }}
-                />
-              )}
-              <Button
-                kind="quiet"
-                label={paired ? c.pairAgain : (busyText(work, t) ?? c.paired)}
-                disabled={work !== undefined}
-                onPress={() => {
-                  if (paired) setStep(1);
-                  else void search();
-                }}
-              />
-            </>
-          }
-        >
-          <Text>{paired ? c.onHint : c.connectText}</Text>
-          {notes ?? <Passage>{c.onlyFor}</Passage>}
-          {seen}
-          {stored}
-        </Screen>
-      )}
+          ) : (
+            <Button
+              label={c.next}
+              onPress={() => {
+                guide(step + 1);
+              }}
+            />
+          )
+        }
+      >
+        <Text>{now.text}</Text>
+        {last && !over && <WorkingLine text={c.searching} />}
+        {!last && bluetoothPermission() === 'unasked' && <Passage>{c.unaskedText}</Passage>}
+        {!seeking && notes}
+        {seen}
+      </Screen>
     </Animated.View>
   );
 }

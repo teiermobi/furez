@@ -51,7 +51,11 @@ export default function Restore() {
               }}
             />
           ) : (
-            <Button label={t.backups.restoreStart} onPress={() => void start()} />
+            <Button
+              label={t.backups.restoreStart}
+              disabled={work !== undefined}
+              onPress={() => void start()}
+            />
           )
         }
       >

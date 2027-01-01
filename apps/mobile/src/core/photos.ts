@@ -11,7 +11,7 @@ import type { PhotoStage } from '../camera/photo-source';
 import type { Strings } from '../i18n/strings';
 
 /** What the page with the photos shows. */
-export type PhotosPage = 'closed' | 'way' | 'confirm' | 'grid' | 'none';
+export type PhotosPage = 'closed' | 'way' | 'away' | 'confirm' | 'grid' | 'none';
 
 export interface PhotosInput {
   stage: PhotoStage;
@@ -25,7 +25,8 @@ export function photosPage({ stage, shots, total, read, reading }: PhotosInput):
   if (stage === 'closed') return stage;
   // Whatever happens to the connection: what somebody has before their eyes stays.
   if (shots.length > 0) return 'grid';
-  if (stage === 'confirm') return stage;
+  // Something is to be done at the camera.
+  if (stage === 'confirm' || stage === 'away') return stage;
   // Only what is read to the end can be empty.
   return total !== undefined && read >= total && !reading ? 'none' : 'way';
 }
