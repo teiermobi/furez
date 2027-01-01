@@ -317,7 +317,7 @@ export const en: Strings = {
     doneOn: (slot) => `Now on ${slot}.`,
     doneText: (slot) => `Turn the film dial to ${slot} and take pictures.`,
     doneMenu: (slot) =>
-      `Choose ${slot} in the camera’s menu under Recipe, “Choose C1-C7”. The film dial must not be on FS1 to FS3 then.`,
+      `Choose ${slot} in the camera’s menu under Recipe, “Choose C1-C7”. Turn the film dial to C, otherwise the film it points to counts.`,
   },
   backups: {
     title: 'Backups',

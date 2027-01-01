@@ -290,7 +290,7 @@ export const de = {
     doneOn: (slot: string) => `Liegt auf ${slot}.`,
     doneText: (slot: string) => `Dreh das Filmwählrad auf ${slot} und fotografiere.`,
     doneMenu: (slot: string) =>
-      `Wähl ${slot} im Menü der Kamera unter Rezept, „C1-C7 wählen“. Das Filmwählrad darf dabei nicht auf FS1 bis FS3 stehen.`,
+      `Wähl ${slot} im Menü der Kamera unter Rezept, „C1-C7 wählen“. Das Filmwählrad gehört dabei auf C, sonst gilt der Film, auf dem es steht.`,
   },
   backups: {
     title: 'Backups',
