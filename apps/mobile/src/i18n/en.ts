@@ -419,7 +419,7 @@ export const en: Strings = {
   },
   arrivals: {
     comes: (at, count) => (count === 1 ? 'A photo is coming …' : `Photo ${at} of ${count} …`),
-    came: (count) => (count === 1 ? 'Photo is here' : `${count} photos are here`),
+    came: (count) => (count === 1 ? 'New photo' : `${count} new photos`),
     waits: 'A photo is waiting',
     look: 'View',
     title: 'New photos',
@@ -442,7 +442,7 @@ export const en: Strings = {
     notFuji: 'A free project, not by Fujifilm.',
     arrivals: 'Photos come by themselves',
     arrivalsHint:
-      'What you take is in Photos right after. For that the camera turns on its Wi-Fi after every photo: it takes battery, and your phone is off your own Wi-Fi for that time.',
+      'Right after the shutter they are in Photos. It costs battery, and your phone leaves your Wi-Fi for a moment.',
     arrivalsFirst: 'Pair the camera first.',
     arrivalsSilent: 'FUREZ may not notify you. New photos come as soon as you open the app.',
     copyLog: 'Copy connection log',

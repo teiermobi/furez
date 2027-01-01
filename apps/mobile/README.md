@@ -107,7 +107,8 @@ For the simulated camera there are launch arguments (`src/camera/rehearsal.ts`),
 `-photosSay busy`, `noJoin` or `noLocal` puts something in the way of the photos once, `-photosBreak back` or `gone` ends
 the connection after a while, and `-version new` brings a new interface. `-arrivals on` begins with new photos coming by
 themselves: then the page of the simulated camera has a shutter. With `-arrivals away` one is taken whenever you leave the
-app, once you have switched them on. `-arrivalsSay busy`, `noJoin` or `noLocal` puts something in the way once.
+app, once you have switched them on. `-arrivalsSay busy`, `noJoin` or `noLocal` puts something in the way once, and `slow`
+gives you time to look.
 
 To see whether everything moves smoothly, build with `EXPO_PUBLIC_MEASURE=1` as well. `ONLY=testFrames e2e/run.sh …` then
 notes when the UI thread got to every frame, and `node e2e/frames.mjs <folder>` says how evenly. `testFramesList` does the

@@ -27,5 +27,5 @@ export const breakdown = (): string => word('photosBreak');
 export const isArriving = (): boolean => word('arrivals') === 'on';
 export const shootsAlone = (): boolean => word('arrivals') === 'away';
 
-/** What goes wrong once when a new photo is fetched: `noJoin`, `noLocal` or `busy`. */
+/** What goes wrong once when a new photo is fetched: `noJoin`, `noLocal` or `busy`. `slow`: it all takes its time. */
 export const arrivalRefusal = (): string => word('arrivalsSay');
