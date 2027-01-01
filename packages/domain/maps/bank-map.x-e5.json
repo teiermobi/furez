@@ -211,8 +211,8 @@
     "Eigene Messung 2026-12-29 an 21 USB-Backups einer X-E5 (Firmware 1.12): Datei gegen die PTP-Werte von C1 bis C7.",
     "Evidence: 'here' = two different values of the field match in backups of a real X-E5, 'firmware' = checked value by value with Fujifilm's own firmware 1.12 running in an emulator, 'unverified' = not proven, never written over Bluetooth.",
     "firmware, measured 2027-01-01 over PTP (D18C to D1A4) in both directions. Values set over PTP, then the settings file read: 189 slots, 3414 values, no contradiction. Files written by patchBankSlot restored, then the properties read: 91 slots, 1164 values, no contradiction; the firmware takes the file with our checksum and refuses it (0x200F) with a wrong one. Covered: 20 film simulations, 14 white balance modes, both shifts from -9 to +9, 12 Kelvin values from 2500 to 10000, DR and D-Range Priority, all steps of the tones, color, sharpness, noise reduction and clarity, grain, both chrome effects, both mono colors (-18 to +18, set through the file only: the emulated camera refuses D193 and D194) and the names.",
-    "color: the camera does not count evenly here. 0 is stored as 0, +4 to +1 as 3 to 6, -2 as 7, -1 as 8, -3 as 9, -4 as 10.",
-    "filled: one byte per slot (UI_SETP_CUSTOM_SET_REGISTER1 to 7), 1 = the slot holds a recipe, 0 = the camera shows it as empty. Same meaning in 23 backups of a real X-E5.",
+    "color: the camera does not count evenly here. 0 is stored as 0, +4 to +1 as 3 to 6, -2 as 7, -1 as 8, -3 as 9, -4 as 10. The same nine values were also chosen in the camera's own menu for C1 and then read in its memory.",
+    "filled: one byte per slot (UI_SETP_CUSTOM_SET_REGISTER1 to 7), 1 = the slot holds a recipe, 0 = the camera's menu shows it as empty, even with a name. Same meaning in 23 backups of a real X-E5.",
     "fill: [to, from, size] in the same file. When an empty slot gets its name, the camera copies its current settings into it (image quality, focus and so on); these are the places it copies, taken from the firmware's own read function and compared with a slot the firmware filled itself."
   ]
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import mapJson from '../../maps/fs-map.x-e5.json';
 import {
+  applies,
   canNameFsSlots,
   canWriteFs,
   checkFsFile,
@@ -19,7 +20,7 @@ import {
   isSameBody,
   settingsFileSerial,
 } from './settings-file';
-import { DEFAULT_SETTINGS, diffSettings } from '../recipe/recipe';
+import { DEFAULT_SETTINGS, diffSettings, normalizeSettings, type SettingsPath } from '../recipe/recipe';
 import type { RecipeSettings } from '../recipe/schema';
 import { settingsArbitrary, syntheticSettingsFile } from '../test-support';
 
@@ -30,6 +31,26 @@ const cautious = parseFsMap({
   fields: mapJson.fields.map((field) =>
     field.key.startsWith('monochromatic') ? { ...field, evidence: 'unverified' } : field,
   ),
+});
+
+/** What the map knew before 2027: no D-Range Priority, white-balance modes without auto white, shifts only for auto. */
+const earlier = parseFsMap({
+  ...mapJson,
+  fields: mapJson.fields
+    .filter((field) => field.key !== 'dynamicRangePriority')
+    .map((field) => {
+      if (field.key === 'whiteBalance') return { ...field, decode: { labels: { 0: 'auto', 3: 'daylight' } } };
+      return 'modes' in field ? { ...field, modes: { auto: 0 } } : field;
+    }),
+});
+
+/** What the apps up to 1.2.4 wrote by: color as a line, one place for the shifts of every white balance. */
+const published = parseFsMap({
+  ...mapJson,
+  fields: mapJson.fields.map((field) => {
+    if (field.key === 'color') return { ...field, decode: { linear: { scale: -1, offset: 7 } } };
+    return { ...field, modes: undefined };
+  }),
 });
 
 /** A file whose FS slots hold valid codes (the synthetic body bytes are arbitrary). */
@@ -106,17 +127,12 @@ describe('FS slots', () => {
   it('round-trips every recipe through every slot (confirmed fields)', () => {
     fc.assert(
       fc.property(settingsArbitrary, fc.integer({ min: 0, max: 2 }), (settings, slot) => {
-        const target = { ...settings, dynamicRangePriority: 'off' as const };
-        const patch = patchFsSlot(map, fileWith(), slot, target);
+        const patch = patchFsSlot(map, fileWith(), slot, settings);
         const read = readFsSlots(map, patch.file)[slot];
-        const skipped = [
-          ...patch.unsupported,
-          ...(patch.unsupported.includes('whiteBalance.mode') ? ['whiteBalance.kelvin'] : []),
-        ];
-        const differences = diffSettings(target, read?.settings ?? DEFAULT_SETTINGS).filter(
-          (change) => !skipped.includes(change.path),
-        );
-        return differences.length === 0;
+        expect({ kept: patch.kept, unsupported: patch.unsupported }).toEqual({ kept: [], unsupported: [] });
+        // With D-Range Priority on, the camera ignores the tones and the range; they stay as they were.
+        const counts = (path: SettingsPath) => applies(settings, path);
+        return diffSettings(settings, read?.settings ?? DEFAULT_SETTINGS).every(({ path }) => !counts(path));
       }),
       { numRuns: 60 },
     );
@@ -136,17 +152,17 @@ describe('FS slots', () => {
   });
 
   it('keeps unconfirmed and unmapped fields and says so', () => {
-    const patch = patchFsSlot(cautious, fileWith(), 1, {
+    const target: RecipeSettings = {
       ...DEFAULT_SETTINGS,
       filmSimulation: 'acros',
       monochromaticColor: { warmCool: 2, magentaGreen: -1 },
       dynamicRangePriority: 'strong',
-    });
-    expect(patch.kept.sort()).toEqual([
-      'dynamicRangePriority',
+    };
+    expect(patchFsSlot(cautious, fileWith(), 1, target).kept.sort()).toEqual([
       'monochromaticColor.magentaGreen',
       'monochromaticColor.warmCool',
     ]);
+    expect(patchFsSlot(earlier, fileWith(), 1, target).kept).toEqual(['dynamicRangePriority']);
   });
 
   it('writes the white balance shift where it was found on the camera, one byte per slot', () => {
@@ -174,12 +190,68 @@ describe('FS slots', () => {
     });
   });
 
-  it('reports white balance modes the file has no code for', () => {
-    const patch = patchFsSlot(map, fileWith(), 0, {
+  it('keeps the shift of every white balance mode in its own place', () => {
+    const file = fileWith();
+    // Names of the maker's settings: WB_TUNING_R_CLEAR_FCUSTOM_FS2 lies at 34877, WB_TUNING_B_CLEAR_FCUSTOM_FS2 at 34883.
+    const daylight = { mode: 'daylight', shiftRed: 4, shiftBlue: -5 } as const;
+    const patch = patchFsSlot(map, file, 1, { ...DEFAULT_SETTINGS, whiteBalance: daylight });
+    expect(patch.edits).toEqual([
+      { offset: 34717, value: 3 },
+      { offset: 34877, value: 5 },
+      { offset: 34883, value: 14 },
+    ]);
+    expect(readFsSlots(map, patch.file)[1]?.settings.whiteBalance).toMatchObject(daylight);
+    // The pair of auto is another one and stays as it was.
+    const auto = applyEdits(patch.file, [{ offset: 34717, value: 0 }]);
+    expect(readFsSlots(map, auto)[1]?.settings.whiteBalance).toMatchObject({ shiftRed: 0, shiftBlue: 0 });
+  });
+
+  it('writes color the way the camera counts it, which is no line', () => {
+    const codes = { 4: 3, 3: 4, 2: 5, 1: 6, 0: 0, [-1]: 8, [-2]: 7, [-3]: 9, [-4]: 10 };
+    for (const [color, raw] of Object.entries(codes)) {
+      const file = patchFsSlot(map, fileWith(), 0, { ...DEFAULT_SETTINGS, color: Number(color) }).file;
+      expect(file[34752], color).toBe(raw);
+      expect(readFsSlots(map, file)[0]?.settings.color).toBe(Number(color));
+    }
+  });
+
+  it('sees what an app before 2027 wrote the way the camera shows it, and puts it right', () => {
+    const daylight = { mode: 'daylight', shiftRed: 0, shiftBlue: 0 } as const;
+    const camera = fileWith({ ...DEFAULT_SETTINGS, whiteBalance: daylight });
+    const shown = { 4: 4, 3: 3, 2: 2, 1: 1, 0: -2, [-1]: -1, [-2]: -3, [-3]: -4, [-4]: 4 };
+    for (const [color, onCamera] of Object.entries(shown)) {
+      const recipe: RecipeSettings = {
+        ...DEFAULT_SETTINGS,
+        color: Number(color),
+        whiteBalance: { mode: 'daylight', shiftRed: 3, shiftBlue: -2 },
+      };
+      const old = patchFsSlot(published, camera, 0, recipe).file;
+      const before = readFsSlots(map, old)[0]?.settings ?? recipe;
+      expect(before.color, color).toBe(onCamera);
+      expect(before.whiteBalance).toMatchObject(daylight);
+      const after = readFsSlots(map, patchFsSlot(map, old, 0, recipe).file)[0];
+      expect(after?.settings).toEqual(normalizeSettings(recipe));
+      expect(after?.issues).toEqual([]);
+    }
+  });
+
+  it('writes the D-Range Priority and leaves the tones alone while it is on', () => {
+    const file = fileWith();
+    const patch = patchFsSlot(map, file, 2, { ...DEFAULT_SETTINGS, dynamicRangePriority: 'weak', shadow: 2 });
+    expect(patch.edits).toEqual([{ offset: 34751, value: 3 }]);
+    expect(readFsSlots(map, patch.file)[2]?.settings.dynamicRangePriority).toBe('weak');
+  });
+
+  it('reports white balance modes the map has no code for', () => {
+    const patch = patchFsSlot(earlier, fileWith(), 0, {
       ...DEFAULT_SETTINGS,
       whiteBalance: { mode: 'autoWhitePriority', shiftRed: 0, shiftBlue: 0 },
     });
-    expect(patch.unsupported).toEqual(['whiteBalance.mode']);
+    expect(patch.unsupported).toEqual([
+      'whiteBalance.mode',
+      'whiteBalance.shiftRed',
+      'whiteBalance.shiftBlue',
+    ]);
     expect(patch.edits).toEqual([]);
   });
 

@@ -35,7 +35,7 @@
       "offset": 1991,
       "step": 3,
       "size": 1,
-      "evidence": "source",
+      "evidence": "firmware",
       "decode": {
         "labels": {
           "1": "provia",
@@ -79,10 +79,12 @@
       "offset": 34716,
       "step": 1,
       "size": 1,
-      "evidence": "source",
+      "evidence": "firmware",
       "decode": {
         "labels": {
           "0": "auto",
+          "1": "autoWhitePriority",
+          "2": "autoAmbiencePriority",
           "3": "daylight",
           "4": "shade",
           "5": "fluorescent1",
@@ -90,7 +92,10 @@
           "7": "fluorescent3",
           "8": "incandescent",
           "9": "underwater",
-          "10": "kelvin"
+          "10": "kelvin",
+          "11": "custom1",
+          "12": "custom2",
+          "13": "custom3"
         }
       }
     },
@@ -99,7 +104,7 @@
       "offset": 34722,
       "step": 1,
       "size": 1,
-      "evidence": "source",
+      "evidence": "firmware",
       "decode": {
         "linear": {
           "scale": 1,
@@ -112,7 +117,7 @@
       "offset": 34728,
       "step": 1,
       "size": 1,
-      "evidence": "source",
+      "evidence": "firmware",
       "decode": {
         "linear": {
           "scale": 1,
@@ -162,15 +167,38 @@
       }
     },
     {
+      "key": "dynamicRangePriority",
+      "offset": 34749,
+      "step": 1,
+      "size": 1,
+      "evidence": "firmware",
+      "decode": {
+        "labels": {
+          "0": "auto",
+          "2": "strong",
+          "3": "weak",
+          "4": "off"
+        }
+      }
+    },
+    {
       "key": "color",
       "offset": 34752,
       "step": 1,
       "size": 1,
-      "evidence": "source",
+      "evidence": "firmware",
       "decode": {
-        "linear": {
-          "scale": -1,
-          "offset": 7
+        "numbers": {
+          "0": 0,
+          "3": 4,
+          "4": 3,
+          "5": 2,
+          "6": 1,
+          "7": -2,
+          "8": -1,
+          "9": -3,
+          "10": -4,
+          "11": 4
         }
       }
     },
@@ -179,7 +207,7 @@
       "offset": 34758,
       "step": 1,
       "size": 1,
-      "evidence": "source",
+      "evidence": "firmware",
       "decode": {
         "linear": {
           "scale": -1,
@@ -192,7 +220,7 @@
       "offset": 34764,
       "step": 1,
       "size": 1,
-      "evidence": "source",
+      "evidence": "firmware",
       "decode": {
         "linear": {
           "scale": 0.5,
@@ -205,7 +233,7 @@
       "offset": 34770,
       "step": 1,
       "size": 1,
-      "evidence": "source",
+      "evidence": "firmware",
       "decode": {
         "linear": {
           "scale": 0.5,
@@ -218,7 +246,7 @@
       "offset": 34776,
       "step": 1,
       "size": 1,
-      "evidence": "source",
+      "evidence": "firmware",
       "decode": {
         "labels": {
           "0": "off",
@@ -232,7 +260,7 @@
       "offset": 34779,
       "step": 1,
       "size": 1,
-      "evidence": "source",
+      "evidence": "firmware",
       "decode": {
         "labels": {
           "0": "off",
@@ -246,7 +274,7 @@
       "offset": 34782,
       "step": 1,
       "size": 1,
-      "evidence": "source",
+      "evidence": "firmware",
       "decode": {
         "labels": {
           "0": "strong",
@@ -260,7 +288,7 @@
       "offset": 34785,
       "step": 1,
       "size": 1,
-      "evidence": "source",
+      "evidence": "firmware",
       "decode": {
         "labels": {
           "0": "small",
@@ -279,6 +307,22 @@
           "scale": -1,
           "offset": 9
         }
+      },
+      "modes": {
+        "auto": 0,
+        "autoWhitePriority": 12,
+        "autoAmbiencePriority": 24,
+        "custom1": 36,
+        "custom2": 48,
+        "custom3": 60,
+        "kelvin": 72,
+        "daylight": 84,
+        "shade": 96,
+        "fluorescent1": 108,
+        "fluorescent2": 120,
+        "fluorescent3": 132,
+        "incandescent": 144,
+        "underwater": 156
       }
     },
     {
@@ -292,6 +336,22 @@
           "scale": -1,
           "offset": 9
         }
+      },
+      "modes": {
+        "auto": 0,
+        "autoWhitePriority": 12,
+        "autoAmbiencePriority": 24,
+        "custom1": 36,
+        "custom2": 48,
+        "custom3": 60,
+        "kelvin": 72,
+        "daylight": 84,
+        "shade": 96,
+        "fluorescent1": 108,
+        "fluorescent2": 120,
+        "fluorescent3": 132,
+        "incandescent": 144,
+        "underwater": 156
       }
     }
   ],
@@ -299,11 +359,13 @@
     "vekaev/fuji-recipes Sources/FujiKit/SettingsFile.swift (MIT), X-E5 fw 1.12, read and write tested 2026-11-04 (docs/adr/0004-fs-slots-and-safety.md)",
     "grawji src/grawji/camera/fs_recipe.py (GPL-3.0; offsets taken as facts only, no code)",
     "zgrimz/fujifilm-ptp-reference docs/01-transport.md (CC BY 4.0): header, model at 0x14, serial at 0x34",
-    "D-Range Priority: offset unknown, not mapped.",
-    "WB shift red 34792 / blue 34798 (one byte per slot, raw = 9 - value): found here on 2026-12-11, X-E5 fw 1.12, by backing up, changing only FS1 from R0/B0 to R-7/B-7 on the camera and backing up again; the two bytes were the only change besides the checksum, and FS2 (R+2/B-2) and FS3 (R0/B0) read back as the camera shows them. The source's 34864/34870 hold something else.",
+    "D-Range Priority: 34749 (UI_SETP_WIDEDRANGE_FCUSTOM_FS1), same codes as in C1 to C7; found on 2027-01-01 in the settings table of fw 1.12.",
+    "WB shift red 34792 / blue 34798 (one byte per slot, raw = 9 - value) belongs to white balance auto only: found here on 2026-12-11, X-E5 fw 1.12, by backing up, changing only FS1 from R0/B0 to R-7/B-7 on the camera and backing up again; the two bytes were the only change besides the checksum. Every other mode keeps its own pair, 12 bytes per mode further (UI_SETP_WB_TUNING_R_CLEAR_FCUSTOM_FS1 and so on, fw 1.12, 2027-01-01). Until then the apps wrote every shift to the pair of auto. The source's 34864/34870 are the pair of Kelvin.",
     "Monochrome WC 34731 / MG 34737 (one byte per slot, raw = 18 - value): found here on 2026-12-11, X-E5 fw 1.12. Changing only FS1 from WC 0/MG 0 to WC +7/MG +7 turned exactly these two bytes from 18 to 11; then changing only MG to +10 turned only 34737 from 11 to 8. +10 also shows the camera goes past 9; neutral at 18 gives -18..+18.",
     "recipeSwitch: 34500 is the camera's own FS RECIPE Off/On per position (settings 2852-2854, UI_SETP_FSIM_DIAL_FS1_CUSTOM_SW), 34506 notes that the recipe has been set up (2858-2860, ..._CUSTOM_DONE); found here on 2026-12-28 in the settings table of fw 1.12. Off, the position only uses the film. Both were 1 in every file read from the X-E5.",
-    "names: the camera has no name field for FS1-FS3. The 100 bytes from 5964 lie inside ten texts for the top display that only larger bodies have (UI_SETP_DOTLCD_POWOFF_STR_INFO_STR_1 to _10, 5961 to 6080). The FUREZ interface on the camera reads them (magic, then per slot 32 bytes: film code, ASCII name, zeros); Fujifilm's own firmware ignores them. Not usable: 6081 to 31385 (FTP, Wi-Fi, Bluetooth). The camera blanks that range on backup and keeps its own values on restore; names written to 30368 on 2026-12-28 were gone in the next backup."
+    "names: the camera has no name field for FS1-FS3. The 100 bytes from 5964 lie inside ten texts for the top display that only larger bodies have (UI_SETP_DOTLCD_POWOFF_STR_INFO_STR_1 to _10, 5961 to 6080). The FUREZ interface on the camera reads them (magic, then per slot 32 bytes: film code, ASCII name, zeros); Fujifilm's own firmware ignores them. Not usable: 6081 to 31385 (FTP, Wi-Fi, Bluetooth). The camera blanks that range on backup and keeps its own values on restore; names written to 30368 on 2026-12-28 were gone in the next backup.",
+    "firmware: checked on 2027-01-01 with Fujifilm's own firmware 1.12 in an emulator. The places come from its table of settings by name (..._FCUSTOM_FS1 to FS3, all of FS1 to FS3), the meaning of the raw values from what its menu shows for them in FS1: color, sharpness, noise reduction, clarity, both tones, grain, both chrome effects, the white balance with the shifts of its modes, and the films of FS1 to FS3. Not read from the menu: the filter of a black-and-white film, the steps of DR and of D-Range Priority (only that it is on) and Kelvin; they use the codes of C1 to C7.",
+    "color: not a line, as in C1 to C7. The camera's menu shows 3 to 6 as +4 to +1, 0 as 0, 8 as -1, 7 as -2, 9 as -3, 10 as -4, and 11, which it never stores itself, as +4. The source's 7 - raw is right only from +1 to +4 and for -1. The apps used it until 2027-01-01: color 0 arrived as -2, -2 as -3, -3 as -4, and -4 as 11."
   ],
   "labelsAre": "ids of packages/domain/src/recipe/schema.ts"
 }

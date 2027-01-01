@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { DEFAULT_SETTINGS, normalizeSettings, readSetting, type SettingsPath } from '../recipe/recipe';
-import type { RecipeSettings } from '../recipe/schema';
+import { WHITE_BALANCE_MODES, type RecipeSettings, type WhiteBalanceMode } from '../recipe/schema';
 import type { Issue } from '../result';
 import { assign, codingSchema, decodeValue, encodeValue, FIELD_PATHS, rawEdits, readRaw } from './fields';
 import {
@@ -21,7 +21,10 @@ const fieldSchema = codingSchema.extend({
   key: z.string(),
   offset: z.number().int().nonnegative(),
   step: z.number().int().nonnegative(),
+  /** White-balance shifts: every mode keeps its own pair, this far from `offset`. */
+  modes: z.partialRecord(z.enum(WHITE_BALANCE_MODES), z.number().int().nonnegative()).optional(),
 });
+type FsField = z.infer<typeof fieldSchema>;
 
 export const fsMapSchema = z.object({
   schema: z.literal(1),
@@ -58,8 +61,14 @@ export const fsMapSchema = z.object({
 });
 export type FsMap = z.infer<typeof fsMapSchema>;
 
-/** Recipe fields with no place in the file yet: an FS write leaves them as they are on the camera. */
-const UNMAPPED_PATHS: readonly SettingsPath[] = ['dynamicRangePriority'];
+/** Recipe fields a map may not know the place of: an FS write leaves them as they are on the camera. */
+const MAY_BE_UNMAPPED: readonly SettingsPath[] = ['dynamicRangePriority'];
+
+/** Where `field` lies for a slot whose white balance is `mode`; nowhere if the map does not know that mode's shifts. */
+function placeOf(field: FsField, slot: number, mode: WhiteBalanceMode): number | undefined {
+  const away = field.modes ? field.modes[mode] : 0;
+  return away === undefined ? undefined : field.offset + slot * field.step + away;
+}
 
 export function parseFsMap(json: unknown): FsMap {
   return fsMapSchema.parse(json);
@@ -108,7 +117,10 @@ export function readFsSlots(map: FsMap, file: Uint8Array): FsSlot[] {
     for (const field of map.fields) {
       const path = FIELD_PATHS[field.key];
       if (!path) continue;
-      const raw = readRaw(file, field.offset + index * field.step, field.size);
+      // The map lists the white balance before its shifts, so the mode is known here.
+      const place = placeOf(field, index, settings.whiteBalance.mode);
+      if (place === undefined) continue;
+      const raw = readRaw(file, place, field.size);
       const value = decodeValue(field, raw);
       if (value === undefined) {
         issues.push({
@@ -138,7 +150,7 @@ export interface FsPatch {
   file: Uint8Array;
   /** Recipe fields this write cannot set (offset unconfirmed or unknown); the camera keeps its values. */
   kept: SettingsPath[];
-  /** Values the file has no code for (e.g. Auto White Priority); the camera keeps its values. */
+  /** Values the map has no code or place for; the camera keeps its values. */
   unsupported: SettingsPath[];
   edits: ByteEdit[];
 }
@@ -179,14 +191,17 @@ export function patchFsSlot(
       continue;
     }
     const raw = encodeValue(field, value);
-    if (raw === undefined) {
+    const place = placeOf(field, slotIndex, wanted.whiteBalance.mode);
+    if (raw === undefined || place === undefined) {
       unsupported.push(path);
       continue;
     }
-    edits.push(...rawEdits(file, field.offset + slotIndex * field.step, field.size, raw));
+    edits.push(...rawEdits(file, place, field.size, raw));
   }
-  for (const path of UNMAPPED_PATHS) {
-    if (readSetting(wanted, path) !== readSetting(DEFAULT_SETTINGS, path)) kept.add(path);
+  const mapped = new Set(map.fields.map((field) => FIELD_PATHS[field.key]));
+  for (const path of MAY_BE_UNMAPPED) {
+    if (!mapped.has(path) && readSetting(wanted, path) !== readSetting(DEFAULT_SETTINGS, path))
+      kept.add(path);
   }
   edits.push(...switchEdits(map, file, slotIndex));
   edits.push(...nameEdits(map, applyEdits(file, edits, map.checksum.offset), slotIndex, options.name));

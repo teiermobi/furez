@@ -57,6 +57,31 @@ final class FSMapTests: XCTestCase {
         XCTAssertEqual(try map.edits(slot: "FS1", key: "highlight", value: "1,5"), [ByteEdit(offset: 34764, value: 7)])
     }
 
+    func testColorFollowsTheCamerasOwnOrder() throws {
+        let map = try Fixtures.xe5Map()
+        XCTAssertEqual(try map.edits(slot: "FS1", key: "color", value: "0"), [ByteEdit(offset: 34752, value: 0)])
+        XCTAssertEqual(try map.edits(slot: "FS1", key: "color", value: "-1"), [ByteEdit(offset: 34752, value: 8)])
+        XCTAssertEqual(try map.edits(slot: "FS1", key: "color", value: "+4"), [ByteEdit(offset: 34752, value: 3)])
+        XCTAssertThrowsError(try map.edits(slot: "FS1", key: "color", value: "+5"))
+        var bytes = [UInt8](Fixtures.settingsFile())
+        bytes[34752] = 7
+        XCTAssertEqual(try map.read(Data(bytes))[0].fields.first { $0.key == "color" }?.display, "-2")
+    }
+
+    func testEveryWhiteBalanceKeepsItsOwnShift() throws {
+        let map = try Fixtures.xe5Map()
+        var bytes = [UInt8](Fixtures.settingsFile())
+        bytes[34717] = 3      // FS2 daylight
+        bytes[34877] = 5      // its red shift, +4
+        bytes[34793] = 9      // the red shift of auto, 0
+        let file = Data(bytes)
+        XCTAssertEqual(try map.read(file)[1].fields.first { $0.key == "whiteBalanceShiftRed" }?.display, "+4")
+        XCTAssertEqual(try map.edits(slot: "FS2", key: "whiteBalanceShiftBlue", value: "-5", in: file),
+                       [ByteEdit(offset: 34883, value: 14)])
+        XCTAssertThrowsError(try map.edits(slot: "FS2", key: "whiteBalanceShiftBlue", value: "-5"))
+        XCTAssertEqual(map.locate(34883)?.slot, "FS2")
+    }
+
     func testRefusesValuesTheFieldCannotHold() throws {
         let map = try Fixtures.xe5Map()
         XCTAssertThrowsError(try map.edits(slot: "FS1", key: "highlight", value: "+0.25"))

@@ -35,13 +35,16 @@ public struct FSMap: Codable, Equatable, Sendable {
         /// "source" (confirmed elsewhere), "here" (confirmed on our camera), or "unverified".
         public var evidence: String
         public var decode: Decode
+        /// White-balance shifts only: every mode keeps its own pair, this far from `offset`.
+        public var modes: [String: Int]?
 
         public func offset(slot: Int) -> Int { offset + slot * step }
     }
 
-    /// Either a label table keyed by raw code, or `value = scale × raw + offset`.
+    /// A label table or a number table keyed by raw code, or `value = scale × raw + offset`.
     public struct Decode: Codable, Equatable, Sendable {
         public var labels: [String: String]?
+        public var numbers: [String: Double]?
         public var linear: Linear?
     }
 
@@ -85,8 +88,9 @@ public struct FSMap: Codable, Equatable, Sendable {
     public func locate(_ offset: Int) -> (field: Field, slot: String)? {
         for field in fields {
             for (index, slot) in slots.enumerated() {
+                let places = field.modes.map { Array($0.values) } ?? [0]
                 let start = field.offset(slot: index)
-                if (start..<start + field.size).contains(offset) { return (field, slot) }
+                if places.contains(where: { (start + $0..<start + $0 + field.size).contains(offset) }) { return (field, slot) }
             }
         }
         return nil
@@ -98,15 +102,26 @@ public struct FSMap: Codable, Equatable, Sendable {
         let bytes = [UInt8](data)
         return slots.enumerated().map { index, slot in
             SlotReading(slot: slot, fields: fields.map { field in
-                let raw = Self.raw(bytes, at: field.offset(slot: index), size: field.size)
-                return FieldReading(key: field.key, offset: field.offset(slot: index), raw: raw,
+                let offset = place(of: field, slot: index, in: bytes)
+                let raw = Self.raw(bytes, at: offset, size: field.size)
+                return FieldReading(key: field.key, offset: offset, raw: raw,
                                     display: field.decode.display(raw), evidence: field.evidence)
             })
         }
     }
 
-    /// The byte edits that store `value` (a label, a number, or "raw:N") in `key` of `slot`.
-    public func edits(slot: String, key: String, value: String) throws -> [ByteEdit] {
+    /// Where `field` lies for a slot: the shifts where the white balance stored in `bytes` keeps them.
+    private func place(of field: Field, slot: Int, in bytes: [UInt8]) -> Int {
+        guard let modes = field.modes, let balance = fields.first(where: { $0.key == "whiteBalance" }) else {
+            return field.offset(slot: slot)
+        }
+        let mode = balance.decode.display(Self.raw(bytes, at: balance.offset(slot: slot), size: balance.size))
+        return field.offset(slot: slot) + (modes[mode] ?? 0)
+    }
+
+    /// The byte edits that store `value` (a label, a number, or "raw:N") in `key` of `slot`. A shift needs the file it
+    /// is meant for, because every white balance keeps its own.
+    public func edits(slot: String, key: String, value: String, in data: Data? = nil) throws -> [ByteEdit] {
         guard let slotIndex = slots.firstIndex(where: { $0.caseInsensitiveCompare(slot) == .orderedSame }) else {
             throw BridgeError.invalidParams("Slot \(slot) gibt es nicht; möglich: \(slots.joined(separator: ", "))")
         }
@@ -114,7 +129,10 @@ public struct FSMap: Codable, Equatable, Sendable {
             throw BridgeError.invalidParams("Feld \(key) gibt es nicht; möglich: \(fields.map(\.key).joined(separator: ", "))")
         }
         let raw = try field.decode.raw(for: value, size: field.size)
-        let offset = field.offset(slot: slotIndex)
+        if field.modes != nil && data == nil {
+            throw BridgeError.invalidParams("\(key) hängt vom Weißabgleich in der Datei ab")
+        }
+        let offset = place(of: field, slot: slotIndex, in: [UInt8](data ?? Data()))
         return (0..<field.size).map { byte in ByteEdit(offset: offset + byte, value: UInt8((raw >> (8 * byte)) & 0xFF)) }
     }
 
@@ -126,10 +144,11 @@ public struct FSMap: Codable, Equatable, Sendable {
         guard schema == 1 else { throw BridgeError.invalidMap("Schema \(schema) unbekannt") }
         for field in fields {
             guard field.size == 1 || field.size == 2 else { throw BridgeError.invalidMap("\(field.key): size \(field.size)") }
-            guard (field.decode.labels == nil) != (field.decode.linear == nil) else {
-                throw BridgeError.invalidMap("\(field.key): genau eines von labels oder linear angeben")
+            let kinds = [field.decode.labels != nil, field.decode.numbers != nil, field.decode.linear != nil]
+            guard kinds.filter({ $0 }).count == 1 else {
+                throw BridgeError.invalidMap("\(field.key): genau eines von labels, numbers oder linear angeben")
             }
-            let last = field.offset(slot: slots.count - 1) + field.size
+            let last = field.offset(slot: slots.count - 1) + (field.modes?.values.max() ?? 0) + field.size
             guard field.offset >= 0, last <= fileSize else { throw BridgeError.invalidMap("\(field.key) liegt außerhalb der Datei") }
         }
     }
@@ -151,6 +170,7 @@ public struct FieldReading: Equatable, Sendable {
 extension FSMap.Decode {
     public func display(_ raw: Int) -> String {
         if let labels { return labels[String(raw)] ?? "?\(raw)" }
+        if let numbers { return numbers[String(raw)].map { $0 > 0 ? "+\(Int($0))" : "\(Int($0))" } ?? "?\(raw)" }
         guard let linear else { return "\(raw)" }
         let value = linear.scale * Double(raw) + linear.offset
         // Values centred on zero (tones, colour, shifts) carry a sign; absolute ones (Kelvin) don't.
@@ -178,8 +198,14 @@ extension FSMap.Decode {
             }
             return raw
         }
-        guard let linear, let number = Double(text.replacingOccurrences(of: ",", with: ".")) else {
+        guard let number = Double(text.replacingOccurrences(of: ",", with: ".")) else {
             throw BridgeError.invalidParams("\(text) ist keine Zahl")
+        }
+        guard let linear else {
+            guard let raw = numbers?.filter({ $0.value == number }).keys.compactMap(Int.init).min() else {
+                throw BridgeError.invalidParams("\(text) lässt sich in diesem Feld nicht speichern")
+            }
+            return raw
         }
         let exact = (number - linear.offset) / linear.scale
         let raw = Int(exact.rounded())

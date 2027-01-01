@@ -24,3 +24,8 @@ by the same difference, and restore the file.
   are not marked `unverified`. With any other firmware it only reads.
 - The values are facts from sources whose licences are named in
   [THIRD-PARTY.md](../../THIRD-PARTY.md). No code was taken from them.
+- A published source is not enough on its own. On 2027-01-01 the table was held
+  against the camera's own firmware in the emulator, and two fields were wrong: color is
+  not stored as a line (color 0 arrived as -2), and every white balance keeps its
+  own shift (a shift for daylight went to auto). Recipes that an app before that
+  date wrote to FS1 to FS3 need to be transferred once more.
