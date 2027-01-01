@@ -99,7 +99,11 @@ public actor BluetoothSession {
     /// `onSilence` hears that the camera does not answer, and later that it does.
     public func call(_ id: String, onSilence: @escaping @Sendable (Bool) -> Void = { _ in }) async throws -> BluetoothIdentity {
         let began = endings
-        return try await lock.withLock { try await self.establish(id, waiting: Waiting(began: began, onSilence: onSilence)) }
+        return try await lock.withLock {
+            // Two may call at the same time, one from the page and one from the background.
+            if await self.linkedID == id, let link = await self.link, await link.isOpen, let identity = await self.identity { return identity }
+            return try await self.establish(id, waiting: Waiting(began: began, onSilence: onSilence))
+        }
     }
 
     /// The camera from last time, connected now unless it still is. With `onSilence` it waits as `call` does.
@@ -139,11 +143,18 @@ public actor BluetoothSession {
     }
 
     /// Somebody wants new pictures to come by themselves, or does not any more. A camera that is not there hears of it with
-    /// the next connection.
-    public func settlePictures() async {
+    /// the next connection. `anew`: also a camera that knows it already.
+    public func settlePictures(anew: Bool = false) async {
         try? await lock.withLock {
             guard let link = await self.link, await link.isOpen, let id = await self.linkedID else { return }
-            await self.pictures?.settle(over: link, of: id)
+            await self.pictures?.settle(over: link, of: id, anew: anew)
+        }
+    }
+
+    func lookAtNetwork() async {
+        try? await lock.withLock {
+            guard let link = await self.link, await link.isOpen else { return }
+            await self.pictures?.lookAtNetwork(over: link)
         }
     }
 
@@ -242,10 +253,12 @@ public actor BluetoothSession {
                 note("Bluetooth attempt \(attempt): ended from here at \(step) after \(Self.seconds(since: start))")
                 await link.close()
                 throw BridgeError.bluetoothLost
-            } catch LinkError.closed where attempt < Self.attempts {
-                if step == "greeting" { refusals += 1 }
-                note("Bluetooth attempt \(attempt): closed at \(step) after \(Self.seconds(since: start))")
-                try await Task.sleep(for: timing.retry)
+            } catch let error as LinkError where [.closed, .pairingLost].contains(error) && attempt < Self.attempts {
+                // A camera that is just waking up, or has just ended another connection, looks as if it had forgotten this
+                // device, and answers the next call.
+                if error == .closed, step == "greeting" { refusals += 1 }
+                note("Bluetooth attempt \(attempt): \(error) at \(step) after \(Self.seconds(since: start))")
+                try await Task.sleep(for: error == .pairingLost ? timing.retry * 2 : timing.retry)
             } catch {
                 note("Bluetooth attempt \(attempt): \(Self.word(error)) at \(step) after \(Self.seconds(since: start)), giving up")
                 await link.close()
@@ -369,7 +382,7 @@ public actor BluetoothSession {
         let start = ContinuousClock.now
         defer { lastTransfer = .now }
         do {
-            let transfer = SettingsTransfer(link: link, patience: timing.answer, note: note)
+            let transfer = SettingsTransfer(link: link, patience: timing.answer, pause: timing.pause, note: note)
             let result: T
             do {
                 result = try await move(transfer)

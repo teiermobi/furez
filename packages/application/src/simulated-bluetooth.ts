@@ -5,8 +5,8 @@ import type { SimulatedCamera } from './simulator';
 
 export interface BluetoothFaults {
   power?: 'off' | 'denied';
-  /** The six digits are refused once. */
-  refusePairing?: boolean;
+  /** The six digits are refused, once or so many times in a row. */
+  refusePairing?: boolean | number;
   /** The next restore breaks off before the camera takes it. */
   cutRestore?: boolean;
   /** The link drops right after the next restore. */
@@ -79,7 +79,9 @@ export class SimulatedBluetooth implements BluetoothPort {
     if (id !== FINDING_ID || this.asleep)
       return err(cameraError('NO_CAMERA', 'Diese Kamera ist nicht mehr zu sehen.'));
     if (this.faults.refusePairing) {
-      delete this.faults.refusePairing;
+      const left = Number(this.faults.refusePairing) - 1;
+      if (left > 0) this.faults.refusePairing = left;
+      else delete this.faults.refusePairing;
       return err(cameraError('PAIRING_FAILED', 'Das Koppeln wurde abgelehnt.'));
     }
     this.linked = true;

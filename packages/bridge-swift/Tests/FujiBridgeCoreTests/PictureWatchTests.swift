@@ -51,6 +51,24 @@ final class PictureWatchTests: XCTestCase {
         XCTAssertEqual(it.memory.told, [Self.id: 1])
     }
 
+    /// Hearing it again could have the camera open its own Wi-Fi, right before somebody wants to look at its card.
+    func testACameraThatKnowsTheOrderDoesNotHearItAgain() async throws {
+        for shows in [true, false] {
+            let it = await setup(wanted: true)
+            await it.camera.configure { $0.showsOrder = shows }
+            for _ in 1...2 {
+                _ = try await it.session.connect(to: Self.id)
+                await it.session.disconnect()
+            }
+            var log = await told(it.camera)
+            XCTAssertEqual(log.count, shows ? 1 : 2, "\(log)")
+            _ = try await it.session.connect(to: Self.id)
+            await it.session.settlePictures(anew: true)
+            log = await told(it.camera)
+            XCTAssertEqual(log.count, shows ? 2 : 4, "\(log)")
+        }
+    }
+
     func testWithoutTheSwitchForRawFilesInPlaceNothingIsOrdered() async throws {
         let it = await setup(wanted: true)
         await it.camera.configure { ($0.rawOverNetwork, $0.refusesRaw) = (1, true) }

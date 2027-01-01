@@ -28,7 +28,10 @@ final class PhotoSessionTests: XCTestCase {
         9: .init(name: "DSCF0003.MOV", data: Data(repeating: 1, count: 900), date: "20261226T120000"),
     ]
 
-    private func setup(known: Bool = true, returns: Bool = false, waits: Bool = false, files: [UInt32: FakePhotoCamera.File] = PhotoSessionTests.files) async -> Setup {
+    private func setup(
+        known: Bool = true, returns: Bool = false, waits: Bool = false, files: [UInt32: FakePhotoCamera.File] = PhotoSessionTests.files,
+        idle: Duration = .seconds(60), steady: Duration = .seconds(30)
+    ) async -> Setup {
         let bluetooth = FakeBluetoothCamera(file: Data())
         if known { await bluetooth.configure { $0.remembered = Self.id } }
         let camera = FakePhotoCamera()
@@ -40,7 +43,8 @@ final class PhotoSessionTests: XCTestCase {
         var timing = PhotoSession.Timing()
         (timing.launch, timing.launchRetry, timing.reach) = (.milliseconds(50), .milliseconds(1), .milliseconds(200))
         (timing.retry, timing.settle, timing.busy, timing.look) = (.milliseconds(1), .zero, .milliseconds(1), .milliseconds(1))
-        (timing.permission, timing.permit, timing.idle) = (.milliseconds(200), .milliseconds(200), .seconds(60))
+        (timing.permission, timing.permit, timing.idle) = (.milliseconds(200), .milliseconds(200), idle)
+        timing.steady = steady
         timing.answer = .milliseconds(20)
         let (notes, stages, progress) = (Notes(), Notes(), Notes())
         let attended: @Sendable () async -> Void = {
@@ -172,6 +176,44 @@ final class PhotoSessionTests: XCTestCase {
         await assertFails(.networkBusy) { try await it.session.open() }
         let stage = await it.session.currentStage
         XCTAssertEqual(stage, .closed)
+    }
+
+    private func launches(_ it: Setup) async -> Int { await it.bluetooth.log.filter { $0.hasPrefix("launch") }.count }
+
+    /// While its own network for new pictures is open, an X-E5 does not hear that somebody wants to look at its card. Seen on
+    /// 1 January 2027: 22 seconds without a word, and then a network that was not there.
+    func testTheNetworkFromBeforeHasToCloseFirst() async throws {
+        for state: UInt16 in [0x8003, 0x8001, 0x8002] {
+            let it = await setup()
+            await it.bluetooth.configure { ($0.accessPoint, $0.closesAfterLooks) = (state, 2) }
+            _ = try await it.session.open()
+            let count = await launches(it)
+            XCTAssertEqual(count, 1)
+            XCTAssertTrue(it.notes.all.contains { $0.hasPrefix("Photos: the network from before has closed") }, "\(it.notes.all)")
+        }
+    }
+
+    func testANetworkThatStaysOpenIsGoodEnough() async throws {
+        let it = await setup()
+        await it.bluetooth.configure { $0.accessPoint = 0x8003 }
+        let total = try await it.session.open()
+        XCTAssertEqual(total, 3)
+    }
+
+    func testAReportThatGetsLostCostsNoTime() async throws {
+        let it = await setup()
+        await it.bluetooth.configure { $0.losesReports = true }
+        _ = try await it.session.open()
+        XCTAssertFalse(it.notes.all.contains { $0.contains("no word") })
+        XCTAssertTrue(it.notes.all.contains("Photos: network open at attempt 1"))
+    }
+
+    func testACameraThatSaysNothingAboutItsNetworkIsTakenForOpen() async throws {
+        let it = await setup()
+        await it.bluetooth.configure { ($0.accessPoint, $0.networkReports) = (nil, [[]]) }
+        let total = try await it.session.open()
+        XCTAssertEqual(total, 3)
+        XCTAssertTrue(it.notes.all.contains { $0.contains("no word") })
     }
 
     func testACameraWithoutRawSwitchStillOpens() async throws {
@@ -551,6 +593,47 @@ final class PhotoSessionTests: XCTestCase {
         XCTAssertEqual(it.stages.all.last, "open")
     }
 
+    /// Somebody goes to the page that needs the camera for itself, while the way back is open or under way.
+    func testWhoeverNeedsTheCameraGetsItAtOnce() async throws {
+        let it = await setup(returns: true)
+        _ = try await it.session.open()
+        _ = try await it.session.files(from: 0, count: 1)
+        await it.camera.configure { $0.unreachable = .max }
+        await it.camera.close()
+        let session = it.session
+        let answer = Task { try await session.preview(handle: 9) }
+        while !it.stages.all.contains("again") { try await Task.sleep(for: .milliseconds(1)) }
+        await session.giveWay()
+        await assertFails(.photosLost) { try await answer.value }
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(it.stages.all.last, "resting")
+        let isConnected = await it.bluetooth.isOpen
+        XCTAssertFalse(isConnected)
+        await it.camera.configure { $0.unreachable = 0 }
+        let count = try await session.preview(handle: 9).count
+        XCTAssertEqual(count, 1_300_002)
+        XCTAssertEqual(it.stages.all.last, "open")
+    }
+
+    /// The app was left with a question open, and is opened again for something else: the question does not get in its way.
+    func testWhoeverWaitsToComeBackStopsWaitingWhenTheCameraIsGivenAway() async throws {
+        let it = await setup(returns: true)
+        _ = try await it.session.open()
+        _ = try await it.session.files(from: 0, count: 1)
+        await it.session.rest()
+        let session = it.session
+        await it.camera.configure { $0.isAttended = false }
+        let before = await it.bluetooth.opens
+        let answer = Task { try await session.preview(handle: 9) }
+        try await Task.sleep(for: .milliseconds(20))
+        await session.giveWay()
+        await it.camera.configure { $0.isAttended = true }
+        await assertFails(.photosLost) { try await answer.value }
+        XCTAssertEqual(it.stages.all.last, "resting")
+        let after = await it.bluetooth.opens
+        XCTAssertEqual(after, before)
+    }
+
     func testWhatIsNotOpenYetDoesNotRest() async throws {
         let it = await setup(returns: true)
         await it.camera.configure { $0.looksBeforeOK = .max }
@@ -598,14 +681,110 @@ final class PhotoSessionTests: XCTestCase {
     func testDoesNotComeBackAgainAndAgain() async throws {
         let it = await setup(returns: true)
         _ = try await it.session.open()
-        await it.camera.close()
-        _ = try await it.session.files(from: 0, count: 1)
+        for start in 0..<2 {
+            await it.camera.close()
+            _ = try await it.session.files(from: start, count: 1)
+        }
         await it.camera.close()
         await assertFails(.photosLost) { try await it.session.preview(handle: 9) }
         XCTAssertEqual(it.stages.all.suffix(3), ["again", "open", "resting"])
         // Whoever asks for it by hand gets it.
         _ = try await it.session.open()
         XCTAssertEqual(it.stages.all.suffix(3), ["resting", "again", "open"])
+    }
+
+    /// An evening with the pictures, and the phone leaves the camera's network now and then.
+    func testComesBackAsOftenAsItTakesWhenTheConnectionsLast() async throws {
+        let it = await setup(returns: true, steady: .milliseconds(5))
+        _ = try await it.session.open()
+        _ = try await it.session.files(from: 0, count: 3)
+        for _ in 0..<6 {
+            try await Task.sleep(for: .milliseconds(10))
+            await it.camera.close()
+            let count = try await it.session.preview(handle: 9).count
+            XCTAssertEqual(count, 1_300_002)
+        }
+        XCTAssertEqual(it.stages.all.filter { $0 == "again" }.count, 6)
+        XCTAssertFalse(it.stages.all.contains("resting"))
+    }
+
+    /// After the phone has left its network, a camera may take longer than one try until it answers somebody again.
+    func testTriesOnceMoreWhenTheCameraDoesNotAnswerAtOnce() async throws {
+        let it = await setup(returns: true)
+        _ = try await it.session.open()
+        _ = try await it.session.files(from: 0, count: 1)
+        await it.camera.configure { $0.unreachable = .max }
+        await it.camera.close()
+        let session = it.session
+        let answer = Task { try await session.preview(handle: 9) }
+        while await it.bluetooth.log.filter({ $0.hasPrefix("launch") }).count < 3 { try await Task.sleep(for: .milliseconds(1)) }
+        await it.camera.configure { $0.unreachable = 0 }
+        let count = try await answer.value.count
+        XCTAssertEqual(count, 1_300_002)
+        XCTAssertFalse(it.stages.all.contains("resting"))
+        let left = await it.camera.left
+        XCTAssertEqual(left, 0, "iOS would ask again whether to join")
+    }
+
+    func testAsksNobodyTwiceWhoHasSaidNo() async throws {
+        let it = await setup(returns: true)
+        _ = try await it.session.open()
+        _ = try await it.session.files(from: 0, count: 1)
+        await it.camera.configure { $0.refusesJoin = true }
+        await it.camera.close()
+        await assertFails(.networkJoinFailed("macOS findet es nicht")) { try await it.session.preview(handle: 9) }
+        let launches = await it.bluetooth.log.filter { $0.hasPrefix("launch") }.count
+        XCTAssertEqual(launches, 2)
+    }
+
+    /// Nobody asks for anything when it happens. It is noticed all the same, and whoever looks can have it opened anew.
+    func testNoticesALossWhileNobodyAsks() async throws {
+        let it = await setup(returns: true, idle: .milliseconds(10))
+        _ = try await it.session.open()
+        _ = try await it.session.files(from: 0, count: 2)
+        await it.camera.close()
+        for _ in 0..<1000 where it.stages.all.last != "resting" { try await Task.sleep(for: .milliseconds(1)) }
+        XCTAssertEqual(it.stages.all.last, "resting")
+        XCTAssertTrue(it.notes.all.contains { $0.hasPrefix("Photos: lost after 0 s, ") })
+        let total = try await it.session.open()
+        XCTAssertEqual(total, 3)
+        XCTAssertEqual(it.stages.all.suffix(3), ["resting", "again", "open"])
+    }
+
+    /// Pictures were taken while the connection was at rest.
+    func testNewPicturesComeInFrontOfTheList() async throws {
+        let it = await setup(returns: true, files: Self.many)
+        _ = try await it.session.open()
+        let before = try await it.session.files(from: 0, count: 3)
+        await it.session.rest()
+        await it.camera.configure { camera in
+            camera.files[118] = .init(name: "DSCF0009.JPG", data: Data([1]), date: "20261228T100000")
+            camera.files[120] = .init(name: "DSCF0010.JPG", data: Data([2]), date: "20261228T110000")
+        }
+        let total = try await it.session.open()
+        XCTAssertEqual(total, 10)
+        let after = try await it.session.files(from: 0, count: 10)
+        XCTAssertEqual(after.files.map(\.name).prefix(3), ["DSCF0010.JPG", "DSCF0009.JPG", "DSCF0008.JPG"])
+        XCTAssertEqual(after.files.dropFirst(2).prefix(3), before.files.prefix(3))
+        XCTAssertEqual(after.files.count, 10)
+        XCTAssertEqual(Set(after.files.map(\.handle)).count, 10)
+        // And once more, with the newest one deleted.
+        await it.session.rest()
+        await it.camera.configure { camera in
+            camera.files[120] = nil
+            camera.files[122] = .init(name: "DSCF0011.JPG", data: Data([3]), date: "20261228T120000")
+        }
+        let later = try await it.session.open()
+        XCTAssertEqual(later, 11)
+        let newest = try await it.session.files(from: 0, count: 1)
+        XCTAssertEqual(newest.files.map(\.name), ["DSCF0011.JPG"])
+        let folder = try folder()
+        for file in newest.files + after.files where file.name != "DSCF0010.JPG" {
+            let name = try await it.session.download(handle: file.handle, to: folder, as: file.name)
+            XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent(name)).count, Int(file.size), file.name)
+        }
+        let failure = await it.camera.failure
+        XCTAssertNil(failure)
     }
 
     /// Every number stands for another file now, one file is gone and two are new.
@@ -629,10 +808,13 @@ final class PhotoSessionTests: XCTestCase {
         }
         let gone = try XCTUnwrap(before.files.first { $0.name == "DSCF0006.JPG" })
         await assertFails(.mediaNotFound(handle: gone.handle)) { try await it.session.preview(handle: gone.handle) }
-        // The rest of the list follows without a picture twice.
-        let after = try await it.session.files(from: 6, count: 10)
+        // The new ones are in front, and the rest of the list follows without a picture twice.
+        let newer = try await it.session.files(from: 0, count: 2)
+        XCTAssertEqual(newer.files.map(\.name), ["DSCF0008.JPG", "DSCF0009.JPG"])
+        XCTAssertTrue(Set(newer.files.map(\.handle)).isDisjoint(with: before.files.map(\.handle)))
+        let after = try await it.session.files(from: 8, count: 10)
         XCTAssertEqual(after.files.map(\.name), ["DSCF0002.JPG", "DSCF0001.JPG"])
-        XCTAssertEqual(after.total, 8)
+        XCTAssertEqual(after.total, 10)
     }
 
     /// Eight pictures, each with a content of its own.

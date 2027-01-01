@@ -150,6 +150,7 @@ export const messages: Strings['messages'] = {
     pieceOrder: (at, wanted) => `Piece ${at} instead of ${wanted}`,
     tooMany: 'More bytes than asked for',
     noSum: 'last piece without a checksum',
+    emptyPiece: 'last piece empty',
     wrongSum: 'the checksum is wrong',
     bluetoothAnswer: (code) => `Bluetooth answer ${code}`,
     bluetoothError: (code) => `Bluetooth error ${code}`,

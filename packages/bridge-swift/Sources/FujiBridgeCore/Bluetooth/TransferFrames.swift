@@ -5,6 +5,8 @@ import Foundation
 public enum TransferFrames {
     /// What Fujifilm's app asks for. The firmware refuses a piece that names more, the sum in the last one included.
     public static let pieceSize = 120
+    /// For a file that is a whole number of pieces long, see `ChunkAssembler.EmptyPiece`.
+    static let otherPieceSize = 119
     /// A FUREZ on the camera can lift that to the 240 bytes that Fujifilm's buffer has room for. This many, with
     /// everything around them, fit into one packet of 247, the most that Bluetooth LE carries at once.
     public static let largestPiece = 234
@@ -72,6 +74,10 @@ public enum TransferFrames {
 /// at: an X-E5 fills each one up to 248 bytes, other cameras add a trailer of two or nothing. The sum at the end speaks
 /// for the whole file.
 struct ChunkAssembler {
+    /// What an X-E5 sends in place of the last piece when the file is a whole number of pieces long: it reckons how much
+    /// is left and arrives at nothing, so the last bytes never come. Cut another way the same file comes whole.
+    struct EmptyPiece: Error {}
+
     /// A full piece can carry the sum as well.
     private static let largestContent = TransferFrames.pieceSize + 2
 
@@ -97,7 +103,8 @@ struct ChunkAssembler {
         guard sequence == TransferFrames.lastSequence else {
             // Counted from 0 or from 1.
             if last == nil, sequence == 1 { next = 1 }
-            guard sequence == next, !content.isEmpty else { throw BridgeError.transferFailed("Stück \(sequence) statt \(next)") }
+            guard sequence == next else { throw BridgeError.transferFailed("Stück \(sequence) statt \(next)") }
+            guard !content.isEmpty else { throw EmptyPiece() }
             next += 1
             last = (sequence, content)
             try append(content)

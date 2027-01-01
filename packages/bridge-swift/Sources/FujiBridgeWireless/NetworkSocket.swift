@@ -7,6 +7,9 @@ import FujiBridgeCore
 actor NetworkSocket: CameraSocket {
     private static let host = NWEndpoint.Host("192.168.0.1")
     private static let port: NWEndpoint.Port = 55740
+    /// So long this device may be off the camera's network before the connection counts as lost. The system tells of that at
+    /// once; an answer that no longer comes would take ten seconds to be missed.
+    private static let grace: DispatchTimeInterval = .seconds(2)
 
     private let connection: NWConnection
 
@@ -37,6 +40,13 @@ actor NetworkSocket: CameraSocket {
         } catch {
             connection.cancel()
             throw error
+        }
+        let way = Way()
+        connection.viabilityUpdateHandler = { [weak connection] isViable in
+            guard let turn = way.changed(isViable) else { return }
+            DispatchQueue.global().asyncAfter(deadline: .now() + grace) {
+                if way.isStillGone(since: turn) { connection?.cancel() }
+            }
         }
         return NetworkSocket(connection)
     }
@@ -76,6 +86,24 @@ actor NetworkSocket: CameraSocket {
         default: .failed("network")
         }
     }
+}
+
+/// Whether a connection still leads somewhere.
+private final class Way: @unchecked Sendable {
+    private let lock = NSLock()
+    private var turn = 0
+    private var isGone = false
+
+    /// The number of this loss. Nothing when there is a way.
+    func changed(_ isThere: Bool) -> Int? {
+        lock.withLock {
+            turn += 1
+            isGone = !isThere
+            return isGone ? turn : nil
+        }
+    }
+
+    func isStillGone(since number: Int) -> Bool { lock.withLock { isGone && turn == number } }
 }
 
 /// One answer from a system callback, with a time limit. The first outcome counts.

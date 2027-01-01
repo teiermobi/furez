@@ -147,16 +147,18 @@ public actor PhotoArrivals {
         try await listenForNetwork()
         guard watch.isNetworkOpen == false else { return }
         note("New photos: the camera's Wi-Fi is closed, told once more")
-        await bluetooth.settlePictures()
+        await bluetooth.settlePictures(anew: true)
         try await listenForNetwork()
         if watch.isNetworkOpen == false { throw BridgeError.networkBusy }
     }
 
     private func listenForNetwork() async throws {
         let end = ContinuousClock.now + timing.launch
+        await bluetooth.lookAtNetwork()
         while watch.isNetworkOpen != true, ContinuousClock.now < end {
             try check()
             try await Task.sleep(for: timing.look)
+            await bluetooth.lookAtNetwork()
         }
     }
 

@@ -9,11 +9,17 @@ struct NetworkLaunch {
 
     enum State: Equatable {
         case open, opening, closed
+        /// Opened by the camera itself, for new pictures. As long as it is, and while it goes up, the camera does not hear
+        /// that somebody wants to look at its card: no answer, and nothing comes of it later.
+        case handingOut
         case unknown
+
+        var isOpen: Bool { self == .open || self == .handingOut }
 
         init(_ report: Data) {
             switch [UInt8](report.prefix(2)) {
-            case [0x01, 0x80], [0x03, 0x80]: self = .open
+            case [0x01, 0x80]: self = .open
+            case [0x03, 0x80]: self = .handingOut
             case [0x02, 0x80]: self = .opening
             case [0x00, 0x80]: self = .closed
             case let bytes where bytes.count == 1: self = bytes[0] == 1 ? .open : .closed
@@ -34,11 +40,13 @@ struct NetworkLaunch {
         try await offerRaw()
         let network = try await Self.network(named: link)
         note("Photos: the camera names its network\(network.passphrase.isEmpty ? ", without a passphrase" : "")")
-        for attempt in 1...Self.attempts {
+        try await letTheLastOneClose()
+        let end = ContinuousClock.now + patience
+        for attempt in 1...Self.attempts where ContinuousClock.now < end {
             // A state from before the request says nothing about it.
             await link.forget(.accessPointState)
             try await link.write(Self.photos, to: .launch)
-            if try await opened() {
+            if try await opened(until: end) {
                 note("Photos: network open at attempt \(attempt)")
                 return network
             }
@@ -57,24 +65,53 @@ struct NetworkLaunch {
         return CameraNetwork(name: name, passphrase: text(try await link.read(.networkPassphrase)))
     }
 
-    /// False when the camera says no. One that says nothing may have opened its network all the same: joining tells.
-    private func opened() async throws -> Bool {
-        let end = ContinuousClock.now + patience
-        while ContinuousClock.now < end {
-            let report: Data
-            do {
-                report = try await link.next(.accessPointState, within: end - ContinuousClock.now)
-            } catch LinkError.timeout {
-                break
-            }
-            switch State(report) {
-            case .open: return true
-            case .closed: return false
-            case .opening, .unknown: continue
-            }
+    /// The network from a moment ago may still be there: whoever joins that one finds it gone. A camera with new pictures
+    /// may leave its own open, and then its card can be looked at over that one.
+    private func letTheLastOneClose() async throws {
+        let start = ContinuousClock.now
+        await link.forget(.accessPointState)
+        var state = try await shown()
+        guard state.isOpen || state == .opening else { return }
+        while state != .closed, ContinuousClock.now - start < retry * (state == .open ? 6 : 3) {
+            state = try await next().state
         }
-        note("Photos: no word from the camera about its network")
-        return true
+        let passed = (ContinuousClock.now - start) / .seconds(1)
+        note(String(format: "Photos: the network from before %@ after %.1f s", state == .closed ? "has closed" : "is still open", passed))
+        if state == .closed { try await Task.sleep(for: retry) }
+    }
+
+    /// False when the camera says no. One that says nothing at all may have opened its network all the same: joining tells.
+    private func opened(until end: ContinuousClock.Instant) async throws -> Bool {
+        let asked = ContinuousClock.now
+        var isShown = false
+        while ContinuousClock.now < end {
+            let (state, isNews) = try await next()
+            if state.isOpen { return true }
+            if state != .unknown { isShown = true }
+            // Closed from the beginning says only that nothing has happened yet.
+            if state == .closed, isNews || ContinuousClock.now - asked >= retry * 5 { return false }
+        }
+        if !isShown { note("Photos: no word from the camera about its network") }
+        return !isShown
+    }
+
+    /// The camera reports a change, and a report can get lost. So it is asked as well.
+    private func next() async throws -> (state: State, isNews: Bool) {
+        do {
+            return (State(try await link.next(.accessPointState, within: retry)), true)
+        } catch LinkError.timeout {
+            return (try await shown(), false)
+        }
+    }
+
+    private func shown() async throws -> State {
+        do {
+            return State(try await link.read(.accessPointState))
+        } catch LinkError.closed {
+            throw LinkError.closed
+        } catch {
+            return .unknown
+        }
     }
 
     /// The camera lists RAW files only for someone who asked for them. Older cameras do not know the switch, and

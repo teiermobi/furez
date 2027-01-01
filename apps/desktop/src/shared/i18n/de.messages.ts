@@ -165,6 +165,7 @@ export const messages = {
     pieceOrder: (at: string, wanted: string) => `Stück ${at} statt ${wanted}`,
     tooMany: 'Mehr Bytes als gefragt',
     noSum: 'letztes Stück ohne Summe',
+    emptyPiece: 'letztes Stück leer',
     wrongSum: 'Summe stimmt nicht',
     bluetoothAnswer: (code: string) => `Bluetooth-Antwort ${code}`,
     bluetoothError: (code: string) => `Bluetooth-Fehler ${code}`,

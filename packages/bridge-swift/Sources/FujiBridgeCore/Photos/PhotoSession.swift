@@ -27,8 +27,11 @@ public actor PhotoSession {
         public var idle: Duration = .seconds(3)
         /// One question on the way out.
         public var goodbye: Duration = .seconds(2)
-        /// A connection has to last this long before another one is opened by itself.
+        /// What lasts this long was a good connection. So many in a row that do not, and no other one is opened by itself.
         public var steady: Duration = .seconds(30)
+        public var breaks = 3
+        /// Once the camera has been found again, it may take more than one try until it answers.
+        public var returns = 2
 
         public init() {}
     }
@@ -79,8 +82,14 @@ public actor PhotoSession {
     private var round = 0
     /// Counts sessions: a question of an earlier one is not asked in the next.
     private var session = 0
+    /// How often the camera was given away. Questions from before that are over.
+    private var givenAway = 0
     private var returning: (round: Int, task: Task<Result<Void, any Error>, Never>)?
-    private var lastReturn: ContinuousClock.Instant?
+    private var began: ContinuousClock.Instant?
+    /// Connections in a row that did not last.
+    private var breaks = 0
+    /// The system has taken this device to the camera's network, or was on it already.
+    private var hasJoined = false
 
     public init(
         bluetooth: BluetoothSession,
@@ -113,7 +122,7 @@ public actor PhotoSession {
         round += 1
         session += 1
         let own = round
-        lastReturn = nil
+        breaks = 0
         do {
             let gallery = try await connect(own)
             goOn(own, with: gallery)
@@ -132,6 +141,15 @@ public actor PhotoSession {
         // Nobody else would end a call without a limit.
         if waits, [.bluetooth, .away, .again].contains(stage) { await bluetooth.disconnect() }
         await letGo()
+    }
+
+    /// The camera is wanted for something else. As with `rest` the list stays, but whoever waits for an answer hears that it
+    /// does not come: otherwise their question would open the way again at once.
+    public func giveWay() async {
+        givenAway += 1
+        // At rest already, and somebody waits for the way back: not any more.
+        if stage == .resting { round += 1 }
+        await rest()
     }
 
     /// Ends the connection while nobody looks, so that the camera can close its network. The list stays, and this device
@@ -154,6 +172,7 @@ public actor PhotoSession {
     /// From a sleeping camera to its list.
     private func connect(_ own: Int) async throws -> PhotoGallery {
         enter(.bluetooth)
+        hasJoined = false
         if waits {
             _ = try await bluetooth.reconnect { isSilent in Task { await self.heard(!isSilent, own) } }
         } else {
@@ -165,6 +184,7 @@ public actor PhotoSession {
         try check(own)
         self.network = network
         try await access.join(network)
+        hasJoined = true
         // Closed while the system was still joining: nobody else would leave it again.
         if own != round { await access.leave(network) }
         try check(own)
@@ -253,9 +273,9 @@ public actor PhotoSession {
 
     /// When the connection has ended, it is opened anew, and the question is asked once more.
     private func use<T: Sendable>(_ work: @Sendable (PhotoGallery) async throws -> T) async throws -> T {
-        let own = session
+        let (own, given) = (session, givenAway)
         while true {
-            guard own == session, let gallery else { throw BridgeError.photosLost }
+            guard own == session, given == givenAway, let gallery else { throw BridgeError.photosLost }
             if stage == .open, returning == nil {
                 do {
                     return try await work(gallery)
@@ -263,7 +283,7 @@ public actor PhotoSession {
                     guard Self.isLost(error) else { throw error }
                     // Several may wait for an answer when it happens; the first one looks for the way back.
                     guard stage == .open, returning == nil, self.gallery === gallery else { continue }
-                    note("Photos: lost, \(PhotoNote.word(error))")
+                    broke(error)
                 }
             }
             let task = returning?.task ?? comeBack(to: gallery)
@@ -291,71 +311,101 @@ public actor PhotoSession {
             await close()
             return .failure(BridgeError.photosLost)
         }
-        let isSudden = stage == .open
-        if isSudden {
+        if stage == .open {
             note("Photos: Bluetooth is \(await bluetooth.state().camera == nil ? "gone as well" : "still there")")
             await hangUp(list)
         }
         await attended()
         await hangingUp?.value
-        do {
-            try check(own)
-            // What breaks that soon would break again and again.
-            if isSudden, let lastReturn, ContinuousClock.now - lastReturn < timing.steady { throw BridgeError.photosLost }
-            let start = ContinuousClock.now
-            enter(.again)
-            let gallery = try await connect(own)
-            let isSame = try await gallery.goOn(from: list)
-            try check(own)
-            guard isSame else {
-                note("Photos: other files than before")
-                await close()
-                return .failure(BridgeError.photosLost)
+        let start = ContinuousClock.now
+        var hasBegun = false
+        for attempt in 1... {
+            do {
+                try check(own)
+                // What breaks that often would break again and again.
+                if breaks >= timing.breaks {
+                    breaks = 0
+                    throw BridgeError.photosLost
+                }
+                enter(.again)
+                hasBegun = true
+                let gallery = try await connect(own)
+                let isSame = try await gallery.goOn(from: list)
+                try check(own)
+                guard isSame else {
+                    note("Photos: other files than before")
+                    await close()
+                    return .failure(BridgeError.photosLost)
+                }
+                goOn(own, with: gallery)
+                note(String(format: "Photos: back after %.1f s", PhotoNote.seconds(since: start)))
+                return .success(())
+            } catch {
+                guard own == round else {
+                    // What had not begun has no connection, and the one that is there belongs to somebody else.
+                    if stage == .resting, hasBegun { await bluetooth.disconnect() }
+                    return .failure(CancellationError())
+                }
+                note("Photos: not back, \(PhotoNote.word(error)) at \(stage.rawValue)")
+                let isOver = attempt >= timing.returns || !isWorthAnother(error)
+                if isOver { enter(.resting) }
+                let (half, network) = (opening, network)
+                opening = nil
+                await half?.close()
+                await bluetooth.disconnect()
+                if !isOver { continue }
+                self.network = nil
+                if let network { await access.leave(network) }
+                return .failure(error)
             }
-            goOn(own, with: gallery)
-            lastReturn = .now
-            note(String(format: "Photos: back after %.1f s", PhotoNote.seconds(since: start)))
-            return .success(())
-        } catch {
-            guard own == round else {
-                if stage == .resting { await bluetooth.disconnect() }
-                return .failure(CancellationError())
-            }
-            note("Photos: not back, \(PhotoNote.word(error)) at \(stage.rawValue)")
-            enter(.resting)
-            let (half, network) = (opening, network)
-            opening = nil
-            self.network = nil
-            await half?.close()
-            await bluetooth.disconnect()
-            if let network { await access.leave(network) }
-            return .failure(error)
         }
+        return .failure(BridgeError.photosLost)
+    }
+
+    /// Nobody has to do anything first, and nobody has said no.
+    private func isWorthAnother(_ error: any Error) -> Bool {
+        switch error {
+        case is LinkError, is CameraGoodbye, BridgeError.bluetoothLost: true
+        case BridgeError.localNetworkDenied, BridgeError.photosNotAllowed: false
+        // The system was on the camera's network, and the camera did not answer there.
+        case BridgeError.networkJoinFailed, BridgeError.networkBusy, BridgeError.malformed: hasJoined
+        default: false
+        }
+    }
+
+    /// The connection has ended by itself.
+    private func broke(_ error: any Error) {
+        let held = began.map { ContinuousClock.now - $0 } ?? .zero
+        breaks = held < timing.steady ? breaks + 1 : 0
+        note(String(format: "Photos: lost after %.0f s, ", held / .seconds(1)) + PhotoNote.word(error))
     }
 
     private func goOn(_ own: Int, with gallery: PhotoGallery) {
         self.gallery = gallery
         opening = nil
+        began = .now
         enter(.open)
-        let idle = timing.idle
-        awake = Task { [weak self] in
+        awake = Task { [weak self, idle = timing.idle] in
+            var pause = idle
             while !Task.isCancelled {
-                do { try await Task.sleep(for: idle) } catch { return }
-                guard let self, await self.keepAwake(own) else { return }
+                do { try await Task.sleep(for: pause) } catch { return }
+                guard let self, let next = await self.keepAwake(own) else { return }
+                pause = next
             }
         }
     }
 
-    /// Nobody waits for an answer here: a loss that shows only now can wait as well.
-    private func keepAwake(_ own: Int) async -> Bool {
-        guard own == round, let gallery else { return false }
-        do { try await gallery.keepAwake(after: timing.idle) } catch {
-            guard own == round, Self.isLost(error) else { return own == round }
-            note("Photos: lost, \(PhotoNote.word(error))")
+    /// Says when the camera wants to hear something again, or nothing once it is over. Nobody waits for an answer here:
+    /// whether the way is opened anew is up to whoever looks at the pictures.
+    private func keepAwake(_ own: Int) async -> Duration? {
+        guard own == round, let gallery else { return nil }
+        do { return try await gallery.keepAwake(after: timing.idle) } catch {
+            guard own == round else { return nil }
+            guard Self.isLost(error) else { return timing.idle }
+            broke(error)
             await rest()
-            return false
+            return nil
         }
-        return true
     }
 
     private func hangUp(_ gallery: PhotoGallery) async {

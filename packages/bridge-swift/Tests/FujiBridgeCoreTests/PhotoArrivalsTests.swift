@@ -50,7 +50,7 @@ final class PhotoArrivalsTests: XCTestCase {
         if connected {
             _ = try await session.connect(to: Self.id)
             // As an X-E5 does it: the network first, then the pictures.
-            await bluetooth.report(.accessPointState, [1, 0x80])
+            await bluetooth.report(.accessPointState, [3, 0x80])
             await bluetooth.report(.imageState, [1, 0])
         }
         let camera = FakeQueueCamera()
@@ -290,6 +290,18 @@ final class PhotoArrivalsTests: XCTestCase {
         let rest = try await it.fetch()
         XCTAssertEqual(rest, 1)
         XCTAssertFalse(it.watch.isWaiting)
+    }
+
+    /// What the camera reports can get lost. What it says when it is asked counts as well.
+    func testAsksForTheNetworkWhenNoReportArrives() async throws {
+        let it = try await setup { $0.launch = .seconds(30) }
+        await it.bluetooth.report(.accessPointState, [0, 0x80])
+        await it.bluetooth.configure { $0.accessPoint = 0x8003 }
+        let before = await it.bluetooth.log.count
+        let count = try await it.fetch()
+        let after = await it.bluetooth.log.count
+        XCTAssertEqual(count, 2)
+        XCTAssertEqual(after, before, "nothing has to be said again")
     }
 
     func testOnTheWayThereNobodyHasToWait() async throws {

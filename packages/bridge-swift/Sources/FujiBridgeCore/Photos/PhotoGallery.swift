@@ -46,8 +46,9 @@ actor PhotoGallery {
     private(set) var known: [UInt32: MediaFile] = [:]
     /// The numbers of this connection, newest first, once it goes on for an earlier one: the camera may count anew.
     private var anew: [UInt32]?
-    /// How far a file has moved in the list since then.
+    /// How far a file has moved in the list since then. The files in front of them have come since.
     private var shift = 0
+    private var newer = 0
     /// Pictures that came with the description of their files and that nobody has asked for yet.
     private var pictures: [UInt32: Data] = [:]
     /// The camera hands out a file only after it was asked about that file, and an X-E5 fell silent for good when other
@@ -99,18 +100,37 @@ actor PhotoGallery {
         note("Photos: \(handles.count) files listed\(sizesAreTrue ? "" : ", sizes not certain")")
     }
 
-    /// Goes on where an earlier connection ended, with its list and what is known from it. New pictures appear with the next
-    /// opening. False if none of the newest files is there any more: then it is another card.
+    /// Goes on where an earlier connection ended, with its list and what is known from it. Pictures taken since then come in
+    /// front of it. False if none of the newest files is there any more: then it is another card.
     func goOn(from earlier: PhotoGallery) async throws -> Bool {
         let (list, files, pictures) = await (earlier.handles, earlier.known, earlier.pictures)
         guard !files.isEmpty else { return true }
-        anew = handles
-        shift = handles.count - list.count
+        let now = handles
+        anew = now
+        shift = now.count - list.count
         (handles, known, self.pictures) = (list, files, pictures)
         for handle in list.filter({ files[$0] != nil }).prefix(3) {
-            if try await turn.withLock({ try await self.announce(handle) }) != nil { return true }
+            guard try await turn.withLock({ try await self.announce(handle) }) != nil else { continue }
+            let place = list.firstIndex(of: handle) ?? 0
+            // Whatever was in front of this one is gone, or it would have been found. What is in front of it now is new.
+            newer = place + shift
+            shift = -place
+            handles = Self.numbers(for: now.prefix(newer), besides: list) + list
+            if newer > 0 { note("Photos: \(newer) new files") }
+            return true
         }
         return false
+    }
+
+    /// The camera may give a new file the number another one had before.
+    private static func numbers(for files: ArraySlice<UInt32>, besides list: [UInt32]) -> [UInt32] {
+        let taken = Set(list)
+        var free = max(list.max() ?? 0, files.max() ?? 0)
+        return files.map { number in
+            guard taken.contains(number) else { return number }
+            free += 1
+            return free
+        }
     }
 
     /// A copy under way ends here: nobody waits for the rest of a film.
@@ -120,15 +140,18 @@ actor PhotoGallery {
         await connection.close()
     }
 
-    /// Asked something every few seconds, the camera keeps its network open.
-    func keepAwake(after idle: Duration) async throws {
-        guard ContinuousClock.now - (await connection.lastAnswer) >= idle else { return }
-        try await turn.withLock {
-            // A file may have come in the meantime.
-            guard ContinuousClock.now - (await self.connection.lastAnswer) >= idle else { return }
-            _ = try await self.events()
+    /// Asked something every few seconds, the camera keeps its network open. Returns how long it can wait for the next word.
+    func keepAwake(after idle: Duration) async throws -> Duration {
+        if await silence >= idle {
+            try await turn.withLock {
+                // A file may have come in the meantime.
+                if await self.silence >= idle { _ = try await self.events() }
+            }
         }
+        return max(idle - (await silence), .milliseconds(100))
     }
+
+    private var silence: Duration { get async { ContinuousClock.now - (await connection.lastAnswer) } }
 
     private func waitForPermission(_ confirm: @Sendable () async -> Void) async throws {
         let end = ContinuousClock.now + timing.permission
@@ -341,14 +364,14 @@ actor PhotoGallery {
             return reply.isOK ? (handle, reply) : nil
         }
         guard let place = handles.firstIndex(of: handle) else { return nil }
-        let (file, middle) = (known[handle], place + shift)
+        let (file, middle) = (known[handle], place < newer ? place : place + shift)
         for distance in 0...(file == nil ? 0 : Self.farthest) {
             for index in distance == 0 ? [middle] : [middle - distance, middle + distance] where anew.indices.contains(index) {
                 let reply = try await ask(.getObjectInfo, [anew[index]])
                 guard reply.isOK, let info = PhotoInfo(reply.data) else { continue }
                 guard let file else { return (anew[index], reply) }
                 guard info.isSame(as: file) else { continue }
-                shift = index - place
+                if place >= newer { shift = index - place }
                 return (anew[index], reply)
             }
         }

@@ -14,6 +14,8 @@ final class BluetoothLink: NSObject, GattLink {
     private let peripheral: CBPeripheral
     /// Hears everything the camera reports by itself.
     private let heard: @Sendable (FujiCharacteristic, Data) -> Void
+    /// One line for the log, when a connection ends that nobody has ended from here.
+    private let note: @Sendable (String) -> Void
     private(set) var isHeld = false
     private var characteristics: [FujiCharacteristic: CBCharacteristic] = [:]
     private var servicesLeft = 0
@@ -26,10 +28,14 @@ final class BluetoothLink: NSObject, GattLink {
     private var reports: [FujiCharacteristic: [Data]] = [:]
     private var listeners: [FujiCharacteristic: Waiter<Data>] = [:]
 
-    init(central: CBCentralManager, peripheral: CBPeripheral, heard: @escaping @Sendable (FujiCharacteristic, Data) -> Void) {
+    init(
+        central: CBCentralManager, peripheral: CBPeripheral,
+        heard: @escaping @Sendable (FujiCharacteristic, Data) -> Void, note: @escaping @Sendable (String) -> Void
+    ) {
         self.central = central
         self.peripheral = peripheral
         self.heard = heard
+        self.note = note
         super.init()
         peripheral.delegate = self
     }
@@ -136,6 +142,7 @@ final class BluetoothLink: NSObject, GattLink {
     }
 
     func linkIsDown(_ error: (any Error)?) {
+        if let error { note("Bluetooth: \(characteristics.isEmpty ? "no connection" : "the connection has ended"), code \((error as NSError).code)") }
         isHeld = false
         characteristics = [:]
         let reason = error.map(Self.meaning)
@@ -203,8 +210,9 @@ final class BluetoothLink: NSObject, GattLink {
         }
         if let error = error as? CBError {
             switch error.code {
-            case .peerRemovedPairingInformation, .encryptionTimedOut: return .pairingLost
-            case .notConnected, .peripheralDisconnected, .connectionTimeout, .connectionFailed: return .closed
+            case .peerRemovedPairingInformation: return .pairingLost
+            // The camera was not ready yet. The next call finds it.
+            case .encryptionTimedOut, .notConnected, .peripheralDisconnected, .connectionTimeout, .connectionFailed: return .closed
             default: return .failed("Bluetooth-Fehler \(error.errorCode)")
             }
         }

@@ -19,14 +19,20 @@ public final class BluetoothCentral: NSObject, BluetoothRadio {
     /// no such thing.
     private let name: String?
     private let heard: @Sendable (FujiCharacteristic, Data) -> Void
+    private let note: @Sendable (String) -> Void
     private lazy var manager = CBCentralManager(delegate: self, queue: nil, options: options)
     private var links: [UUID: BluetoothLink] = [:]
     private var findings: [UUID: BluetoothFinding] = [:]
 
-    /// `heard` gets everything the camera reports by itself, over every connection.
-    public nonisolated init(restoredAs name: String? = nil, heard: @escaping @Sendable (FujiCharacteristic, Data) -> Void = { _, _ in }) {
+    /// `heard` gets everything the camera reports by itself, over every connection. `note` gets a line for the log when one
+    /// ends by itself.
+    public nonisolated init(
+        restoredAs name: String? = nil, heard: @escaping @Sendable (FujiCharacteristic, Data) -> Void = { _, _ in },
+        note: @escaping @Sendable (String) -> Void = { _ in }
+    ) {
         self.name = name
         self.heard = heard
+        self.note = note
         super.init()
     }
 
@@ -93,7 +99,7 @@ public final class BluetoothCentral: NSObject, BluetoothRadio {
         guard let uuid = UUID(uuidString: id) else { return nil }
         if let link = links[uuid] { return link }
         guard let peripheral = manager.retrievePeripherals(withIdentifiers: [uuid]).first else { return nil }
-        let link = BluetoothLink(central: manager, peripheral: peripheral, heard: heard)
+        let link = BluetoothLink(central: manager, peripheral: peripheral, heard: heard, note: note)
         links[uuid] = link
         return link
     }
@@ -113,7 +119,7 @@ extension BluetoothCentral: CBCentralManagerDelegate {
         nonisolated(unsafe) let peripherals = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral] ?? []
         MainActor.assumeIsolated {
             for peripheral in peripherals where links[peripheral.identifier] == nil {
-                let link = BluetoothLink(central: central, peripheral: peripheral, heard: heard)
+                let link = BluetoothLink(central: central, peripheral: peripheral, heard: heard, note: note)
                 link.takeOver()
                 links[peripheral.identifier] = link
             }

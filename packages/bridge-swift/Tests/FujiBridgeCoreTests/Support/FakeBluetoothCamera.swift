@@ -16,6 +16,8 @@ actor FakeBluetoothCamera: GattLink {
     /// How often the link drops right after the status came back, as after a first pairing.
     var dropsAfterPairing = 0
     var pairingLost = false
+    /// So many calls end as if the camera had forgotten this client.
+    var forgetsFor = 0
     var answersConnect = true
     /// Switched off: a call with a limit runs into it, one without waits until `comeIntoReach` or `close`.
     var isAway = false
@@ -60,6 +62,15 @@ actor FakeBluetoothCamera: GattLink {
     var refusesRaw = false
     /// Whether new pictures are to be sent, as last written.
     private(set) var sendsPictures = false
+    /// It says so when it is asked.
+    var showsOrder = true
+    /// What it says about its Wi-Fi when it is asked: closed 0x8000, going up 0x8002, open for its card 0x8001, open for new
+    /// pictures 0x8003, where it does not hear a launch. Nothing if it cannot be asked.
+    var accessPoint: UInt16? = 0x8000
+    /// A network from before closes after it was asked so often.
+    var closesAfterLooks = 0
+    /// What it reports about its Wi-Fi does not arrive.
+    var losesReports = false
     /// What it answers when somebody reads the state of its pictures. Nothing: that state can only be listened to.
     var imageState: UInt8?
     /// Gets every report, as the radio passes them on.
@@ -100,12 +111,19 @@ actor FakeBluetoothCamera: GattLink {
             guard limit == nil else { throw LinkError.timeout }
             try await withCheckedThrowingContinuation { caller = $0 }
         }
+        if forgetsFor > 0 {
+            forgetsFor -= 1
+            throw LinkError.pairingLost
+        }
         isOpen = true
         reports = [:]
     }
 
     /// Says something by itself.
-    func report(_ state: FujiCharacteristic, _ bytes: [UInt8]) { heard?(state, Data(bytes)) }
+    func report(_ state: FujiCharacteristic, _ bytes: [UInt8]) {
+        if state == .accessPointState, bytes.count == 2 { accessPoint = UInt16(bytes[0]) | UInt16(bytes[1]) << 8 }
+        heard?(state, Data(bytes))
+    }
 
     func comeIntoReach() {
         isAway = false
@@ -156,6 +174,14 @@ actor FakeBluetoothCamera: GattLink {
         case .networkName: return Data(networkName.utf8) + Data([0, 0])
         case .networkPassphrase: return Data(passphrase.utf8) + Data([0])
         case .rawOverNetwork: return Data([rawOverNetwork])
+        case .newPictures where showsOrder: return Data([sendsPictures ? 1 : 0, 0])
+        case .accessPointState:
+            guard let state = accessPoint else { throw LinkError.failed("nicht lesbar") }
+            if closesAfterLooks > 0 {
+                closesAfterLooks -= 1
+                if closesAfterLooks == 0 { accessPoint = 0x8000 }
+            }
+            return Self.bytes(of: state)
         case .imageState where imageState != nil: return Data([imageState ?? 0, 0])
         case .fileInformation:
             let size = UInt32(unpackedSize)
@@ -180,8 +206,10 @@ actor FakeBluetoothCamera: GattLink {
             rawOverNetwork = data.first ?? 0
         case .newPictures: sendsPictures = data.first == 1
         case .launch:
+            guard accessPoint != 0x8003 else { return }
             let states = networkReports.count > 1 ? networkReports.removeFirst() : networkReports.first ?? []
-            for state in states { reports[.accessPointState]?.append(Data([UInt8(state & 0xFF), UInt8(state >> 8)])) }
+            for state in states where !losesReports { reports[.accessPointState]?.append(Self.bytes(of: state)) }
+            if accessPoint != nil, let last = states.last { accessPoint = last }
         case .backupRequest: request(.backupState, uploading: false)
         case .restoreRequest: request(.restoreState, uploading: true)
         case .chunkSize: pieceSize = data.enumerated().reduce(0) { $0 | Int($1.element) << ($1.offset * 8) }
@@ -199,6 +227,8 @@ actor FakeBluetoothCamera: GattLink {
         default: break
         }
     }
+
+    private static func bytes(of state: UInt16) -> Data { Data([UInt8(state & 0xFF), UInt8(state >> 8)]) }
 
     private func requireLink() throws {
         guard isOpen else { throw LinkError.closed }
@@ -225,19 +255,22 @@ actor FakeBluetoothCamera: GattLink {
         Data([UInt8(sequence % 256), UInt8(sequence / 256), UInt8(content.count % 256), UInt8(content.count / 256), 0, 0] + content)
     }
 
-    /// The download as pieces of 120 bytes.
+    /// The download as pieces of the size asked for.
     private func cut() {
         let bytes = [UInt8](file)
         var sum = Self.sum(file)
         if damagesSum { sum[0] ^= 1 }
         pieces = []
         var start = 0
-        while bytes.count - start > 120 {
-            if skipsPiece != start / 120 { pieces.append(Self.piece(start / 120 + firstPiece, Array(bytes[start..<(start + 120)]))) }
-            start += 120
+        while bytes.count - start > pieceSize {
+            let number = start / pieceSize
+            if skipsPiece != number { pieces.append(Self.piece(number + firstPiece, Array(bytes[start..<(start + pieceSize)]))) }
+            start += pieceSize
         }
         if sendsSumAlone {
-            pieces.append(Self.piece(start / 120 + firstPiece, Array(bytes[start...])))
+            // An X-E5 takes what is left over as the last piece, and nothing is left of a whole number of pieces.
+            let left = bytes.count % pieceSize == 0 ? [] : Array(bytes[start...])
+            pieces.append(Self.piece(start / pieceSize + firstPiece, left))
             start = bytes.count
         }
         pieces.append(Self.piece(0xFFFF, Array(bytes[start...]) + sum))

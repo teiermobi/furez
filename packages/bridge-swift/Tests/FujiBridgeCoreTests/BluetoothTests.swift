@@ -208,6 +208,30 @@ final class BluetoothTests: XCTestCase {
         XCTAssertEqual(kind, "BLUETOOTH_OFF")
     }
 
+    /// Four times on the first day with a camera that was there all the time: the next call was always answered.
+    func testACameraThatSeemsToHaveForgottenThisDeviceIsCalledAgain() async throws {
+        let camera = FakeBluetoothCamera(file: Self.wire(300))
+        let subject = session(camera)
+        await camera.configure { $0.forgetsFor = 2 }
+        _ = try await subject.connect(to: Self.id)
+        await subject.disconnect()
+        await camera.configure { $0.forgetsFor = 3 }
+        _ = try await subject.call(Self.id)
+        let state = await subject.state()
+        XCTAssertEqual(state.camera?.model, "X-E5")
+    }
+
+    /// The page and the background may call at the same time.
+    func testASecondCallKeepsTheConnectionOfTheFirst() async throws {
+        let camera = FakeBluetoothCamera(file: Self.wire(300))
+        let subject = session(camera)
+        async let first = subject.call(Self.id)
+        async let second = subject.call(Self.id)
+        _ = try await (first, second)
+        let opens = await camera.opens
+        XCTAssertEqual(opens, 1)
+    }
+
     func testACallGivesUpWhereWaitingWouldNotHelp() async {
         for (expected, power, lost) in [("BLUETOOTH_OFF", BluetoothPower.off, false), ("PAIRING_FAILED", .on, true)] {
             let camera = FakeBluetoothCamera(file: Self.wire(300))
@@ -239,6 +263,21 @@ final class BluetoothTests: XCTestCase {
             XCTAssertEqual(file, BluetoothFile(wire: Self.wire(size), size: 70_524))
             let result = await camera.result
             XCTAssertEqual(result, Data([3, 0]))
+        }
+    }
+
+    /// An X-E5 sends nothing in place of the last piece when the file is a whole number of pieces long (read in its
+    /// firmware, seen twice in a row on 1 January 2027 with 1800 bytes): cut another way the same file comes whole.
+    func testAFileThatIsAWholeNumberOfPiecesLongComesWhole() async throws {
+        for size in [1_680, 1_800, 1_785] {
+            let camera = FakeBluetoothCamera(file: Self.wire(size))
+            await camera.configure { $0.paddedTo = 248; $0.sendsSumAlone = true }
+            let subject = session(camera)
+            _ = try await subject.connect(to: Self.id)
+            let file = try await subject.backup()
+            XCTAssertEqual(file.wire, Self.wire(size))
+            let last = await camera.pieceSize
+            XCTAssertEqual(last, size % 120 == 0 ? 119 : 120)
         }
     }
 

@@ -34,15 +34,27 @@ struct SettingsTransfer: Sendable {
 
     let link: any GattLink
     let patience: Duration
+    /// What the camera needs between two files.
+    let pause: Duration
     /// Lengths and counts only, never what is in the file.
     let note: @Sendable (String) -> Void
 
     func download() async throws -> BluetoothFile {
         do {
-            return try await receive()
+            return try await receive(in: TransferFrames.pieceSize)
+        } catch is ChunkAssembler.EmptyPiece {
+            note("Bluetooth backup: the last piece came empty, once more in pieces of \(TransferFrames.otherPieceSize)")
+            try await link.write(Outcome.cancelled, to: .transferResult)
+            try await Task.sleep(for: pause)
         } catch {
             try? await link.write(Outcome.failed, to: .transferResult)
             throw Self.readable(error)
+        }
+        do {
+            return try await receive(in: TransferFrames.otherPieceSize)
+        } catch {
+            try? await link.write(Outcome.failed, to: .transferResult)
+            throw error is ChunkAssembler.EmptyPiece ? BridgeError.transferFailed("letztes Stück leer") : Self.readable(error)
         }
     }
 
@@ -82,11 +94,11 @@ struct SettingsTransfer: Sendable {
         }
     }
 
-    private func receive() async throws -> BluetoothFile {
-        try await prepare(request: .backupRequest, state: .backupState, pieceSize: TransferFrames.pieceSize)
+    private func receive(in pieceSize: Int) async throws -> BluetoothFile {
+        try await prepare(request: .backupRequest, state: .backupState, pieceSize: pieceSize)
         var assembler = ChunkAssembler()
         do {
-            for _ in 0..<(TransferFrames.largestFile / TransferFrames.pieceSize) {
+            for _ in 0..<(TransferFrames.largestFile / pieceSize) {
                 switch try await state() {
                 case State.started, State.running:
                     try assembler.add(try await link.read(.chunk))

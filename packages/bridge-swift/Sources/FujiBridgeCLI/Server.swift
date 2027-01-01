@@ -17,7 +17,7 @@ struct Server {
         Task { for await line in newsStream { await output.write(line) } }
         // The app may already be gone while the Mac is still on its way back from the camera's network.
         let note: @Sendable (String) -> Void = { try? FileHandle.standardError.write(contentsOf: Data(($0 + "\n").utf8)) }
-        let bluetooth = BluetoothSession(radio: BluetoothCentral(), note: note)
+        let bluetooth = BluetoothSession(radio: BluetoothCentral(note: note), note: note)
         let photos = PhotoSession(
             bluetooth: bluetooth,
             access: MacNetwork(note: note),
