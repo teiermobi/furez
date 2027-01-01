@@ -993,6 +993,8 @@ final class Tour: XCTestCase {
   /// The app starts with the real camera. Nothing touches Bluetooth, and so nothing asks for it, before someone looks for
   /// a camera.
   func testNoBluetooth() {
+    // The mark of the start takes a tap that comes too early.
+    settle(1.5)
     find(say("Einstellungen", "Settings")).tap()
     let simulated = app.switches[say("Simulierte Kamera", "Simulated camera")].firstMatch
     XCTAssertTrue(simulated.waitForExistence(timeout: 8))
