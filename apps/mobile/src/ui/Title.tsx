@@ -2,11 +2,14 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'reac
 import { StyleSheet, TextInput, useWindowDimensions, View, type TextInputInstance } from 'react-native';
 import { useStrings } from '../state/library';
 import { fitting, TITLE } from './layout';
-import { COLOR, FADE_MS, FONT, MARGIN, ON_PHOTO, useAccent } from './theme';
+import { Mark } from './Press';
+import { COLOR, FADE_MS, FONT, MARGIN, useAccent } from './theme';
 
 const LONGEST_NAME = 60;
 const LEAST = 22;
 const WIDE_LETTER = 0.62;
+/** The mark, and the air behind it: as on the first page. */
+const INDENT = 14;
 
 export interface TitleInstance {
   write: () => void;
@@ -55,10 +58,13 @@ export function Title({
     };
   }, [fresh]);
   const shown = text ?? name;
-  const room = width - 2 * MARGIN;
+  const room = width - 2 * MARGIN - INDENT;
   const fontSize = fitting(shown || t.recipe.untitled, room, letters, LEAST);
   return (
     <View style={[styles.place, { top }]} pointerEvents="box-none">
+      <View style={styles.mark} pointerEvents="none">
+        <Mark height={32} />
+      </View>
       <TextInput
         ref={input}
         value={shown}
@@ -103,9 +109,16 @@ export function Title({
 }
 
 const styles = StyleSheet.create({
-  place: { position: 'absolute', left: MARGIN, right: MARGIN, height: TITLE, alignItems: 'flex-start' },
+  place: {
+    position: 'absolute',
+    left: MARGIN,
+    right: MARGIN,
+    height: TITLE,
+    paddingLeft: INDENT,
+    alignItems: 'flex-start',
+  },
+  mark: { position: 'absolute', left: 0, top: 0, bottom: 0, justifyContent: 'center' },
   title: {
-    ...ON_PHOTO,
     height: TITLE,
     paddingVertical: 0,
     fontFamily: FONT.regular,

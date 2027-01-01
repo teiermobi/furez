@@ -7,6 +7,7 @@ import {
   WHITE_BALANCE_NAMES,
   type FilmSimulation,
 } from '@frs/domain';
+import type { RowId } from '../core/describe';
 
 /** Every text of the app in German. English in en.ts has the same shape; a test holds the two together. */
 export const de = {
@@ -104,6 +105,15 @@ export const de = {
     byKelvin: 'Kelvin',
     byPriority: (strength: string) => `Priorität ${strength}`,
     shiftName: 'WB-Verschiebung',
+    /** Where a name stands side by side with others. */
+    short: {
+      grain: 'Körnung',
+      colorChrome: 'Color Chrome',
+      colorChromeBlue: 'Chrome Blau',
+      shift: 'Verschiebung',
+      tint: 'Tönung',
+      noiseReduction: 'Rauschen',
+    } as Partial<Record<RowId, string>>,
     shift: (red: string, blue: string) => `R ${red}  B ${blue}`,
     /** The ends of the two planes: left, right, top, bottom. */
     ends: {

@@ -17,16 +17,30 @@ import { firmTick, prepareTicks, tick } from '../../modules/dial-touch';
 import type { Plane } from '../core/controls';
 import { useStrings } from '../state/library';
 import { Press } from './Press';
-import { COLOR, TARGET, useAccent } from './theme';
+import { COLOR, CORNER, TARGET, useAccent } from './theme';
 import { Txt } from './Txt';
 
 const POINT = 15;
 /** Between the end of an axis and its name. */
 const AIR = 8;
 /** A name above and below, and its air. The button around it reaches a little into the field. */
-const NAME = 34;
-/** The names to the sides. */
-const SIDE = 46;
+const NAME = 42;
+/** The names to the sides, and their air. */
+const SIDE = 54;
+/** From a name to the edge of the surface. */
+const EDGE = 10;
+/** Each side of the field has a breath of the colour it leads to: left, right, top, bottom. */
+const BREATH = {
+  shift: ['64,142,150', '186,62,50', '66,104,186', '200,160,58'],
+  tint: ['74,112,176', '204,124,52', '84,146,84', '170,74,150'],
+} as const;
+const breath = (id: Plane['id']): string =>
+  (['to right', 'to left', 'to bottom', 'to top'] as const)
+    .map(
+      (way, at) =>
+        `linear-gradient(${way}, rgba(${BREATH[id][at] ?? ''},0.3) 0%, rgba(${BREATH[id][at] ?? ''},0) 46%)`,
+    )
+    .join(', ');
 /** A finger goes at least so far for one step, however small the field is. */
 const LEAST = 11;
 const GLIDE_MS = 90;
@@ -141,7 +155,7 @@ export function PlaneField({
     >
       <Txt
         allowFontScaling={false}
-        color={COLOR.dim}
+        color={COLOR.plain}
         style={{ fontSize: 16 * letters, lineHeight: 21 * letters }}
       >
         {text}
@@ -151,6 +165,7 @@ export function PlaneField({
   const [middle, centre] = [width / 2, height / 2];
   return (
     <View style={{ width, height }}>
+      <View style={[styles.breath, { experimental_backgroundImage: breath(id) }]} pointerEvents="none" />
       <GestureDetector gesture={gesture}>
         <View collapsable={false} style={StyleSheet.absoluteFill}>
           <View
@@ -178,14 +193,14 @@ export function PlaneField({
       {end(top, 0, 1, {
         left: middle - SIDE,
         width: 2 * SIDE,
-        top: 0,
+        top: EDGE,
         justifyContent: 'flex-start',
         alignItems: 'center',
       })}
       {end(bottom, 0, -1, {
         left: middle - SIDE,
         width: 2 * SIDE,
-        bottom: 0,
+        bottom: EDGE,
         justifyContent: 'flex-end',
         alignItems: 'center',
       })}
@@ -194,7 +209,13 @@ export function PlaneField({
 }
 
 const styles = StyleSheet.create({
-  line: { position: 'absolute', backgroundColor: COLOR.lineStrong },
+  breath: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: CORNER.bar,
+    borderCurve: 'continuous',
+    overflow: 'hidden',
+  },
+  line: { position: 'absolute', backgroundColor: COLOR.dim, opacity: 0.5 },
   end: { position: 'absolute', height: TARGET, justifyContent: 'center' },
   point: { position: 'absolute', width: POINT, height: POINT, borderRadius: POINT / 2 },
 });

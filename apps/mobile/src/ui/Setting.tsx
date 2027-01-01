@@ -13,9 +13,10 @@ import {
 } from '../core/controls';
 import { useStrings } from '../state/library';
 import { Choices } from './Choices';
-import { fitting, scaleSize, type RecipeLayout, type Single } from './layout';
+import { CARD_MARGIN, fitting, type RecipeLayout, type Single } from './layout';
 import { Level } from './Level';
 import { PlaneField } from './PlaneField';
+import { Surface } from './Surface';
 import { COLOR, FADE_MS, MARGIN, SOFT, useAccent } from './theme';
 import { Txt } from './Txt';
 
@@ -32,7 +33,7 @@ export function Setting({
   heading,
   control,
   settings,
-  layout: { small, grown, photo },
+  layout: { small, grown, width: page, overview },
   single,
   hands: { show, set },
 }: {
@@ -45,7 +46,7 @@ export function Setting({
 }) {
   const accent = useAccent();
   const t = useStrings();
-  const width = photo.width - 2 * MARGIN;
+  const width = page - 2 * MARGIN;
   /** The point under the finger. */
   const [point, setPoint] = useState<{ x: number; y: number }>();
 
@@ -65,11 +66,11 @@ export function Setting({
     />
   );
   const field = (plane: Plane) => (
-    <View style={styles.field}>
+    <Surface style={{ height: single.row }}>
       <PlaneField
         key={plane.id}
         plane={plane}
-        width={photo.width}
+        width={page - 2 * CARD_MARGIN}
         height={single.row}
         letters={Math.min(1.2, grown)}
         onMove={(x, y) => {
@@ -82,7 +83,7 @@ export function Setting({
             set(withPoint(settings, plane.id, x, y), shown ? { shown } : { joined: plane.id });
         }}
       />
-    </View>
+    </Surface>
   );
   const height = single.bottom - single.top;
   return (
@@ -91,7 +92,7 @@ export function Setting({
       alwaysBounceVertical={false}
       indicatorStyle="white"
       style={{ height }}
-      contentContainerStyle={[styles.all, single.scrolls && styles.more]}
+      contentContainerStyle={single.scrolls && styles.more}
     >
       <View style={[styles.head, { height: single.head }]}>
         <View ref={heading} accessible accessibilityRole="header" accessibilityLabel={control.label}>
@@ -116,14 +117,17 @@ export function Setting({
           </Txt>
         )}
       </View>
-      {control.kind === 'number' && level(control.scaled)}
+      {control.kind === 'number' && (
+        <Surface style={[styles.level, { paddingVertical: single.air }]}>{level(control.scaled)}</Surface>
+      )}
       {control.kind === 'plane' && field(control)}
       {control.kind === 'words' && (
         <>
           <Choices
             columns={control.columns}
             chosen={control.chosen}
-            width={width}
+            width={page - 2 * CARD_MARGIN}
+            air={single.air}
             row={single.row}
             letters={grown}
             onChoose={(choice) => {
@@ -134,9 +138,15 @@ export function Setting({
             <Animated.View
               entering={FadeIn.duration(FADE_MS)}
               exiting={FadeOut.duration(FADE_MS)}
-              style={{ paddingTop: scaleSize(small).gap }}
+              style={{ paddingTop: overview.gap }}
             >
-              {level(control.scaled)}
+              {single.under > 0 ? (
+                <Surface style={[styles.level, { paddingVertical: single.under }]}>
+                  {level(control.scaled)}
+                </Surface>
+              ) : (
+                <View style={styles.bare}>{level(control.scaled)}</View>
+              )}
             </Animated.View>
           )}
         </>
@@ -146,10 +156,15 @@ export function Setting({
 }
 
 const styles = StyleSheet.create({
-  all: { paddingHorizontal: MARGIN },
   more: { paddingBottom: SOFT },
-  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 14 },
+  head: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 14,
+    paddingHorizontal: MARGIN,
+  },
   heading: { lineHeight: 32, letterSpacing: -0.2 },
-  // As wide as the screen, so that the names at the sides have their room.
-  field: { marginHorizontal: -MARGIN },
+  level: { paddingHorizontal: MARGIN - CARD_MARGIN - StyleSheet.hairlineWidth },
+  bare: { paddingHorizontal: MARGIN },
 });

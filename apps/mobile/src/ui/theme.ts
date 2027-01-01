@@ -12,6 +12,8 @@ export const COLOR = {
   line: '#35312a',
   lineStrong: '#5a554d',
   raised: '#100f0d',
+  /** What is chosen on a surface. */
+  pill: '#2a2722',
   warn: '#e8825c',
 } as const;
 

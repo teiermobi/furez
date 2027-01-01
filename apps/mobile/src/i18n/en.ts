@@ -139,6 +139,14 @@ export const en: Strings = {
     byKelvin: 'Kelvin',
     byPriority: (strength) => `Priority ${strength}`,
     shiftName: 'WB shift',
+    short: {
+      grain: 'Grain',
+      colorChrome: 'Color Chrome',
+      colorChromeBlue: 'Chrome Blue',
+      shift: 'WB shift',
+      tint: 'Tint',
+      noiseReduction: 'Noise',
+    },
     shift: (red, blue) => `R ${red}  B ${blue}`,
     ends: {
       shift: ['Cyan', 'Red', 'Blue', 'Yellow'],

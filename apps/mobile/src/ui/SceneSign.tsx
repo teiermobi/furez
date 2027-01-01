@@ -8,37 +8,32 @@ import { Txt } from './Txt';
 
 const DOT = 5;
 const FAINT = 0.5;
+/** From the dots, in the line with the signs, to the words on the photo. */
+const DOWN = 42;
 /** For the shadow around the words. */
 const ROOM = 40;
 
 /**
- * Which scene is seen: a row of dots, and its name for a moment. Both follow the finger. A hint takes the place of the
- * name, once.
+ * Which scene is seen: a row of dots, and under it, on the photo, its name for a moment. Both follow the finger. A hint
+ * takes the place of the name, once.
  */
 export function SceneSign({
   stage: { ids, centre, turn, told },
   plain,
   hint,
-  always = false,
-  below = false,
 }: {
   stage: Stage;
   /** 1 while the photo is shown without the recipe. */
   plain?: SharedValue<number>;
   hint?: string | undefined;
-  /** The dots stay. Otherwise they come and go with the name. */
-  always?: boolean;
-  /** The name stands under the dots. */
-  below?: boolean;
 }) {
   const t = useStrings();
-  const dots = useAnimatedStyle(() => ({ opacity: always || hint !== undefined ? 1 : told.value }));
   const without = useAnimatedStyle(() => ({ opacity: plain?.value ?? 0 }));
   // A name that has something to say goes first.
   const hinting = useAnimatedStyle(() => ({ opacity: (1 - told.value) * (1 - (plain?.value ?? 0)) }));
   return (
     <View
-      style={[styles.sign, below && styles.below]}
+      style={styles.sign}
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
@@ -71,11 +66,11 @@ export function SceneSign({
           </Animated.View>
         )}
       </View>
-      <Animated.View style={[styles.dots, dots]}>
+      <View style={styles.dots}>
         {ids.map((id, index) => (
           <Dot key={id} index={index} count={ids.length} centre={centre} turn={turn} />
         ))}
-      </Animated.View>
+      </View>
     </View>
   );
 }
@@ -137,8 +132,7 @@ function Dot({ index, count, centre, turn }: Place) {
 }
 
 const styles = StyleSheet.create({
-  sign: { alignItems: 'center', gap: 12 },
-  below: { flexDirection: 'column-reverse' },
+  sign: { flexDirection: 'column-reverse', alignItems: 'center', gap: DOWN },
   words: { height: 26, alignSelf: 'stretch' },
   word: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   // A shadow ends where its letters' box does: without room around them it would be cut to a dark plate.
@@ -163,10 +157,5 @@ const styles = StyleSheet.create({
     height: DOT,
     borderRadius: DOT / 2,
     backgroundColor: COLOR.chalk,
-    // The same help as for writing on a photo.
-    shadowColor: COLOR.black,
-    shadowOpacity: 0.8,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 0 },
   },
 });

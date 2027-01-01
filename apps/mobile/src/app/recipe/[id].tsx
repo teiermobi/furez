@@ -59,9 +59,6 @@ import { useOneSetting } from '../../ui/useOneSetting';
 const RECIPE_TYPE = 'io.github.teiermobi.furez.recipe';
 /** Changes of one number that follow each other this fast (ms) are taken back together. */
 const JOINED_MS = 1500;
-/** How far everything else steps back while the name is written. */
-const UNDER_KEYS = 0.55;
-const GROUND = 150;
 /** The way back stays, also from a new recipe nobody wants after all. */
 const HEAD_UNDER_KEYS = 0.4;
 
@@ -91,8 +88,8 @@ function Editor({ recipe }: { recipe: Recipe }) {
   const grown = Math.min(LARGEST_TEXT, window.fontScale);
   const still = useReducedMotion();
   const layout = useMemo(
-    () => recipeLayout({ width: window.width, height: window.height }, foot, { grown, still }),
-    [window.width, window.height, foot, grown, still],
+    () => recipeLayout({ width: window.width, height: window.height }, { head, foot }, { grown, still }),
+    [window.width, window.height, head, foot, grown, still],
   );
   const [before] = useState<State>(recipe);
   /** Nobody has seen it yet: it begins with its name. */
@@ -217,7 +214,6 @@ function Editor({ recipe }: { recipe: Recipe }) {
   }, [reach, tall, part]);
   const least = layout.overview.photo;
   const seen = useDerivedValue(() => interpolate(part.value, [0, 1], [least, tall.value]), [least]);
-  const page = useAnimatedStyle(() => ({ transform: [{ translateY: seen.value }] }));
   const all = useAnimatedStyle(() => ({ opacity: interpolate(part.value, [0, 0.5], [1, 0], 'clamp') }));
   const alone = useAnimatedStyle(() => ({ opacity: interpolate(part.value, [0.5, 1], [0, 1], 'clamp') }));
 
@@ -277,34 +273,28 @@ function Editor({ recipe }: { recipe: Recipe }) {
         looks={looks}
         size={layout.photo}
         stage={stage}
-        top={head}
+        head={head}
         seen={seen}
         typed={typed}
         listens={!writing}
         label={t.recipe.preview(name)}
         onTap={close}
-      >
-        <Shade typed={typed} />
-        {writing && <Pressable accessible={false} onPress={endWriting} style={StyleSheet.absoluteFill} />}
-        <Part seen={all} rests={on} style={StyleSheet.absoluteFill}>
-          <View style={[styles.whole, styles.ground, { top: least - GROUND }]} pointerEvents="none" />
-          <Title
-            ref={title}
-            name={name}
-            fresh={fresh}
-            top={layout.overview.title}
-            letters={(layout.small ? 30 : 34) * Math.min(LARGEST_DIAL_TEXT, grown)}
-            onWrite={write}
-            onBegin={remember}
-            onName={(next) => {
-              put({ name: next });
-            }}
-          />
-        </Part>
-      </ScenePhoto>
-
-      {/* The black of the page moves up and down over the photo; nothing on it moves. */}
-      <Animated.View style={[styles.whole, styles.black, { height: window.height }, page]} />
+      />
+      {writing && <Pressable accessible={false} onPress={endWriting} style={StyleSheet.absoluteFill} />}
+      <Part seen={all} rests={on} style={StyleSheet.absoluteFill}>
+        <Title
+          ref={title}
+          name={name}
+          fresh={fresh}
+          top={layout.overview.title}
+          letters={(layout.small ? 30 : 34) * Math.min(LARGEST_DIAL_TEXT, grown)}
+          onWrite={write}
+          onBegin={remember}
+          onName={(next) => {
+            put({ name: next });
+          }}
+        />
+      </Part>
 
       <Quiet typed={typed} fades={HEAD_UNDER_KEYS} style={[styles.whole, { top: 0 }]}>
         <Head
@@ -330,7 +320,7 @@ function Editor({ recipe }: { recipe: Recipe }) {
 
       <Quiet typed={typed} rests={writing} style={StyleSheet.absoluteFill}>
         <Part seen={all} rests={on} style={[styles.whole, { top: layout.overview.top }]}>
-          <Overview controls={controls} layout={layout} last={last} onOpen={open} />
+          <Overview controls={controls} settings={settings} layout={layout} last={last} onOpen={open} />
         </Part>
         <Part seen={all} rests={on} style={[styles.button, { top: layout.button }]}>
           <Button label={t.recipe.toCamera} onPress={() => void toCamera()} />
@@ -354,14 +344,6 @@ function Editor({ recipe }: { recipe: Recipe }) {
       </Quiet>
 
       {on ? <Edge gesture={one.back} top={head} /> : <BackEdge onBack={goBack} top={head} />}
-
-      {writing && (
-        <Pressable
-          accessible={false}
-          onPress={endWriting}
-          style={[styles.whole, { top: layout.overview.top, bottom: 0 }]}
-        />
-      )}
 
       <Sheet
         open={sheet}
@@ -451,22 +433,8 @@ function Quiet({
   );
 }
 
-/** Over the photo, under the name, while it is written. */
-function Shade({ typed }: { typed: SharedValue<number> }) {
-  const seen = useAnimatedStyle(() => ({ opacity: UNDER_KEYS * typed.value }));
-  return <Animated.View style={[StyleSheet.absoluteFill, styles.shade, seen]} pointerEvents="none" />;
-}
-
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: COLOR.black },
   whole: { position: 'absolute', left: 0, right: 0 },
-  shade: { backgroundColor: COLOR.black },
-  black: { top: 0, backgroundColor: COLOR.black },
-  // Lets the photo go out under the name.
-  ground: {
-    height: GROUND,
-    experimental_backgroundImage:
-      'linear-gradient(rgba(0,0,0,0) 0%, rgba(0,0,0,0.14) 25%, rgba(0,0,0,0.4) 52%, rgba(0,0,0,0.7) 80%, rgba(0,0,0,0.8) 100%)',
-  },
   button: { position: 'absolute', left: MARGIN, right: MARGIN, height: BUTTON },
 });

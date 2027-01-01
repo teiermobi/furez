@@ -1,7 +1,6 @@
 import { File } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { launchImageLibraryAsync } from 'expo-image-picker';
-import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { GestureDetector, useCompetingGestures, useLongPressGesture } from 'react-native-gesture-handler';
 import Animated, {
@@ -20,10 +19,9 @@ import type { Size } from '../look/photos';
 import { useDotsTap, useSceneStep, useSceneSwipe, type Stage } from '../look/stage';
 import { ownPhoto, tell, useApp, useStrings } from '../state/library';
 import { Icon } from './Icon';
-import { TITLE } from './layout';
+import { CARD_MARGIN, photoTop } from './layout';
 import { Press } from './Press';
 import { SceneSign } from './SceneSign';
-import { Sky } from './Sky';
 import { COLOR, CORNER, LARGEST_DIAL_TEXT, TARGET, useAccent } from './theme';
 import { Txt } from './Txt';
 import { useHint } from './useHint';
@@ -52,38 +50,32 @@ export async function chooseOwn(t: Strings): Promise<void> {
 
 /**
  * What a recipe does: sideways on another scene, and as long as a finger rests on it, without the recipe. The last scene
- * is the person's own. The photo runs up behind the time and goes out in the black of the page; what lies on it comes
- * as children.
+ * is the person's own. The photo lies on the page as on the first one, round and with nothing written on it that stays.
  */
 export function ScenePhoto({
   looks,
   size,
   stage,
-  top,
+  head,
   seen,
   typed,
   listens,
   label,
   onTap,
-  clean = false,
-  children,
 }: {
   looks: Looks;
   size: Size;
   stage: Stage;
-  /** Where the line with the signs begins; the dots of the scenes stand in it. */
-  top: number;
-  /** So much of its height is seen. Below that the page begins. */
+  /** Where the line with the signs begins; the dots of the scenes stand in it, and the photo begins under it. */
+  head: number;
+  /** Where the photo ends on the page: `size` is how tall it is at most. */
   seen: SharedValue<number>;
-  /** 1 while the name is written: then the signs step back. */
+  /** 1 while the name is written: then the photo and the signs step back. */
   typed: SharedValue<number>;
   listens: boolean;
   label: string;
   /** A tap on nothing in particular. */
   onTap: () => void;
-  /** It ends with a round edge, and does not go out in the black of the page. */
-  clean?: boolean;
-  children?: ReactNode;
 }) {
   const t = useStrings();
   const step = useSceneStep(stage);
@@ -112,20 +104,24 @@ export function ScenePhoto({
         plain.value = withTiming(0, { duration: PLAIN_MS, reduceMotion: ReduceMotion.Never });
     },
   });
-  const dots = useDotsTap(stage, size.width, { from: top, to: top + TARGET }, onTap);
+  const page = size.width + 2 * CARD_MARGIN;
+  const dots = useDotsTap(stage, page, { from: head, to: head + TARGET }, onTap);
   const gesture = useCompetingGestures(pan, press, dots);
 
-  // Where less of it is seen it goes up a little, so that what matters stays in the middle.
-  const high = useAnimatedStyle(() => ({
-    transform: [{ translateY: (seen.value - size.height) * UP }],
-  }));
-  const edge = useAnimatedStyle(() => ({ transform: [{ translateY: seen.value - GROUND }] }));
+  // Two round frames on top of each other: one stays where the photo begins, the other goes up to where it ends. So every
+  // corner is round at any height, and nothing has to be measured again while it moves.
+  const top = photoTop(head);
+  const end = top + size.height;
+  const lifted = useAnimatedStyle(() => ({ transform: [{ translateY: seen.value - end }] }));
+  // Where less of it is seen the photo goes up a little, so that what matters stays in the middle.
+  const back = useAnimatedStyle(() => ({ transform: [{ translateY: (end - seen.value) * (1 - UP) }] }));
+  const shade = useAnimatedStyle(() => ({ opacity: UNDER_KEYS * typed.value }));
   const scene = stage.ids[stage.at];
   return (
     <GestureDetector gesture={gesture}>
-      <View style={[size, clean && styles.clean]} collapsable={false}>
-        <Animated.View
-          style={high}
+      <View style={{ width: page, height: end }} collapsable={false}>
+        <View
+          style={[styles.card, size, { top }]}
           accessible
           accessibilityRole="adjustable"
           accessibilityLabel={label}
@@ -135,23 +131,30 @@ export function ScenePhoto({
             step(actionName === 'increment' ? 1 : -1);
           }}
         >
-          <LookPhoto looks={looks} size={size} stage={stage} plain={plain} />
-        </Animated.View>
+          <Animated.View style={[styles.round, size, lifted]}>
+            <Animated.View style={back}>
+              <LookPhoto looks={looks} size={size} stage={stage} plain={plain} />
+            </Animated.View>
+            <Animated.View style={[StyleSheet.absoluteFill, styles.shade, shade]} pointerEvents="none" />
+          </Animated.View>
+        </View>
         {!own && place >= 0 && (
-          <Empty stage={stage} index={place} here={here} seen={seen} onPress={() => void chooseOwn(t)} />
+          <Empty
+            stage={stage}
+            index={place}
+            here={here}
+            top={top}
+            seen={seen}
+            onPress={() => void chooseOwn(t)}
+          />
         )}
-        <Sky top={top} />
-        {!clean && <Animated.View style={[styles.veil, styles.ground, edge]} pointerEvents="none" />}
-        <Animated.View style={[styles.sign, { top: top + DOTS }, quiet]} pointerEvents="none">
+        <Animated.View style={[styles.sign, { top: head + DOTS }, quiet]} pointerEvents="none">
           <SceneSign
-            always
-            below
             stage={stage}
             plain={plain}
             hint={swipe.shown ? t.recipe.swipe : hold.shown ? t.recipe.hold : undefined}
           />
         </Animated.View>
-        {children}
       </View>
     </GestureDetector>
   );
@@ -162,23 +165,25 @@ function Empty({
   stage: { ids, centre, turn },
   index,
   here,
-  seen: height,
+  top,
+  seen: end,
   onPress,
 }: {
   stage: Stage;
   index: number;
   here: boolean;
+  top: number;
   seen: SharedValue<number>;
   onPress: () => void;
 }) {
   const t = useStrings();
   const accent = useAccent();
   const count = ids.length;
-  const room = useAnimatedStyle(() => ({ height: height.value }));
+  const room = useAnimatedStyle(() => ({ height: end.value - top }));
   const seen = useAnimatedStyle(() => ({ opacity: nearness(index, centre.value, turn.value, count) }));
   return (
     <Animated.View
-      style={[styles.veil, styles.empty, seen, room]}
+      style={[styles.card, styles.empty, { top }, seen, room]}
       pointerEvents={here ? 'auto' : 'none'}
       accessibilityElementsHidden={!here}
       importantForAccessibility={here ? 'auto' : 'no-hide-descendants'}
@@ -195,26 +200,23 @@ function Empty({
 
 /** The dots stand in the middle of the line with the signs. */
 const DOTS = TARGET / 2 - 4.5;
-/** The photo goes out in the black of the page over so many points. */
-const GROUND = 72;
+/** How far the photo steps back while the name is written. */
+const UNDER_KEYS = 0.55;
 /** This part of what is not seen is missing above, the rest below. */
 const UP = 0.45;
 
 const styles = StyleSheet.create({
-  clean: {
+  round: { overflow: 'hidden', borderRadius: CORNER.photo, borderCurve: 'continuous' },
+  card: {
+    position: 'absolute',
+    left: CARD_MARGIN,
+    right: CARD_MARGIN,
     overflow: 'hidden',
-    borderBottomLeftRadius: CORNER.photo,
-    borderBottomRightRadius: CORNER.photo,
+    borderRadius: CORNER.photo,
     borderCurve: 'continuous',
   },
+  shade: { backgroundColor: COLOR.black },
   sign: { position: 'absolute', left: 0, right: 0 },
-  veil: { position: 'absolute', left: 0, right: 0 },
-  ground: {
-    top: 0,
-    height: GROUND + 1,
-    experimental_backgroundImage:
-      'linear-gradient(rgba(0,0,0,0) 0%, rgba(0,0,0,0.16) 25%, rgba(0,0,0,0.5) 52%, rgba(0,0,0,0.85) 78%, #000 100%)',
-  },
-  empty: { top: 0, paddingTop: TARGET, paddingBottom: TITLE, backgroundColor: COLOR.raised },
+  empty: { backgroundColor: COLOR.raised },
   choose: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 },
 });

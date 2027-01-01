@@ -115,7 +115,7 @@ export default function Recipes() {
   useEffect(() => {
     const later = setTimeout(
       () =>
-        void getReady(PHOTO_IDS, [tile, layout.photo, recipePhotoSize(window), THUMB]).then(() => {
+        void getReady(PHOTO_IDS, [tile, layout.photo, recipePhotoSize(window, head), THUMB]).then(() => {
           setListThere(true);
         }),
       GET_READY_MS,
@@ -123,7 +123,7 @@ export default function Recipes() {
     return () => {
       clearTimeout(later);
     };
-  }, [layout, tile, window]);
+  }, [layout, tile, window, head]);
 
   const names = useMemo(
     () =>
@@ -252,7 +252,9 @@ export default function Recipes() {
             alwaysBounceVertical={false}
           >
             <View style={styles.emptyPhoto}>
-              <LookPhoto looks={wipe} size={layout.photo} stage={stage} />
+              <View style={styles.behind}>
+                <LookPhoto looks={wipe} size={layout.photo} stage={stage} />
+              </View>
             </View>
             <View style={styles.emptyWords}>
               <Txt kind="title">{t.home.emptyTitle}</Txt>
@@ -331,11 +333,12 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 200,
     marginHorizontal: CARD_MARGIN,
-    justifyContent: 'center',
     overflow: 'hidden',
     borderRadius: CORNER.photo,
     borderCurve: 'continuous',
   },
+  // The words say how tall it is, not the photo.
+  behind: { ...StyleSheet.absoluteFill, justifyContent: 'center' },
   emptyWords: { paddingHorizontal: MARGIN, paddingTop: 24 },
   emptyText: { marginTop: 8, marginBottom: 24 },
 });

@@ -130,11 +130,16 @@ final class Tour: XCTestCase {
     settle()
   }
 
-  /// The first start: the page that says what this is, and the three examples.
-  private func begin() {
+  /// The first start, with nothing in it yet.
+  @discardableResult private func emptyPage() -> XCUIElement {
     let first = find(say("Mit drei Beispielen beginnen", "Begin with three examples"))
     // The mark of the start still lies over the page for a moment, and takes the tap.
     settle(1.5)
+    return first
+  }
+  /// The page that says what this is, and the three examples.
+  private func begin() {
+    let first = emptyPage()
     first.tap()
     settle()
     if first.exists && first.isHittable { first.tap() }
@@ -734,6 +739,8 @@ final class Tour: XCTestCase {
 
   /// A new recipe from the first page on, and an edit from the photo. Leaving a new one untouched leaves nothing behind.
   func testNew() {
+    emptyPage()
+    shot("leer")
     plus.tap()
     settle()
     shot("hinzufuegen")
@@ -918,6 +925,7 @@ final class Tour: XCTestCase {
 
   func testAdd() {
     // From the empty page, without the examples.
+    emptyPage()
     plus.tap()
     settle()
     shot("rezept-hinzufuegen")
