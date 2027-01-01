@@ -58,6 +58,14 @@ actor FakeBluetoothCamera: GattLink {
     var networkReports: [[UInt16]] = [[0x8002, 0x8001]]
     var rawOverNetwork: UInt8 = 0
     var refusesRaw = false
+    /// Whether new pictures are to be sent, as last written.
+    private(set) var sendsPictures = false
+    /// What it answers when somebody reads the state of its pictures. Nothing: that state can only be listened to.
+    var imageState: UInt8?
+    /// Gets every report, as the radio passes them on.
+    var heard: (@Sendable (FujiCharacteristic, Data) -> Void)?
+    /// The connection was there before this app was.
+    var isHeld = false
 
     private(set) var isOpen = false
     private(set) var opens = 0
@@ -96,6 +104,9 @@ actor FakeBluetoothCamera: GattLink {
         reports = [:]
     }
 
+    /// Says something by itself.
+    func report(_ state: FujiCharacteristic, _ bytes: [UInt8]) { heard?(state, Data(bytes)) }
+
     func comeIntoReach() {
         isAway = false
         caller?.resume()
@@ -103,7 +114,7 @@ actor FakeBluetoothCamera: GattLink {
     }
 
     func close() async {
-        isOpen = false
+        (isOpen, isHeld) = (false, false)
         caller?.resume(throwing: LinkError.closed)
         caller = nil
     }
@@ -145,6 +156,7 @@ actor FakeBluetoothCamera: GattLink {
         case .networkName: return Data(networkName.utf8) + Data([0, 0])
         case .networkPassphrase: return Data(passphrase.utf8) + Data([0])
         case .rawOverNetwork: return Data([rawOverNetwork])
+        case .imageState where imageState != nil: return Data([imageState ?? 0, 0])
         case .fileInformation:
             let size = UInt32(unpackedSize)
             return Data("backup.dat".utf8) + Data(count: 30) + Data((0..<4).map { UInt8(truncatingIfNeeded: size >> ($0 * 8)) })
@@ -166,6 +178,7 @@ actor FakeBluetoothCamera: GattLink {
         case .rawOverNetwork:
             if refusesRaw { throw LinkError.failed("Bluetooth-Antwort 3") }
             rawOverNetwork = data.first ?? 0
+        case .newPictures: sendsPictures = data.first == 1
         case .launch:
             let states = networkReports.count > 1 ? networkReports.removeFirst() : networkReports.first ?? []
             for state in states { reports[.accessPointState]?.append(Data([UInt8(state & 0xFF), UInt8(state >> 8)])) }

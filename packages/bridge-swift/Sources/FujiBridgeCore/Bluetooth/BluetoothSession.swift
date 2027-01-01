@@ -37,8 +37,11 @@ public actor BluetoothSession {
     private let clientName: String
     /// One line for the log. Never a name, an id or a value of the camera.
     private let note: @Sendable (String) -> Void
+    /// Pictures that come by themselves: only the phone takes them.
+    private let pictures: PictureWatch?
     private let lock = AsyncLock()
     private var link: (any GattLink)?
+    private var linkedID: String?
     private var identity: BluetoothIdentity?
     private var step = "opening"
     private var lastTransfer: ContinuousClock.Instant?
@@ -49,13 +52,17 @@ public actor BluetoothSession {
     private var called: (any GattLink)?
     /// Counts how often a call was ended from here. One that began before that no longer counts.
     private var endings = 0
+    /// The camera has opened its card over this connection, with its RAW files.
+    private var cardWasOpen = false
 
     public init(
         radio: any BluetoothRadio,
         timing: Timing = Timing(),
         clientName: String = "FUREZ",
-        note: @escaping @Sendable (String) -> Void = { _ in }
+        note: @escaping @Sendable (String) -> Void = { _ in },
+        pictures: PictureWatch? = nil
     ) {
+        self.pictures = pictures
         self.radio = radio
         self.timing = timing
         self.clientName = clientName
@@ -110,6 +117,7 @@ public actor BluetoothSession {
     public func openNetwork(within patience: Duration, retry: Duration) async throws -> CameraNetwork {
         try await lock.withLock {
             guard let link = await self.link, await link.isOpen else { throw BridgeError.bluetoothLost }
+            await self.cardOpens()
             do {
                 return try await NetworkLaunch(link: link, patience: patience, retry: retry, note: self.note).run()
             } catch {
@@ -118,11 +126,35 @@ public actor BluetoothSession {
         }
     }
 
+    /// The camera's Wi-Fi when it opens it by itself. Asks for nothing but how it is called.
+    public func network() async throws -> CameraNetwork {
+        try await lock.withLock {
+            guard let link = await self.link, await link.isOpen else { throw BridgeError.bluetoothLost }
+            do {
+                return try await NetworkLaunch.network(named: link)
+            } catch {
+                throw Self.readable(error, whileConnecting: false)
+            }
+        }
+    }
+
+    /// Somebody wants new pictures to come by themselves, or does not any more. A camera that is not there hears of it with
+    /// the next connection.
+    public func settlePictures() async {
+        try? await lock.withLock {
+            guard let link = await self.link, await link.isOpen, let id = await self.linkedID else { return }
+            await self.pictures?.settle(over: link, of: id)
+        }
+    }
+
     /// Waits for a transfer that is running, and ends a call nobody has answered yet.
     public func disconnect() async {
         endings += 1
         await called?.close()
-        try? await lock.withLock { await self.drop() }
+        try? await lock.withLock {
+            if await self.cardWasOpen, let link = await self.link, await link.isOpen { await self.pictures?.cardWasOpen(over: link) }
+            await self.drop()
+        }
     }
 
     public func backup() async throws -> BluetoothFile {
@@ -194,14 +226,17 @@ public actor BluetoothSession {
                 if isOver(waiting) { throw BridgeError.bluetoothLost }
             }
             do {
+                let isHeld = await link.isHeld
                 try await link.open(within: waiting == nil ? timing.call : nil)
                 // Nobody compares digits before the camera is there.
                 if waiting != nil { deadline = .now + timing.pairing }
-                let identity = try await handshake(link, until: deadline)
+                let identity = try await handshake(link, isHeld: isHeld, until: deadline)
                 self.link = link
+                self.linkedID = id
                 self.identity = identity
                 await radio.remember(id)
                 note("Bluetooth attempt \(attempt): connected after \(Self.seconds(since: start))")
+                await pictures?.settle(over: link, of: id)
                 return identity
             } catch where isOver(waiting) {
                 note("Bluetooth attempt \(attempt): ended from here at \(step) after \(Self.seconds(since: start))")
@@ -249,19 +284,11 @@ public actor BluetoothSession {
 
     /// Reading the first protected value makes macOS and the camera show the six digits. The status has to be read and
     /// sent back marked on every connection; the value itself is the camera's business.
-    private func handshake(_ link: any GattLink, until deadline: ContinuousClock.Instant) async throws -> BluetoothIdentity {
+    private func handshake(
+        _ link: any GattLink, isHeld: Bool, until deadline: ContinuousClock.Instant
+    ) async throws -> BluetoothIdentity {
         try await require([.model, .firmware, .pairingStatus, .clientName], on: link)
-        step = "status"
-        var status = try await readProtected(.pairingStatus, over: link, until: deadline)
-        guard status.count == 4 else { throw BridgeError.pairingFailed("Status mit \(status.count) Bytes") }
-        let change = lastStatus.map { $0 == status ? "same as before" : "changed" } ?? "first"
-        note("Bluetooth status: \(change), ends in \(status.suffix(2).map { String(format: "%02x", $0) }.joined(separator: " "))")
-        lastStatus = status
-        status[status.startIndex + 3] = 0x20
-        step = "greeting"
-        try await link.write(status, to: .pairingStatus)
-        step = "name"
-        try await link.write(Data(clientName.utf8) + Data([0]), to: .clientName)
+        if isHeld { note("Bluetooth: the system has held the connection") } else { try await greet(link, until: deadline) }
         step = "checking"
         try await require([.backupRequest, .backupState, .restoreRequest, .restoreState, .chunkSize, .fileIndex,
                            .fileInformation, .chunk, .transferState, .transferResult], on: link)
@@ -274,6 +301,20 @@ public actor BluetoothSession {
         try await Task.sleep(for: timing.settle)
         guard await link.isOpen else { throw LinkError.closed }
         return BluetoothIdentity(reported: Self.text(model), firmware: Self.text(firmware))
+    }
+
+    private func greet(_ link: any GattLink, until deadline: ContinuousClock.Instant) async throws {
+        step = "status"
+        var status = try await readProtected(.pairingStatus, over: link, until: deadline)
+        guard status.count == 4 else { throw BridgeError.pairingFailed("Status mit \(status.count) Bytes") }
+        let change = lastStatus.map { $0 == status ? "same as before" : "changed" } ?? "first"
+        note("Bluetooth status: \(change), ends in \(status.suffix(2).map { String(format: "%02x", $0) }.joined(separator: " "))")
+        lastStatus = status
+        status[status.startIndex + 3] = 0x20
+        step = "greeting"
+        try await link.write(status, to: .pairingStatus)
+        step = "name"
+        try await link.write(Data(clientName.utf8) + Data([0]), to: .clientName)
     }
 
     /// A state this camera does not have or does not report is not worth losing the connection for.
@@ -350,8 +391,12 @@ public actor BluetoothSession {
     private func drop() async {
         await link?.close()
         link = nil
+        linkedID = nil
         identity = nil
+        cardWasOpen = false
     }
+
+    private func cardOpens() { cardWasOpen = true }
 
     private static func seconds(since start: ContinuousClock.Instant) -> String {
         let passed = (ContinuousClock.now - start).components

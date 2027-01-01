@@ -24,6 +24,7 @@ actor PhotoConnection {
     private var transaction: UInt32 = 0
     private var hasSession = false
     private var isBroken = false
+    private var hasTakenLeave = false
     private(set) var lastAnswer = ContinuousClock.now
     /// The latest questions and how long each took, for the log: a camera that falls silent does not say why.
     private var trail: [String] = []
@@ -51,6 +52,8 @@ actor PhotoConnection {
                 hasSession = true
                 return
             case 5:
+                // 0x2019: busy, or it expects another name. 0x201E: somebody else is connected.
+                note("Photos: greeting turned away\(Self.reason(in: answer))")
                 try await Task.sleep(for: busy)
             case let kind:
                 throw BridgeError.malformed("Gruß der Art \(kind)")
@@ -68,6 +71,29 @@ actor PhotoConnection {
         arrived: (@Sendable (Int) -> Void)? = nil
     ) async throws -> PTPReply {
         try await lock.withLock { try await self.exchange(operation, parameters, dataOut, limit, arrived) }
+    }
+
+    /// Lets go without a word. What the camera was handing out stays undone for it, and it offers that again.
+    func drop() async {
+        isBroken = true
+        await socket.close()
+    }
+
+    /// Waits until the camera says goodbye, answers with the same, and lets go. False if it has said nothing.
+    func farewell(within limit: Duration) async -> Bool {
+        if hasTakenLeave { return true }
+        guard !isBroken, (try? await packet(within: limit)) == Self.goodbye else {
+            await close()
+            return false
+        }
+        await takeLeave()
+        return true
+    }
+
+    private func takeLeave() async {
+        (isBroken, hasTakenLeave) = (true, true)
+        try? await socket.send(Self.goodbye, within: .seconds(1))
+        await socket.close()
     }
 
     /// Says goodbye when nothing is under way, and lets go in any case.
@@ -98,6 +124,10 @@ actor PhotoConnection {
             var data = Data()
             while true {
                 let answer = try await packet(within: limit ?? patience, arrived: arrived)
+                if answer == Self.goodbye {
+                    await takeLeave()
+                    throw CameraGoodbye()
+                }
                 var reader = ByteReader(answer.prefix(PTPCommand.headerLength), offset: 4)
                 let kind = PTPContainerType(rawValue: try reader.u16())
                 _ = try reader.u16()
@@ -151,6 +181,11 @@ actor PhotoConnection {
         return packet
     }
 
+    private static func reason(in packet: Data) -> String {
+        var reader = ByteReader(packet, offset: 8)
+        return (try? reader.u32()).map { String(format: ", 0x%04X", $0) } ?? ""
+    }
+
     private static func kind(of packet: Data) throws -> UInt32 {
         var reader = ByteReader(packet, offset: 4)
         return try reader.u32()
@@ -177,3 +212,6 @@ actor PhotoConnection {
         return writer.data + Data(count: greetingLength - writer.data.count)
     }
 }
+
+/// The camera has ended the connection by itself, with a word.
+struct CameraGoodbye: Error {}
