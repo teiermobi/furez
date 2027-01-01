@@ -156,9 +156,9 @@ final class BluetoothTests: XCTestCase {
         let camera = FakeBluetoothCamera(file: Self.wire(300))
         // The digits have their time from the moment the camera is there.
         await camera.configure { $0.isAway = true; $0.unencryptedReads = 2 }
-        let subject = session(camera, settle: .milliseconds(20))
+        let (id, subject) = (Self.id, session(camera, settle: .milliseconds(20)))
         let heard = PhotoSessionTests.Notes()
-        let call = Task { try await subject.call(Self.id) { heard.add($0 ? "silent" : "there") } }
+        let call = Task { try await subject.call(id) { heard.add($0 ? "silent" : "there") } }
         try await until { heard.all == ["silent"] }
         try await Task.sleep(for: .milliseconds(250))
         await camera.comeIntoReach()
@@ -175,8 +175,8 @@ final class BluetoothTests: XCTestCase {
     func testACallEndsWhenNobodyWantsItAnyMore() async throws {
         let camera = FakeBluetoothCamera(file: Self.wire(300))
         await camera.configure { $0.isAway = true; $0.remembered = Self.id }
-        let subject = session(camera)
-        let first = Task { try await subject.call(Self.id) }
+        let (id, subject) = (Self.id, session(camera))
+        let first = Task { try await subject.call(id) }
         try await until { await camera.isCalled }
         // This one still waits for its turn.
         let second = Task { try await subject.reconnect { _ in } }
@@ -189,7 +189,7 @@ final class BluetoothTests: XCTestCase {
         // Somebody who waits at the phone hears after some seconds that it is not there, and the next call is a new one.
         let kind = await kind { try await subject.connect(to: Self.id) }
         XCTAssertEqual(kind, "NO_CAMERA")
-        let third = Task { try await subject.call(Self.id) }
+        let third = Task { try await subject.call(id) }
         try await until { await camera.isCalled }
         await camera.comeIntoReach()
         let identity = try await third.value
@@ -199,8 +199,8 @@ final class BluetoothTests: XCTestCase {
     func testACallSaysWhenBluetoothIsSwitchedOff() async throws {
         let camera = FakeBluetoothCamera(file: Self.wire(300))
         await camera.configure { $0.isAway = true }
-        let subject = session(camera)
-        let call = Task { try await subject.call(Self.id) }
+        let (id, subject) = (Self.id, session(camera))
+        let call = Task { try await subject.call(id) }
         try await until { await camera.isCalled }
         await camera.configure { $0.isRadioOff = true }
         await camera.close()

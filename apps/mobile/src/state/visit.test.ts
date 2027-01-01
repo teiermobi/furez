@@ -72,11 +72,23 @@ vi.mock('../storage/device-folder', async () => ({
 const { setImmediate: soon } = globalThis;
 const STEP_MS = 50;
 
-/** Time goes by in small steps, and what is worked out beside it, such as the sum of a backup, has a real moment each time. */
+/** Sums, such as that of a backup, are worked out beside the clock of the tests. */
+const sums = new Set<Promise<unknown>>();
+const digest = crypto.subtle.digest.bind(crypto.subtle);
+vi.spyOn(crypto.subtle, 'digest').mockImplementation((algorithm, data) => {
+  const sum = digest(algorithm, data).finally(() => sums.delete(sum));
+  sums.add(sum);
+  return sum;
+});
+
+/** Time goes by in small steps, and stands still while a sum is worked out: a slow computer takes longer than a step for it. */
 async function moment(ms: number): Promise<void> {
   for (let gone = 0; gone < ms; gone += STEP_MS) {
     await vi.advanceTimersByTimeAsync(STEP_MS);
-    await new Promise<void>((resolve) => void soon(resolve));
+    do {
+      await Promise.allSettled(sums);
+      await new Promise<void>((resolve) => void soon(resolve));
+    } while (sums.size > 0);
   }
 }
 const stage = () => usePhotos.getState().stage;
