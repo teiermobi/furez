@@ -23,7 +23,7 @@ export function CameraLine() {
   const arrival = useArrivalSign();
   if (arrival !== undefined)
     return (
-      <Animated.View key="arrival" entering={FadeIn.duration(FADE_MS)} style={styles.arrival}>
+      <Animated.View key="arrival" entering={FadeIn.duration(FADE_MS)} style={styles.place}>
         <ArrivalLine sign={arrival} style={styles.line} />
       </Animated.View>
     );
@@ -31,7 +31,7 @@ export function CameraLine() {
   const text = t.camera.signs[sign];
   const here = sign === 'here';
   return (
-    <Animated.View key={sign} entering={FadeIn.duration(FADE_MS)}>
+    <Animated.View key={sign} entering={FadeIn.duration(FADE_MS)} style={styles.place}>
       <Press
         accessibilityLabel={text}
         onPress={() => {
@@ -56,7 +56,8 @@ export function CameraLine() {
 
 const styles = StyleSheet.create({
   line: { height: TARGET, paddingLeft: 6, flexDirection: 'row', alignItems: 'center', gap: 9 },
-  arrival: { flexShrink: 1 },
+  /** Only as wide as its words: beside them nothing can be tapped. */
+  place: { alignSelf: 'flex-start', maxWidth: '100%' },
   words: { flexShrink: 1 },
   dot: { width: 7, height: 7, borderRadius: 3.5, borderWidth: 1, borderColor: COLOR.plain },
 });
