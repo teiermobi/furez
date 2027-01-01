@@ -15,7 +15,7 @@ code is the same for Android, where the way to the camera is still missing.
 - **The collection:** the recipes of [`recipes`](../../recipes), to look at large and to take along with one tap. They come
   with the app and work offline; once a day it looks for new ones and marks them until you have seen them.
 - **Sharing** as text or as the same `.fujirecipe` files the Mac app writes, so one arrives by AirDrop.
-- **To the camera** over Bluetooth, into FS1 to FS3, with a backup before and a comparison of every byte after.
+- **To the camera** over Bluetooth, into FS1 to FS3 and C1 to C7, with a backup before and a comparison of every byte after.
 - **The photos on the camera** without a cable: the app wakes the camera over Bluetooth, joins its Wi-Fi and shows what
   is on the card. Save pictures to Photos or share them with any app, as JPEG, as RAW or both. Nothing on the card is
   ever deleted or changed.
@@ -38,10 +38,8 @@ code is the same for Android, where the way to the camera is still missing.
 
 ## What the phone cannot do
 
-There is no cable, so two things stay with the Mac:
-
-- **C1 to C7.** Where the camera keeps them is only known for certain from backups over the cable.
-- **Restoring without Bluetooth.** If you have the Mac app, make a backup there before the first trial.
+There is no cable, so one thing stays with the Mac: restoring without Bluetooth. If you have the Mac app, make a backup
+there before the first trial.
 
 The first install of the camera interface needs an SD card, as [described here](../../camera/x-e5/install/README.md).
 

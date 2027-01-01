@@ -308,6 +308,7 @@ export const de = {
     customOne: 'Eigene Einstellung',
     notRead: 'Nicht gelesen',
     unreadable: 'Nicht lesbar',
+    empty: 'Leer',
     reading: 'Lese die Kamera …',
     transferTo: (slot: string) => `Rezept nach ${slot} übertragen`,
     openRecipe: 'Rezept öffnen',
@@ -373,6 +374,8 @@ export const de = {
     fsRecipe: 'FS-Rezept',
     kept: (settings: string) =>
       `Bleiben wie auf der Kamera: ${settings}. Wo sie im FS-Slot liegen, ist noch nicht bestätigt; darum fasst die App sie nicht an. Am besten an der Kamera einstellen.`,
+    empty: (slot: string) =>
+      `${slot} ist noch leer. Bildqualität, Fokus und alles andere übernimmt der Platz so, wie die Kamera gerade eingestellt ist.`,
     unsupported: (settings: string) =>
       `Kann ein FS-Slot nicht speichern: ${settings}. Für das ganze Rezept einen C-Slot nehmen.`,
     unverifiedFirmware:

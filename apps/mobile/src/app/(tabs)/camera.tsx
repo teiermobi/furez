@@ -1,3 +1,5 @@
+import type { BluetoothCustomSlot } from '@frs/application';
+import type { FsSlot } from '@frs/domain';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { router } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -35,6 +37,7 @@ import { Txt } from '../../ui/Txt';
 import { useWatch } from '../../ui/useWatch';
 
 const AWAKE = 'camera';
+const PLACES = ['FS1', 'FS2', 'FS3', 'C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7'];
 /** What is lit on the pages of the guide. */
 const PARTS: readonly CameraPart[] = ['switch', 'bluetooth', 'menu'];
 /** Where the camera shows its code. The real one is only on the camera and in the message of the phone. */
@@ -301,8 +304,10 @@ function Page({ page }: { page: CameraPage }) {
           }
         >
           {overview?.stage === 'confirmed' &&
-            ['FS1', 'FS2', 'FS3'].map((label) => {
-              const slot = slots?.find((entry) => entry.slot === label);
+            PLACES.map((label) => {
+              const slot =
+                slots?.fs.find((entry) => entry.slot === label) ??
+                slots?.custom.find((entry) => entry.label === label);
               return (
                 <SlotRow
                   key={label}
@@ -481,12 +486,10 @@ function SlotRow({
   );
 }
 
-/** A recipe says its name and its film; a place that only sets the film says so. */
-function slotText(
-  slot: { recipeOn: boolean; name?: string; settings: { filmSimulation: keyof Strings['values']['films'] } },
-  t: Strings,
-): { name: string; film: string } {
+/** A recipe says its name and its film; a place that only sets the film says so, and so does one never used. */
+function slotText(slot: FsSlot | BluetoothCustomSlot, t: Strings): { name: string; film?: string } {
   const film = t.values.films[slot.settings.filmSimulation];
+  if ('empty' in slot) return slot.empty ? { name: t.camera.slotUnused } : { name: slot.name || film, film };
   return slot.recipeOn && slot.name ? { name: slot.name, film } : { name: film, film: t.camera.slotEmpty };
 }
 

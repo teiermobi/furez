@@ -154,6 +154,22 @@ describe('the phone and the camera', () => {
     expect([...after].filter((byte, at) => byte !== before[at]).length).toBeLessThan(16);
   });
 
+  it('puts a recipe on C3, which was empty until then', async () => {
+    const { service, camera } = await trusted();
+    camera.touchFile([{ offset: bankMap.filled + 2, value: 0 }]);
+    const plan = await service.prepare('C3', recipe);
+    if (!plan.ok) throw new Error(plan.error.message);
+    expect(plan.value.empty).toBe(true);
+    expect(await service.execute(plan.value)).toMatchObject({ ok: true, value: { label: 'C3' } });
+    const slots = await service.readSlots();
+    expect(slots.ok && slots.value.custom).toHaveLength(7);
+    expect(slots.ok && slots.value.custom[2]).toMatchObject({
+      empty: false,
+      name: 'Gruener Hafen',
+      settings: { filmSimulation: 'classicNeg', highlight: -1, shadow: 1.5 },
+    });
+  });
+
   it('puts a recipe on FS2, backs up first and can put everything back', async () => {
     const { service, folder } = await trusted();
     const files = folder.files.size;
@@ -163,7 +179,6 @@ describe('the phone and the camera', () => {
     // Three files for the backup made before.
     expect(folder.files.size).toBe(files + 3);
     const slots = await service.readSlots();
-    expect(slots.ok && slots.value.custom).toEqual([]);
     expect(slots.ok && slots.value.fs[1]).toMatchObject({
       recipeOn: true,
       name: 'Gruener Hafen',
@@ -174,14 +189,6 @@ describe('the phone and the camera', () => {
     expect(await service.restoreBackup(newest?.id ?? '')).toMatchObject({ ok: true });
     const back = await service.readSlots();
     expect(back.ok && back.value.fs[1]?.settings.filmSimulation).not.toBe('classicNeg');
-  });
-
-  it('keeps C1 to C7 closed', async () => {
-    const { service } = await trusted();
-    expect(await service.prepare('C1', recipe)).toMatchObject({
-      ok: false,
-      error: { kind: 'NEEDS_USB_BACKUP' },
-    });
   });
 
   it('remembers an interrupted transfer after the app was closed, and puts the backup back', async () => {
