@@ -6,6 +6,7 @@ import { placeOf } from '../core/slots';
 import { PHOTO_IDS, type PhotoId } from '../core/stores';
 import { offsetFor } from '../core/views';
 import { useApp, useStrings } from '../state/library';
+import { openCollection } from './CollectionTile';
 import { PhotoRow, ROW } from './PhotoRow';
 import { COLOR, TARGET, useAccent } from './theme';
 import { Txt } from './Txt';
@@ -42,6 +43,7 @@ export function RecipeList({
   const [first] = useState(() => Math.floor(offsetFor(at, { ...place, offset: 0 }) / ROW));
   const list = useRef<FlatList<Recipe>>(null);
   const offset = useRef(first * ROW);
+  const t = useStrings().collection;
 
   // Whoever comes here finds the recipe in sight, and whoever comes back finds the list as it was.
   const { count } = place;
@@ -68,6 +70,16 @@ export function RecipeList({
             onOpen={onOpen}
           />
         )}
+        ListFooterComponent={
+          <PhotoRow
+            icon="collection"
+            marked={false}
+            name={t.title}
+            line={t.about}
+            label={`${t.title}, ${t.about}`}
+            onPress={openCollection}
+          />
+        }
         onScroll={({ nativeEvent }) => {
           offset.current = nativeEvent.contentOffset.y;
         }}

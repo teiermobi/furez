@@ -1,6 +1,6 @@
 import type { Recipe } from '@frs/domain';
 import { memo, useCallback, useState } from 'react';
-import { StyleSheet, useWindowDimensions, View, type FlatList } from 'react-native';
+import { StyleSheet, View, type FlatList } from 'react-native';
 import Animated, {
   scrollTo,
   useAnimatedReaction,
@@ -31,7 +31,7 @@ export function RecipeRail({
   scene,
   wipe: { between },
   at,
-  top,
+  width,
   tile,
   onGo,
 }: {
@@ -39,12 +39,11 @@ export function RecipeRail({
   scene: PhotoId;
   wipe: Wipe;
   at: number;
-  top: number;
+  width: number;
   tile: number;
   onGo: (index: number) => void;
 }) {
   const accent = useAccent();
-  const { width } = useWindowDimensions();
   const step = tile + GAP;
   const row = { count: recipes.length, step, tile, width, margin: MARGIN };
   const [first] = useState(() => railOffset(at, row));
@@ -95,7 +94,7 @@ export function RecipeRail({
   return (
     // VoiceOver changes the recipe on the photo, and finds all of them by name in the list.
     <View
-      style={[styles.place, { top, height: tile }]}
+      style={{ width, height: tile }}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
@@ -125,6 +124,7 @@ export function RecipeRail({
         scrollsToTop={false}
         contentContainerStyle={{ paddingLeft: MARGIN, paddingRight: MARGIN - GAP }}
       />
+      <View style={styles.runsOut} pointerEvents="none" />
     </View>
   );
 }
@@ -156,7 +156,15 @@ const Tile = memo(function Tile({
 });
 
 const styles = StyleSheet.create({
-  place: { position: 'absolute', left: 0, right: 0 },
+  /** It goes on under what stands beside it. */
+  runsOut: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: 24,
+    experimental_backgroundImage: 'linear-gradient(to right, rgba(0,0,0,0) 0%, rgb(0,0,0) 100%)',
+  },
   above: { width: 0, zIndex: 1 },
   ring: { position: 'absolute', borderWidth: 2, borderRadius: CORNER.tile, borderCurve: 'continuous' },
 });

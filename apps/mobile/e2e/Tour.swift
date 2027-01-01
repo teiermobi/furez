@@ -92,9 +92,8 @@ final class Tour: XCTestCase {
     XCTAssertTrue(nameField.waitForExistence(timeout: 8))
     settle()
   }
+  /// It stands beside the own recipes, one tap away.
   private func openCollection() {
-    plus.tap()
-    settle()
     row(say("Sammlung", "Collection")).tap()
   }
 
@@ -806,8 +805,14 @@ final class Tour: XCTestCase {
     XCTAssertEqual(add.label, "\(title), \(news)")
     XCTAssertGreaterThanOrEqual(add.frame.height, 44)
     begin()
-    shot("kopf-mit-punkt")
+    shot("sammlung-mit-punkt")
+    // Below the photo the collection itself says it, and nothing else does.
+    let way = row(word)
+    XCTAssertEqual(way.label, "\(word), \(news)")
+    XCTAssertGreaterThanOrEqual(way.frame.height, 44)
+    XCTAssertEqual(plus.label, title)
 
+    // It is also one of the ways to another recipe.
     plus.tap()
     settle()
     shot("hinzufuegen-mit-punkt")
@@ -852,13 +857,17 @@ final class Tour: XCTestCase {
     // Back at the own recipes: one more, the others as they were, and the dot has gone.
     find(say("Zurück", "Back")).tap()
     settle(1.2)
-    XCTAssertEqual(plus.label, title)
+    XCTAssertEqual(way.label, word)
     XCTAssertTrue(stands.contains(coast), stands)
-    shot("kopf-ohne-punkt")
+    shot("sammlung-ohne-punkt")
     turnView()
     settle()
+    XCTAssertEqual(plus.label, title)
     XCTAssertTrue(row(say("Stadt am Tag", "City by Day")).exists)
     XCTAssertTrue(row(coast).isSelected)
+    // Whoever has gone through their own list finds more at its end.
+    XCTAssertTrue(way.exists)
+    shot("liste-mit-sammlung")
     turnView()
     settle()
 

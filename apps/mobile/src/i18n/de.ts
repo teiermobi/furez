@@ -36,6 +36,8 @@ export const de = {
   },
   collection: {
     title: 'Sammlung',
+    about: 'Fertige Rezepte zum Übernehmen',
+    look: 'Sammlung ansehen',
     news: 'Neues dabei',
     fresh: 'Neu',
     take: 'Übernehmen',

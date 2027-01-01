@@ -31,6 +31,7 @@ import { FurezMark } from '../../ui/Icon';
 import { CARD_MARGIN, homeLayout, recipePhotoSize } from '../../ui/layout';
 import { NewsLine, NEWS_ROOM } from '../../ui/NewsLine';
 import { Button } from '../../ui/Press';
+import { COLLECTION_ROOM, CollectionTile, openCollection } from '../../ui/CollectionTile';
 import { RecipeList } from '../../ui/RecipeList';
 import { CORNER_INSET, CORNER_PHOTO, RecipePhoto, type RecipeName } from '../../ui/RecipePhoto';
 import { RecipeRail } from '../../ui/RecipeRail';
@@ -233,16 +234,20 @@ export default function Recipes() {
               }}
             />
           </View>
-          <Animated.View style={row} pointerEvents={notice ? 'none' : 'box-none'}>
+          <Animated.View
+            style={[styles.row, { top: layout.rail }, row]}
+            pointerEvents={notice ? 'none' : 'box-none'}
+          >
             <RecipeRail
               recipes={recipes}
               scene={stage.ids[scene] ?? 'landscape'}
               wipe={wipe}
               at={wanted}
-              top={layout.rail}
+              width={window.width - COLLECTION_ROOM}
               tile={layout.tile}
               onGo={go}
             />
+            <CollectionTile height={layout.tile} news={news} />
           </Animated.View>
         </Animated.View>
       ) : (
@@ -260,6 +265,7 @@ export default function Recipes() {
               <Txt kind="title">{t.home.emptyTitle}</Txt>
               <Txt style={styles.emptyText}>{t.home.emptyText}</Txt>
               <Button label={t.home.examples} onPress={() => void addStarters()} />
+              <Button kind="quiet" label={t.collection.look} onPress={openCollection} />
             </View>
           </ScrollView>
         </Animated.View>
@@ -296,8 +302,9 @@ export default function Recipes() {
         )}
         <GlassButton
           icon="plus"
-          label={news ? `${t.add.title}, ${t.collection.news}` : t.add.title}
-          news={news}
+          // Below the photo the collection says so itself.
+          label={news && (inList || empty) ? `${t.add.title}, ${t.collection.news}` : t.add.title}
+          news={news && (inList || empty)}
           onPress={addRecipe}
         />
       </View>
@@ -327,6 +334,13 @@ const styles = StyleSheet.create({
     borderColor: COLOR.chalk,
   },
   edit: { position: 'absolute', right: GLASS_EDGE },
+  row: {
+    position: 'absolute',
+    left: 0,
+    right: GLASS_EDGE,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
   listed: { ...StyleSheet.absoluteFill, backgroundColor: COLOR.black },
   empty: { flexGrow: 1 },
   emptyPhoto: {
