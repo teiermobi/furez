@@ -9,9 +9,11 @@ export interface PhotoProblem {
 
 export type PhotoResult<T> = Promise<Result<T, PhotoProblem>>;
 
-/** The steps of the way there, and on the phone two more: the connection has ended but the list is still there, and it is
- * being opened anew. */
-export type PhotoStage = WirelessStage | 'resting' | 'again';
+/**
+ * The steps of the way there, and on the phone three more: the camera does not answer and is waited for, the connection
+ * has ended but the list is still there, and it is being opened anew.
+ */
+export type PhotoStage = WirelessStage | 'away' | 'resting' | 'again';
 
 /** News can come after an answer that was given later: iOS hands answers over first. */
 export interface PhotoNews {
