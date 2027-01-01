@@ -6,11 +6,12 @@ import { useCamera } from '../state/camera';
 import { useApp, useStrings } from '../state/library';
 import { useLink } from '../state/link';
 import { usePhotos } from '../state/photos';
+import { ArrivalLine, useArrivalSign } from './ArrivalLine';
 import { Press } from './Press';
 import { COLOR, FADE_MS, LARGEST_DIAL_TEXT, TARGET, useAccent } from './theme';
 import { Txt } from './Txt';
 
-/** How it is with the camera, in the head of the first page: the dot is lit as long as it is there. */
+/** How it is with the camera, in the head of the first page: the dot is lit as long as it is there. A new photo is worth more. */
 export function CameraLine() {
   const t = useStrings();
   const accent = useAccent();
@@ -19,6 +20,13 @@ export function CameraLine() {
   const photos = usePhotos(({ stage }) => stage === 'open');
   const { phase, letGo } = useLink();
   const sign = cameraSign({ paired, phase, connected, photos, letGo });
+  const arrival = useArrivalSign();
+  if (arrival !== undefined)
+    return (
+      <Animated.View key="arrival" entering={FadeIn.duration(FADE_MS)} style={styles.arrival}>
+        <ArrivalLine sign={arrival} style={styles.line} />
+      </Animated.View>
+    );
   if (sign === undefined) return null;
   const text = t.camera.signs[sign];
   const here = sign === 'here';
@@ -48,6 +56,7 @@ export function CameraLine() {
 
 const styles = StyleSheet.create({
   line: { height: TARGET, paddingLeft: 6, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  arrival: { flexShrink: 1 },
   words: { flexShrink: 1 },
   dot: { width: 7, height: 7, borderRadius: 3.5, borderWidth: 1, borderColor: COLOR.plain },
 });

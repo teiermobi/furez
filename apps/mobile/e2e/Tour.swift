@@ -1002,7 +1002,6 @@ final class Tour: XCTestCase {
     find(say("Kamera", "Camera")).tap()
     let search = find(say("Schon gekoppelt", "Already paired"))
     settle(2)
-    let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     XCTAssertFalse(system.alerts.firstMatch.exists)
     // A simulator has no Bluetooth: the page has to say so and stay usable.
     search.tap()
@@ -1110,10 +1109,26 @@ final class Tour: XCTestCase {
 
   private func simulate() {
     find(say("Einstellungen", "Settings")).tap()
-    let simulated = app.switches.firstMatch
+    let simulated = app.switches[say("Simulierte Kamera", "Simulated camera")].firstMatch
     XCTAssertTrue(simulated.waitForExistence(timeout: 5), "ohne simulierte Kamera gebaut")
     scrollTo(simulated)
     if "\(simulated.value ?? "")" == "0" { simulated.tap() }
+  }
+
+  private let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+
+  /// Whatever iOS asks until `done`. The simulator may remember an answer of an earlier run.
+  private func allow(_ name: String, until done: () -> Bool) {
+    var questions = 0
+    for _ in 0..<60 where !done() {
+      let question = system.alerts.firstMatch
+      guard question.exists else { settle(0.2); continue }
+      settle()
+      questions += 1
+      shot("\(name)-\(questions)")
+      question.buttons.allElementsBoundByIndex.last?.tap()
+      settle()
+    }
   }
 
   private func picture(_ number: Int) -> XCUIElement {
@@ -1402,6 +1417,72 @@ final class Tour: XCTestCase {
   }
 
   /// From the first start to the grid: whoever pairs the camera for its photos gets them, with nothing in between.
+  /// Two new photos come by themselves while somebody looks at the recipes, and a third one while they are somewhere else.
+  func testArrivals() {
+    begin(withCamera: "known", "-arrivals", "away")
+    says(say("Kamera verbunden", "Camera connected"), 12)
+    let (recipes, settings) = (say("Rezepte", "Recipes"), say("Einstellungen", "Settings"))
+    find(settings).tap()
+    let wanted = app.switches[say("Fotos kommen von selbst", "Photos come by themselves")].firstMatch
+    XCTAssertTrue(wanted.waitForExistence(timeout: 8))
+    XCTAssertEqual("\(wanted.value ?? "")", "0", "niemand hat es eingeschaltet")
+    settle()
+    shot("neue-fotos-aus")
+    wanted.tap()
+    allow("neue-fotos-erlauben") { "\(wanted.value ?? "")" == "1" && wanted.isEnabled }
+    XCTAssertEqual("\(wanted.value ?? "")", "1")
+    settle()
+    shot("neue-fotos-an")
+
+    cameraPlace.tap()
+    let slot = row("FS1", 25)
+    for _ in 0..<40 where !slot.isEnabled || slot.label.contains("…") { settle(0.3) }
+    let shutter = find(say("Auslösen", "Press the shutter"))
+    shutter.tap()
+    shutter.tap()
+    find(recipes).tap()
+    says(say("Ein Foto kommt …", "A photo is coming …"))
+    shot("ein-foto-kommt")
+    says(say("Foto 2 von 2 …", "Photo 2 of 2 …"), 25)
+    settle(0.4)
+    shot("zweites-foto-kommt")
+    let came = find(say("2 Fotos angekommen", "2 photos are here"), 20)
+    settle(0.4)
+    shot("fotos-angekommen")
+    XCTAssertLessThanOrEqual(came.frame.width, 190, "\(came.frame)")
+    XCTAssertLessThanOrEqual(came.frame.height, 44, "\(came.frame)")
+    came.tap()
+    says(say("2 von 2", "2 of 2"))
+    settle()
+    shot("neues-foto-gross")
+    app.swipeRight()
+    says(say("1 von 2", "1 of 2"))
+    find(say("Zurück", "Back")).tap()
+    // It goes by itself.
+    says(say("Kamera verbunden", "Camera connected"), 15)
+
+    // Somewhere else a message says that one waits, and a tap on it is enough.
+    XCUIDevice.shared.press(.home)
+    let message = system.descendants(matching: .any).matching(
+      NSPredicate(format: "label CONTAINS %@", say("Ein neues Foto wartet", "A new photo is waiting"))).firstMatch
+    XCTAssertTrue(message.waitForExistence(timeout: 12), "fehlt: die Mitteilung")
+    settle(0.6)
+    shot("mitteilung")
+    message.tap()
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 8))
+    says(say("Foto angekommen", "Photo is here"), 30)
+    settle(0.4)
+    shot("nach-der-mitteilung")
+
+    // On another page it is said at the foot of the screen.
+    cameraPlace.tap()
+    shutter.tap()
+    let look = find(say("Ansehen", "View"), 30)
+    shot("auf-einer-anderen-seite")
+    look.tap()
+    says(say("4 von 4", "4 of 4"))
+  }
+
   private func openPhotos() {
     begin()
     simulate()

@@ -229,6 +229,7 @@ export const en: Strings = {
       DISCONNECTED: 'The camera can’t be reached any more. It may have switched itself off.',
       TRANSFER_FAILED: 'The picture didn’t arrive complete. Please try again.',
       MEDIA_NOT_FOUND: 'This picture is no longer on the card.',
+      NO_ROOM: 'There isn’t enough room on the phone for new photos. They are safe on the card.',
     },
   },
   camera: {
@@ -420,6 +421,16 @@ export const en: Strings = {
     noInterface: 'There is no FUREZ for the camera in this file.',
     simulatedOk: 'Press MENU/OK on the camera',
   },
+  arrivals: {
+    comes: (at, count) => (count === 1 ? 'A photo is coming …' : `Photo ${at} of ${count} …`),
+    came: (count) => (count === 1 ? 'Photo is here' : `${count} photos are here`),
+    waits: 'A photo is waiting',
+    look: 'View',
+    title: 'New photos',
+    notKept: 'A photo couldn’t be saved. FUREZ tries again at the next start.',
+    message: { title: 'A new photo is waiting', text: 'Tap here to bring it to your phone.' },
+    shoot: 'Press the shutter',
+  },
   settings: {
     title: 'Settings',
     accent: 'Accent colour',
@@ -433,6 +444,11 @@ export const en: Strings = {
     privacy:
       'Recipes, photos and backups stay on this phone. All FUREZ fetches from the internet are new recipes for the collection and new versions for the camera. It looks at most once an hour and sends nothing about you.',
     notFuji: 'A free project, not by Fujifilm.',
+    arrivals: 'Photos come by themselves',
+    arrivalsHint:
+      'What you take is in Photos right after. For that the camera turns on its Wi-Fi after every photo: it takes battery, and your phone is off your own Wi-Fi for that time.',
+    arrivalsFirst: 'Pair the camera first.',
+    arrivalsSilent: 'FUREZ may not notify you. New photos come as soon as you open the app.',
     copyLog: 'Copy connection log',
     copied: 'Copied',
     logHint: 'Steps and times of the last connections. No names, no numbers of the camera.',

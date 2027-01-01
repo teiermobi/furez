@@ -1,4 +1,7 @@
 {
   "platforms": ["apple"],
-  "apple": { "modules": ["CameraLinkModule", "CameraPhotosModule"] }
+  "apple": {
+    "modules": ["CameraLinkModule", "CameraPhotosModule", "CameraArrivalsModule"],
+    "appDelegateSubscribers": ["CameraLaunch"]
+  }
 }

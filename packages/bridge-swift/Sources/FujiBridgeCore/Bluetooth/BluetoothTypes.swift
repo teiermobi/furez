@@ -39,18 +39,22 @@ public enum FujiCharacteristic: String, CaseIterable, Sendable {
     /// Starts something on the camera, by a number; the photos are number 3.
     case launch = "600655E6-3637-42F1-8FB2-44EFC5C63B13"
     case accessPointState = "A68E3F66-0FCC-4395-8D4C-AA980B5877FA"
-    /// Whether the camera also offers its RAW files over Wi-Fi.
+    /// Whether the camera also offers its RAW files over Wi-Fi, and sends them along with new pictures.
     case rawOverNetwork = "98934B2C-756C-4632-AA2F-DCBA1BFEC824"
+    /// Whether it makes the pictures smaller before it hands them out. Only read.
+    case smallerOverNetwork = "82A9F452-C5CE-4EF5-8203-3FC9A47F8171"
+    /// Whether the camera sends every new picture by itself. See `PictureWatch`.
+    case newPictures = "BD45F887-A6BE-4CB7-8565-390DF38BF5BF"
+    /// Reports that new pictures wait.
+    case imageState = "BD17BA04-B76B-4892-A545-B73BA1F74DAE"
 
     // Only listened to, never read or written, and what they report is thrown away.
-    case imageState = "BD17BA04-B76B-4892-A545-B73BA1F74DAE"
     case timeRequest = "F9150137-5D40-4801-A8DC-F7FC5B01DA50"
     case remoteStart = "7170FD5A-56D9-4C19-B043-7A7047D8E1A0"
     case networkUse = "75823784-FBB7-4B71-ABAE-CD9A34072E3C"
     case unnamed1 = "E6692C5C-B7CD-44F4-95FC-EDA07CE32560"
     case unnamed2 = "AAB609C4-94DD-4D89-BC60-665D5090B828"
     case unnamed3 = "2A125640-706D-4DD1-B420-C0F4AB93C361"
-    case unnamed4 = "82A9F452-C5CE-4EF5-8203-3FC9A47F8171"
     case unnamed5 = "DEEF7187-3F43-4364-9E22-11A8C8A15951"
     case locationInterval = "C95D91AE-B247-4D6D-8661-7DD5D6A0F85B"
 
@@ -58,7 +62,7 @@ public enum FujiCharacteristic: String, CaseIterable, Sendable {
     /// keeps a new client only once it has settled in like this.
     public static let listened: [FujiCharacteristic] = [
         .accessPointState, .imageState, .timeRequest, .locationRequest, .remoteStart, .networkName, .networkUse,
-        .unnamed1, .unnamed2, .unnamed3, .unnamed4, .unnamed5, .locationInterval,
+        .unnamed1, .unnamed2, .unnamed3, .smallerOverNetwork, .unnamed5, .locationInterval,
     ]
 }
 
@@ -136,6 +140,8 @@ public protocol GattLink: Sendable {
     var isHeard: Bool { get async }
     func close() async
     var isOpen: Bool { get async }
+    /// The system has held this connection while the app was gone. The camera has settled its client in long ago.
+    var isHeld: Bool { get async }
     /// Bytes that fit into one write.
     var writeLimit: Int { get async }
     func has(_ characteristic: FujiCharacteristic) async -> Bool

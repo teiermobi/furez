@@ -32,23 +32,29 @@ struct NetworkLaunch {
             throw BridgeError.networkJoinFailed("Diese Kamera öffnet ihr WLAN nicht über Bluetooth")
         }
         try await offerRaw()
-        let name = Self.text(try await link.read(.networkName))
-        guard !name.isEmpty else { throw BridgeError.networkJoinFailed("Die Kamera nennt kein WLAN") }
-        var passphrase = ""
-        if await link.has(.networkPassphrase) { passphrase = Self.text(try await link.read(.networkPassphrase)) }
-        note("Photos: the camera names its network\(passphrase.isEmpty ? ", without a passphrase" : "")")
+        let network = try await Self.network(named: link)
+        note("Photos: the camera names its network\(network.passphrase.isEmpty ? ", without a passphrase" : "")")
         for attempt in 1...Self.attempts {
             // A state from before the request says nothing about it.
             await link.forget(.accessPointState)
             try await link.write(Self.photos, to: .launch)
             if try await opened() {
                 note("Photos: network open at attempt \(attempt)")
-                return CameraNetwork(name: name, passphrase: passphrase)
+                return network
             }
             note("Photos: network not opened at attempt \(attempt)")
             if attempt < Self.attempts { try await Task.sleep(for: retry) }
         }
         throw BridgeError.networkBusy
+    }
+
+    /// The network of a camera, open or not.
+    static func network(named link: any GattLink) async throws -> CameraNetwork {
+        guard await link.has(.networkName) else { throw BridgeError.networkJoinFailed("Die Kamera nennt kein WLAN") }
+        let name = text(try await link.read(.networkName))
+        guard !name.isEmpty else { throw BridgeError.networkJoinFailed("Die Kamera nennt kein WLAN") }
+        guard await link.has(.networkPassphrase) else { return CameraNetwork(name: name, passphrase: "") }
+        return CameraNetwork(name: name, passphrase: text(try await link.read(.networkPassphrase)))
     }
 
     /// False when the camera says no. One that says nothing may have opened its network all the same: joining tells.

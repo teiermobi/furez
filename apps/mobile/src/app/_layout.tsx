@@ -18,6 +18,7 @@ import { lookForVersion, rehearseNews } from '../state/news';
 import { usePhotos } from '../state/photos';
 import { goneTo } from '../state/place';
 import { followVisits, visitSeen } from '../state/visit';
+import { ArrivalNotice } from '../ui/ArrivalLine';
 import { firstPhoto } from '../ui/Head';
 import { NoticeBar } from '../ui/NoticeBar';
 import { COLOR, FADE_MS } from '../ui/theme';
@@ -100,6 +101,7 @@ export default function Root() {
       />
       <Waiting />
       <NoticeBar />
+      <ArrivalNotice />
       {MEASURING && <FrameLog />}
     </GestureHandlerRootView>
   );

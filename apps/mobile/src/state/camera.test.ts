@@ -34,6 +34,13 @@ vi.mock('../camera/simulated-photos', () => ({
     listen = () => () => undefined;
   },
 }));
+vi.mock('../camera/simulated-arrivals', () => ({
+  SimulatedArrivals: class {
+    listen = () => () => undefined;
+    say = () => undefined;
+    state = () => Promise.resolve({ wanted: false, waiting: false, messages: true });
+  },
+}));
 
 /** Waits without waiting: the simulated camera takes its time. */
 async function through(work: Promise<unknown>): Promise<void> {

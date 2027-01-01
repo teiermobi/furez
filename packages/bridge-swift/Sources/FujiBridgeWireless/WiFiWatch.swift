@@ -3,18 +3,34 @@ import Network
 
 /// Writes down when Wi-Fi comes and goes while the photos are open. Whether this device has an address on the camera's
 /// network is a yes or no; neither the address nor the network is named.
-final class WiFiWatch: Sendable {
+final class WiFiWatch: @unchecked Sendable {
     /// 192.168.0
     private static let network: UInt32 = 0xC0A800
 
     private let monitor = NWPathMonitor(requiredInterfaceType: .wifi)
+    private let lock = NSLock()
+    private var isAway = false
 
     init(note: @escaping @Sendable (String) -> Void) {
-        monitor.pathUpdateHandler = { note("Photos: Wi-Fi \(Self.words(for: $0))") }
+        monitor.pathUpdateHandler = { [weak self] path in
+            note("Photos: Wi-Fi \(Self.words(for: path))")
+            if path.status != .satisfied || !Self.hasAddress { self?.lock.withLock { self?.isAway = true } }
+        }
         monitor.start(queue: DispatchQueue(label: "wifi-watch"))
     }
 
     deinit { monitor.cancel() }
+
+    /// True as soon as this device has been off the camera's network once. Not asked by the address alone: some networks at
+    /// home have the same ones.
+    func isGone(within limit: Duration) async -> Bool {
+        let end = ContinuousClock.now + limit
+        while !(lock.withLock { isAway }), ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(300)) }
+        return lock.withLock { isAway }
+    }
+
+    /// From now on it counts: until here it was on its way there.
+    func begin() { lock.withLock { isAway = false } }
 
     private static func words(for path: NWPath) -> String {
         guard path.status != .satisfied else {

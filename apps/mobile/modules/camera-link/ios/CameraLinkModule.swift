@@ -2,6 +2,7 @@ import CoreBluetooth
 import ExpoModulesCore
 import FujiBridgeBluetooth
 import FujiBridgeCore
+import FujiBridgeWireless
 import UIKit
 
 /// The Bluetooth session of the Mac app, on the phone. CoreBluetooth starts with the first call, so iOS asks for
@@ -38,7 +39,7 @@ public final class CameraLinkModule: Module {
     // Waits for a camera that knows this phone, without a search and as long as it takes: until `disconnect`.
     AsyncFunction("call") { [weak self] (id: String) async -> [String: Any] in
       await CameraAnswer.of {
-        Self.fields(try await Camera.session.call(id) { [weak self] in self?.sendEvent("silence", ["silent": $0]) })
+        Self.fields(try await Camera.call(id) { [weak self] in self?.sendEvent("silence", ["silent": $0]) })
       }
     }
 
@@ -159,7 +160,48 @@ enum Camera {
   /// The camera lists the devices it knows by name: this one is not the Mac.
   static let clientName = "FUREZ iPhone"
   static let notes = Notes()
-  static let session = BluetoothSession(radio: BluetoothCentral(), clientName: clientName, note: { notes.add($0) })
+  static let memory = ArrivalMemory()
+  static let watch = PictureWatch(memory: memory, note: { notes.add($0) }, onReport: { Arrivals.reported($0) })
+  static let radio = BluetoothCentral(restoredAs: "camera", heard: { watch.heard($0, $1) })
+  static let session = BluetoothSession(radio: radio, clientName: clientName, note: { notes.add($0) }, pictures: watch)
+  static let network = PhoneNetwork(note: { notes.add($0) }, isKept: { memory.isWanted })
+
+  /// In the background iOS wakes the app when the camera answers, and lets it sleep again at once. To settle in with the
+  /// camera takes some seconds.
+  static func call(_ id: String, onSilence: @escaping @Sendable (Bool) -> Void = { _ in }) async throws -> BluetoothIdentity {
+    let awake = Awake()
+    defer { awake.end() }
+    return try await session.call(id) { silent in
+      if !silent { awake.begin() }
+      onSilence(silent)
+    }
+  }
+}
+
+/// A moment iOS grants the app in the background.
+final class Awake: @unchecked Sendable {
+  /// On the main thread only.
+  private var task = UIBackgroundTaskIdentifier.invalid
+  private var isOver = false
+
+  func begin() {
+    DispatchQueue.main.async { [self] in
+      guard task == .invalid, !isOver else { return }
+      task = UIApplication.shared.beginBackgroundTask(withName: "camera") { [self] in finish() }
+    }
+  }
+
+  func end() {
+    DispatchQueue.main.async { [self] in
+      isOver = true
+      finish()
+    }
+  }
+
+  private func finish() {
+    UIApplication.shared.endBackgroundTask(task)
+    task = .invalid
+  }
 }
 
 /// Failures travel as values.
@@ -183,8 +225,8 @@ enum CameraAnswer {
 /// one and be told much later. BluetoothSession and PhotoSession put no name, id or value of a camera, a
 /// network or a file in them. They lie in the private folder and leave the phone only through the person's own hands.
 final class Notes: @unchecked Sendable {
-  private static let most = 100
-  private static let mostBefore = 200
+  private static let most = 200
+  private static let mostBefore = 300
   private let lock = NSLock()
   private let before: [String]
   private var lines: [String] = []

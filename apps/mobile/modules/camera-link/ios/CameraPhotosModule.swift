@@ -2,7 +2,6 @@ import ExpoModulesCore
 import FujiBridgeCore
 import FujiBridgeWireless
 import os
-import Photos
 import UIKit
 
 /// The camera's photos over its own Wi-Fi. It only reads the card. Pictures lie in a folder iOS may empty, under the
@@ -19,7 +18,7 @@ public final class CameraPhotosModule: Module {
     let relay = self.relay
     return PhotoSession(
       bluetooth: Camera.session,
-      access: PhoneNetwork(note: { Camera.notes.add($0) }),
+      access: Camera.network,
       clientName: Camera.clientName,
       note: { Camera.notes.add($0) },
       onStage: { relay.send("stage", ["stage": $0.rawValue]) },
@@ -47,7 +46,7 @@ public final class CameraPhotosModule: Module {
     OnCreate {
       self.relay.listener = { [weak self] name, body in self?.sendEvent(name, body) }
       Self.empty()
-      Task { await PhoneNetwork.forgetLeftovers() }
+      Self.forgetNetworks()
       // A question of iOS makes the app inactive too, without taking it off the screen.
       self.watch()
     }
@@ -113,17 +112,14 @@ public final class CameraPhotosModule: Module {
 
     // One entry per picture, the finished file first and its RAW file after it. Answers how many files Photos took.
     AsyncFunction("keep") { (pictures: [[URL]]) async -> [String: Any] in
-      let allowed = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-      guard allowed == .authorized || allowed == .limited else {
-        return ["ok": false, "kind": "PHOTOS_DENIED", "message": ""]
-      }
+      guard await PictureLibrary.isAllowed() else { return ["ok": false, "kind": "PHOTOS_DENIED", "message": ""] }
       var kept = 0
       for picture in pictures {
-        if await Self.keep(picture) {
+        if await PictureLibrary.keep(picture) {
           kept += picture.count
         } else if picture.count > 1 {
           // Photos does not know every RAW file. Then at least the picture beside it is kept.
-          for file in picture where await Self.keep([file]) { kept += 1 }
+          for file in picture where await PictureLibrary.keep([file]) { kept += 1 }
         }
       }
       return ["ok": true, "value": kept]
@@ -144,9 +140,14 @@ public final class CameraPhotosModule: Module {
     }
     OnAppEntersForeground {
       self.leaving?.cancel()
-      if let left = self.left, ContinuousClock.now - left > Self.longAway { Task { await PhoneNetwork.forgetLeftovers() } }
+      if let left = self.left, ContinuousClock.now - left > Self.longAway { Self.forgetNetworks() }
     }
     OnAppBecomesActive { self.noteApp("active") }
+  }
+
+  /// Who wants every new picture wants the phone to know the camera's Wi-Fi: iOS would ask before each of them.
+  private static func forgetNetworks() {
+    if !Camera.memory.isWanted { Task { await PhoneNetwork.forgetLeftovers() } }
   }
 
   private func watch() {
@@ -179,24 +180,6 @@ public final class CameraPhotosModule: Module {
     }
   }
 
-  private static func keep(_ files: [URL]) async -> Bool {
-    do {
-      try await PHPhotoLibrary.shared().performChanges {
-        let request = PHAssetCreationRequest.forAsset()
-        for (index, file) in files.enumerated() {
-          let options = PHAssetResourceCreationOptions()
-          options.originalFilename = file.lastPathComponent
-          let movie = ["mov", "mp4"].contains(file.pathExtension.lowercased())
-          request.addResource(with: movie ? .video : index == 0 ? .photo : .alternatePhoto, fileURL: file, options: options)
-        }
-      }
-      return true
-    } catch {
-      Camera.notes.add("Photos: not taken by the library, code \((error as NSError).code)")
-      return false
-    }
-  }
-
   private static func fields(_ file: MediaFile) -> [String: Any] {
     var fields: [String: Any] = ["handle": file.handle, "name": file.name, "size": file.size, "raw": file.raw]
     if let created = file.created { fields["created"] = created }
@@ -222,16 +205,4 @@ public final class CameraPhotosModule: Module {
     try data.write(to: file, options: .atomic)
     return file.absoluteString
   }
-}
-
-/// The session speaks from any thread, and before the page listens.
-private final class Relay: @unchecked Sendable {
-  private let lock = NSLock()
-  private var current: ((String, [String: Any]) -> Void)?
-  var listener: ((String, [String: Any]) -> Void)? {
-    get { lock.withLock { current } }
-    set { lock.withLock { current = newValue } }
-  }
-
-  func send(_ name: String, _ body: [String: Any]) { listener?(name, body) }
 }

@@ -40,6 +40,7 @@ public enum BridgeError: Error, Equatable, Sendable {
     case photosNotAllowed
     case photosLost
     case photoIncomplete(received: Int, expected: Int)
+    case noRoom
 
     public var kind: String {
         switch self {
@@ -74,6 +75,7 @@ public enum BridgeError: Error, Equatable, Sendable {
         case .photosNotAllowed: "TIMEOUT"
         case .photosLost: "DISCONNECTED"
         case .photoIncomplete: "TRANSFER_FAILED"
+        case .noRoom: "NO_ROOM"
         }
     }
 
@@ -147,6 +149,8 @@ public enum BridgeError: Error, Equatable, Sendable {
             "Die Verbindung zum WLAN der Kamera ist abgerissen. Bitte neu verbinden."
         case .photoIncomplete(let received, let expected):
             "Das Foto kam nicht vollständig an: \(received) von \(expected) Bytes. Bitte noch einmal laden."
+        case .noRoom:
+            "Für das Foto ist zu wenig Platz."
         }
     }
 }

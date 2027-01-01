@@ -15,11 +15,31 @@ public final class BluetoothCentral: NSObject, BluetoothRadio {
     /// The number macOS made up for the camera that was connected last. It says nothing about the camera.
     private static let lastCamera = "lastCamera"
 
-    private lazy var manager = CBCentralManager(delegate: self, queue: nil, options: [CBCentralManagerOptionShowPowerAlertKey: false])
+    /// Under this name iOS starts the app again when the camera reports something and the app is gone by then. The Mac has
+    /// no such thing.
+    private let name: String?
+    private let heard: @Sendable (FujiCharacteristic, Data) -> Void
+    private lazy var manager = CBCentralManager(delegate: self, queue: nil, options: options)
     private var links: [UUID: BluetoothLink] = [:]
     private var findings: [UUID: BluetoothFinding] = [:]
 
-    public nonisolated override init() { super.init() }
+    /// `heard` gets everything the camera reports by itself, over every connection.
+    public nonisolated init(restoredAs name: String? = nil, heard: @escaping @Sendable (FujiCharacteristic, Data) -> Void = { _, _ in }) {
+        self.name = name
+        self.heard = heard
+        super.init()
+    }
+
+    private var options: [String: Any] {
+        var options: [String: Any] = [CBCentralManagerOptionShowPowerAlertKey: false]
+        #if os(iOS)
+        options[CBCentralManagerOptionRestoreIdentifierKey] = name
+        #endif
+        return options
+    }
+
+    /// Starts Bluetooth now and not with the first question: what iOS has kept for the app, it hands over only then.
+    public func begin() { _ = manager }
 
     public func power() async -> BluetoothPower {
         let deadline = ContinuousClock.now + Self.powerWait
@@ -73,7 +93,7 @@ public final class BluetoothCentral: NSObject, BluetoothRadio {
         guard let uuid = UUID(uuidString: id) else { return nil }
         if let link = links[uuid] { return link }
         guard let peripheral = manager.retrievePeripherals(withIdentifiers: [uuid]).first else { return nil }
-        let link = BluetoothLink(central: manager, peripheral: peripheral)
+        let link = BluetoothLink(central: manager, peripheral: peripheral, heard: heard)
         links[uuid] = link
         return link
     }
@@ -87,6 +107,20 @@ public final class BluetoothCentral: NSObject, BluetoothRadio {
 
 // Made without a queue of its own, so CoreBluetooth calls these on the main thread.
 extension BluetoothCentral: CBCentralManagerDelegate {
+    #if os(iOS)
+    public nonisolated func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
+        // Handed over and used on the main thread, like everything here.
+        nonisolated(unsafe) let peripherals = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral] ?? []
+        MainActor.assumeIsolated {
+            for peripheral in peripherals where links[peripheral.identifier] == nil {
+                let link = BluetoothLink(central: central, peripheral: peripheral, heard: heard)
+                link.takeOver()
+                links[peripheral.identifier] = link
+            }
+        }
+    }
+    #endif
+
     /// Switched off, Bluetooth forgets every call without a word. Whoever waits for an answer has to hear of it.
     public nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
         let isOn = central.state == .poweredOn

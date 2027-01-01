@@ -21,9 +21,11 @@ import { REASON_CODES } from '../core/reasons';
 import { FolderBackupStore, FolderJournal, FolderTrust } from '../core/stores';
 import { zlib } from '../core/zlib';
 import { DeviceFolder } from '../storage/device-folder';
+import { realArrivals, type ArrivalSource } from './arrival-source';
 import { nativeBluetooth } from './native-bluetooth';
 import { realPhotos, type PhotoSource } from './photo-source';
 import { rehearsed } from './rehearsal';
+import { SimulatedArrivals } from './simulated-arrivals';
 import { SimulatedPhotos } from './simulated-photos';
 
 /** Test builds only: `npm run ios:sim`. */
@@ -53,6 +55,8 @@ export interface Backend {
   /** The camera connected last: it is asked directly before anything is searched. */
   remembered: () => Promise<string | undefined>;
   photos: PhotoSource | undefined;
+  /** New photos that come by themselves. */
+  arrivals: ArrivalSource | undefined;
   /** What somebody has said to iOS about Bluetooth. Looking asks nobody. */
   permission: () => 'unasked' | 'allowed' | 'denied';
   /** True once the app has been in the background for so many seconds, false as soon as it is in front again. */
@@ -79,7 +83,7 @@ function backend(
   bluetooth: BluetoothPort,
   available: boolean,
   deps: Deps,
-): Omit<Backend, 'photos' | 'permission' | 'away'> {
+): Omit<Backend, 'photos' | 'arrivals' | 'permission' | 'away'> {
   const backups = new FolderBackupStore(folder);
   const journal = new FolderJournal(folder);
   const trust = new FolderTrust(folder);
@@ -111,6 +115,7 @@ export function realCamera(deps: Deps): Backend {
   return {
     ...backend(folder, nativeBluetooth(cameraLink), cameraLink !== null, deps),
     photos: realPhotos(),
+    arrivals: realArrivals(),
     permission: () => cameraLink?.permission() ?? 'denied',
     away: (seconds) => cameraLink?.away(seconds) ?? Promise.resolve(false),
   };
@@ -144,6 +149,7 @@ export async function simulatedCamera(deps: Deps): Promise<Backend> {
   return {
     ...backend(folder, bluetooth, true, deps),
     photos: new SimulatedPhotos(bluetooth),
+    arrivals: new SimulatedArrivals(bluetooth),
     permission: () => 'allowed',
     away: () => Promise.resolve(false),
     powerCycle: () => {

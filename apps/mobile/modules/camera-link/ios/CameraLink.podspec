@@ -13,6 +13,6 @@ Pod::Spec.new do |s|
   s.dependency 'FujiBridgeCore'
   s.dependency 'FujiBridgeBluetooth'
   s.dependency 'FujiBridgeWireless'
-  s.frameworks = 'Photos'
+  s.frameworks = 'Photos', 'UserNotifications'
   s.source_files = '**/*.swift'
 end

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Rehearsed } from '../camera/rehearsal';
 import { cameraErrand } from '../core/flow';
+import { useArrivals } from './arrivals';
 import { disconnect, giveUpErrand, goOnErrand, guide, seek, takeCamera, tryOut, useCamera } from './camera';
 import { prefer, useApp } from './library';
 import { seen, useLink, wantBack } from './link';
@@ -21,10 +22,11 @@ const rehearsal = vi.hoisted(() => {
   };
   kinds['.jpg'] = (module) => (module.exports = 1);
   const app = new Set<(state: string) => void>();
-  const play: { state: string | undefined; refusal: string; breakdown: string } = {
+  const play: { state: string | undefined; refusal: string; breakdown: string; arrives: boolean } = {
     state: undefined,
     refusal: '',
     breakdown: '',
+    arrives: false,
   };
   return { ...play, app };
 });
@@ -32,9 +34,13 @@ vi.mock('../camera/rehearsal', () => ({
   rehearsed: () => rehearsal.state,
   refusal: () => rehearsal.refusal,
   breakdown: () => rehearsal.breakdown,
+  isArriving: () => rehearsal.arrives,
+  shootsAlone: () => false,
+  arrivalRefusal: () => '',
 }));
 vi.mock('react-native', () => ({
   AppState: {
+    currentState: 'active',
     addEventListener: (_event: string, listener: (state: string) => void) => rehearsal.app.add(listener),
   },
   Image: { resolveAssetSource: () => ({ uri: 'sample.jpg' }) },
@@ -55,6 +61,7 @@ vi.mock('expo-file-system', () => ({
   File: class {
     uri = 'file:///copy';
     exists = true;
+    copy = () => Promise.resolve();
   },
 }));
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageCode: 'en' }] }));
@@ -118,6 +125,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   rehearsal.refusal = '';
   rehearsal.breakdown = '';
+  rehearsal.arrives = false;
   goneTo('/');
   stop = followVisits();
   return async () => {
@@ -351,4 +359,50 @@ it('leads from the first connection through the trial with two taps, and compare
   leave();
   expect(camera()).toMatchObject({ trialPassed: true, trialReturned: false, error: undefined });
   expect(camera().slots).toHaveLength(3);
+});
+
+describe('a new photo', () => {
+  const arrivals = () => useArrivals.getState();
+
+  it('comes by itself, and the photos on the card open after it', async () => {
+    rehearsal.arrives = true;
+    await open('known');
+    await moment(3000);
+    arrivals().shoot?.();
+    arrivals().shoot?.();
+    await moment(600);
+    expect([arrivals().stage, stage()]).toEqual(['network', 'closed']);
+    await moment(5600);
+    expect(arrivals()).toMatchObject({ stage: 'pictures', at: 1, count: 2 });
+    // Somebody wants the camera now: they get it after the first one.
+    goneTo('/photos');
+    await moment(3200);
+    expect(arrivals()).toMatchObject({ stage: 'closed', round: 1, waiting: true });
+    expect(stage()).not.toBe('closed');
+    await moment(12_000);
+    expect([stage(), arrivals().round]).toEqual(['open', 1]);
+    endPhotos();
+    await moment(12_000);
+    expect(arrivals()).toMatchObject({ stage: 'closed', round: 1, waiting: false });
+    expect(arrivals().came).toHaveLength(2);
+  });
+
+  it('waits for the places of the camera, which somebody looks at', async () => {
+    rehearsal.arrives = true;
+    await open('known');
+    await moment(3000);
+    goneTo('/camera');
+    const leave = cameraPage();
+    await moment(100);
+    expect(camera().work).toBeDefined();
+    const known: (number | undefined)[] = [];
+    const end = useArrivals.subscribe((now, before) => {
+      if (now.stage === 'network' && before.stage === 'closed') known.push(camera().slots?.length);
+    });
+    arrivals().shoot?.();
+    for (let waited = 0; arrivals().round === 0 && waited < 60_000; waited += 1000) await moment(1000);
+    expect(known).toEqual([3]);
+    end();
+    leave();
+  });
 });

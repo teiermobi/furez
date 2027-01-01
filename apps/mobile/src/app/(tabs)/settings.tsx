@@ -1,8 +1,9 @@
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
-import { Linking, StyleSheet, Switch, View } from 'react-native';
+import { Linking, StyleSheet, View } from 'react-native';
 import { CAN_SIMULATE } from '../../camera/backend';
 import { ACCENT_IDS } from '../../core/stores';
+import { useArrivals, wantArrivals } from '../../state/arrivals';
 import { takeCamera } from '../../state/camera';
 import { copyLog } from '../../state/log';
 import { prefer, tell, useApp, useStrings } from '../../state/library';
@@ -10,14 +11,13 @@ import { news } from '../../state/news';
 import { Press } from '../../ui/Press';
 import { Passage, Row } from '../../ui/Row';
 import { Screen } from '../../ui/Screen';
-import { ACCENTS, COLOR, MARGIN, TARGET, useAccent } from '../../ui/theme';
-import { Txt } from '../../ui/Txt';
+import { SwitchRow } from '../../ui/SwitchRow';
+import { ACCENTS, MARGIN, TARGET } from '../../ui/theme';
 
 const SOURCE = 'https://github.com/teiermobi/furez';
 
 export default function Settings() {
   const t = useStrings();
-  const accent = useAccent();
   const { accent: chosen, simulated } = useApp((state) => state.preferences);
   const simulate = async (on: boolean): Promise<void> => {
     // What is known of the simulated camera does not hold for the real one.
@@ -47,6 +47,7 @@ export default function Settings() {
           );
         })}
       </View>
+      <NewPhotos />
       <Row
         label={t.settings.language}
         value={t.settings.languageName}
@@ -72,27 +73,44 @@ export default function Settings() {
         }}
       />
       {CAN_SIMULATE && (
-        <View style={styles.simulated}>
-          <View style={styles.grow}>
-            <Txt kind="row" color={COLOR.plain}>
-              {t.settings.simulated}
-            </Txt>
-            <Txt kind="small">{t.settings.simulatedHint}</Txt>
-          </View>
-          <Switch
-            value={simulated}
-            onValueChange={(on) => void simulate(on)}
-            accessibilityLabel={t.settings.simulated}
-            trackColor={{ true: accent, false: COLOR.line }}
-            thumbColor={COLOR.chalk}
-          />
-        </View>
+        <SwitchRow
+          label={t.settings.simulated}
+          hint={t.settings.simulatedHint}
+          value={simulated}
+          onChange={(on) => void simulate(on)}
+        />
       )}
       <View style={styles.words}>
         <Passage>{t.settings.privacy}</Passage>
         <Passage>{t.settings.notFuji}</Passage>
       </View>
     </Screen>
+  );
+}
+
+/** New photos come by themselves. Off until somebody wants it: it costs battery, and the phone its own Wi-Fi meanwhile. */
+function NewPhotos() {
+  const t = useStrings().settings;
+  const paired = useApp((state) => state.preferences.paired);
+  const { available, wanted, turning, messages } = useArrivals();
+  if (!available) return null;
+  // Whoever has paired anew can still turn it off.
+  const closed = !paired && !wanted;
+  return (
+    <>
+      <SwitchRow
+        label={t.arrivals}
+        hint={closed ? t.arrivalsFirst : t.arrivalsHint}
+        value={turning ?? wanted}
+        disabled={closed || turning !== undefined}
+        onChange={(on) => void wantArrivals(on)}
+      />
+      {wanted && !messages && (
+        <Press accessibilityLabel={t.arrivalsSilent} onPress={() => void Linking.openSettings()}>
+          <Passage>{t.arrivalsSilent}</Passage>
+        </Press>
+      )}
+    </>
   );
 }
 
@@ -109,13 +127,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   dot: { width: 22, height: 22, borderRadius: 11 },
-  simulated: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 16,
-    paddingHorizontal: MARGIN,
-    paddingVertical: 10,
-  },
-  grow: { flex: 1 },
   words: { marginTop: 18 },
 });

@@ -37,6 +37,8 @@ const config: ExpoConfig = {
       ITSAppUsesNonExemptEncryption: false,
       ...english.ios,
       LSSupportsOpeningDocumentsInPlace: false,
+      // The camera says that it has a new picture when nobody looks at the app. Nothing else goes on there.
+      UIBackgroundModes: ['bluetooth-central'],
       CFBundleDocumentTypes: [
         {
           CFBundleTypeName: 'FUREZ',

@@ -10,10 +10,11 @@ const PATHS: Readonly<Record<string, Place>> = {
   '/settings': 'settings',
 };
 
-export const usePlace = create<{ place: Place }>(() => ({ place: 'recipes' }));
+/** `path`: the page itself, also where it lies on top of another one. */
+export const usePlace = create<{ place: Place; path: string }>(() => ({ place: 'recipes', path: '/' }));
 
 /** Somebody has gone somewhere. */
 export function goneTo(path: string): void {
   const place = PATHS[path];
-  if (place !== undefined) usePlace.setState({ place });
+  usePlace.setState(place === undefined ? { path } : { path, place });
 }

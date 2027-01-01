@@ -119,7 +119,7 @@ public actor PhotoSession {
             goOn(own, with: gallery)
             return await gallery.handles.count
         } catch {
-            note("Photos: \(Self.word(error)) at \(stage.rawValue)")
+            note("Photos: \(PhotoNote.word(error)) at \(stage.rawValue)")
             // Closed in the meantime, whatever that broke.
             guard own == round else { throw BridgeError.photosLost }
             await letGo()
@@ -230,7 +230,7 @@ public actor PhotoSession {
             }
             let size = try file.offset()
             try FileManager.default.moveItem(at: part, to: target)
-            let passed = max(Self.seconds(since: start), 0.001)
+            let passed = max(PhotoNote.seconds(since: start), 0.001)
             note(String(format: "Photos: %.1f MB in %.1f s", Double(size) / 1_000_000, passed))
             return name
         } catch {
@@ -241,44 +241,15 @@ public actor PhotoSession {
 
     // MARK: - Steps
 
-    /// The camera's network is up before the camera answers on it, and the address may take a moment.
     private func reach(_ own: Int) async throws -> PhotoConnection {
-        let start = ContinuousClock.now
-        var last: any Error = BridgeError.photosLost
-        var attempt = 0
-        var limit = timing.reach
-        while ContinuousClock.now - start < limit {
-            attempt += 1
-            do {
-                let socket = try await access.socket(within: timing.socket)
-                let connection = PhotoConnection(socket: socket, patience: timing.answer, note: note)
-                do {
-                    try check(own)
-                    try await connection.open(as: clientName, busy: timing.busy, settle: timing.settle)
-                    note(String(format: "Photos: camera reached at attempt %d after %.1f s", attempt, Self.seconds(since: start)))
-                    return connection
-                } catch {
-                    await connection.close()
-                    throw error
-                }
-            } catch BridgeError.localNetworkDenied {
-                // The system says so from the moment it asks, long before anyone has answered.
-                last = BridgeError.localNetworkDenied
-                if stage != .permit, own == round {
-                    note("Photos: the system asks for permission")
-                    limit = ContinuousClock.now - start + timing.permit
-                    enter(.permit)
-                }
-            } catch {
-                last = error
-            }
-            try check(own)
-            try await Task.sleep(for: timing.retry)
+        try await CameraReach(access: access, clientName: clientName, timing: timing, note: note).connection {
+            try await self.check(own)
+        } permit: {
+            await self.askedForPermission(own)
         }
-        note("Photos: not reached after \(attempt) attempts, last \(Self.word(last))")
-        if case BridgeError.localNetworkDenied = last { throw last }
-        throw BridgeError.networkJoinFailed("Die Kamera antwortet dort nicht")
     }
+
+    private func askedForPermission(_ own: Int) { if own == round { enter(.permit) } }
 
     /// When the connection has ended, it is opened anew, and the question is asked once more.
     private func use<T: Sendable>(_ work: @Sendable (PhotoGallery) async throws -> T) async throws -> T {
@@ -292,7 +263,7 @@ public actor PhotoSession {
                     guard Self.isLost(error) else { throw error }
                     // Several may wait for an answer when it happens; the first one looks for the way back.
                     guard stage == .open, returning == nil, self.gallery === gallery else { continue }
-                    note("Photos: lost, \(Self.word(error))")
+                    note("Photos: lost, \(PhotoNote.word(error))")
                 }
             }
             let task = returning?.task ?? comeBack(to: gallery)
@@ -343,14 +314,14 @@ public actor PhotoSession {
             }
             goOn(own, with: gallery)
             lastReturn = .now
-            note(String(format: "Photos: back after %.1f s", Self.seconds(since: start)))
+            note(String(format: "Photos: back after %.1f s", PhotoNote.seconds(since: start)))
             return .success(())
         } catch {
             guard own == round else {
                 if stage == .resting { await bluetooth.disconnect() }
                 return .failure(CancellationError())
             }
-            note("Photos: not back, \(Self.word(error)) at \(stage.rawValue)")
+            note("Photos: not back, \(PhotoNote.word(error)) at \(stage.rawValue)")
             enter(.resting)
             let (half, network) = (opening, network)
             opening = nil
@@ -380,7 +351,7 @@ public actor PhotoSession {
         guard own == round, let gallery else { return false }
         do { try await gallery.keepAwake(after: timing.idle) } catch {
             guard own == round, Self.isLost(error) else { return own == round }
-            note("Photos: lost, \(Self.word(error))")
+            note("Photos: lost, \(PhotoNote.word(error))")
             await rest()
             return false
         }
@@ -429,25 +400,9 @@ public actor PhotoSession {
         }
     }
 
-    private static func seconds(since start: ContinuousClock.Instant) -> Double {
-        let passed = (ContinuousClock.now - start).components
-        return Double(passed.seconds) + Double(passed.attoseconds) / 1e18
-    }
-
-    private static func word(_ error: any Error) -> String {
-        switch error {
-        // These details name numbers and reasons only.
-        case BridgeError.ptp(let operation, let response): "\(operation.hex) answered \(response.hex)"
-        case BridgeError.malformed(let detail), BridgeError.networkJoinFailed(let detail): detail
-        case let error as BridgeError: error.kind
-        case let error as LinkError: "\(error)"
-        default: "\(type(of: error))"
-        }
-    }
-
     private static func readable(_ error: any Error) -> any Error {
         switch error {
-        case is CancellationError, is LinkError: BridgeError.photosLost
+        case is CancellationError, is LinkError, is CameraGoodbye: BridgeError.photosLost
         default: error
         }
     }

@@ -17,6 +17,7 @@ import { CAN_SIMULATE, realCamera, simulatedCamera, type Backend } from '../came
 import { direct, heard, isNotThere } from '../camera/reach';
 import { cameraErrorText } from '../core/errors';
 import type { CameraErrand, RunStep, Work } from '../core/flow';
+import { takeArrivals, useArrivals } from './arrivals';
 import { clock, ids, prefer, useApp } from './library';
 import { letGo, makeRoom, occupy, tie, untie, wantBack } from './link';
 import { noteCamera } from './log';
@@ -124,6 +125,7 @@ export async function takeCamera(simulated: boolean): Promise<void> {
     failure: undefined,
   });
   await readStored();
+  await takeArrivals(next.arrivals, isAtRest);
   tie({
     allowed: () => next.permission() === 'allowed',
     wanted: () => isPaired(),
@@ -137,6 +139,7 @@ export async function takeCamera(simulated: boolean): Promise<void> {
     free: isFree,
     // Switched off and on is what the trial waits for. A connection that ends from here would look the same.
     holds: () => camera().trialReturned,
+    stays: () => useArrivals.getState().wanted,
     away: next.away,
     came: () => void arrivedByItself(),
   });
@@ -153,6 +156,12 @@ function isFree(): boolean {
     usePhotos.getState().stage === 'closed' &&
     (isPaired() || overview !== undefined)
   );
+}
+
+/** Nobody is in the middle of something either: new photos may come now. */
+function isAtRest(): boolean {
+  const { trialReturned, guide, byItself } = camera();
+  return isFree() && !trialReturned && guide === 0 && !byItself;
 }
 
 /** What was wrong because the camera was not there is over. */
