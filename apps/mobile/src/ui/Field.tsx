@@ -1,5 +1,6 @@
 import { StyleSheet, TextInput, View } from 'react-native';
-import { COLOR, FONT, LARGEST_TEXT, MARGIN } from './theme';
+import { useRowEdge } from './Row';
+import { COLOR, FONT, LARGEST_TEXT } from './theme';
 import { Txt } from './Txt';
 
 const LONGEST = 60;
@@ -19,8 +20,9 @@ export function Field({
   onChange: (value: string) => void;
   long?: boolean;
 }) {
+  const edge = useRowEdge();
   return (
-    <View style={[styles.row, long && styles.stacked]}>
+    <View style={[styles.row, { paddingHorizontal: edge }, long && styles.stacked]}>
       <Txt kind="row" color={COLOR.plain} accessible={false}>
         {label}
       </Txt>
@@ -44,7 +46,7 @@ export function Field({
 }
 
 const styles = StyleSheet.create({
-  row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 20, paddingHorizontal: MARGIN },
+  row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 20 },
   stacked: { flexDirection: 'column', alignItems: 'stretch', gap: 4, paddingTop: 14 },
   input: { fontFamily: FONT.regular, color: COLOR.dim },
   short: { flex: 1, minHeight: 56, fontSize: 19, textAlign: 'right' },
