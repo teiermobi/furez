@@ -196,6 +196,18 @@ final class BluetoothTests: XCTestCase {
         XCTAssertEqual(identity.model, "X-E5")
     }
 
+    func testACallSaysWhenBluetoothIsSwitchedOff() async throws {
+        let camera = FakeBluetoothCamera(file: Self.wire(300))
+        await camera.configure { $0.isAway = true }
+        let subject = session(camera)
+        let call = Task { try await subject.call(Self.id) }
+        try await until { await camera.isCalled }
+        await camera.configure { $0.isRadioOff = true }
+        await camera.close()
+        let kind = await kind { try await call.value }
+        XCTAssertEqual(kind, "BLUETOOTH_OFF")
+    }
+
     func testACallGivesUpWhereWaitingWouldNotHelp() async {
         for (expected, power, lost) in [("BLUETOOTH_OFF", BluetoothPower.off, false), ("PAIRING_FAILED", .on, true)] {
             let camera = FakeBluetoothCamera(file: Self.wire(300))

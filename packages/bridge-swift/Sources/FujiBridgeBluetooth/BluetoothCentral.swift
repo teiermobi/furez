@@ -87,7 +87,11 @@ public final class BluetoothCentral: NSObject, BluetoothRadio {
 
 // Made without a queue of its own, so CoreBluetooth calls these on the main thread.
 extension BluetoothCentral: CBCentralManagerDelegate {
-    public nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {}
+    /// Switched off, Bluetooth forgets every call without a word. Whoever waits for an answer has to hear of it.
+    public nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        let isOn = central.state == .poweredOn
+        MainActor.assumeIsolated { if !isOn { links.values.forEach { $0.linkIsDown(nil) } } }
+    }
 
     public nonisolated func centralManager(
         _ central: CBCentralManager,

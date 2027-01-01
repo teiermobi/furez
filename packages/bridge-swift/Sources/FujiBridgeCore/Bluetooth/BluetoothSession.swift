@@ -188,6 +188,11 @@ public actor BluetoothSession {
             step = "opening"
             // Ended while it waited for its turn, or between two attempts.
             if isOver(waiting) { throw BridgeError.bluetoothLost }
+            // Somebody may have switched Bluetooth off in the meantime.
+            if attempt > 1 {
+                try await requirePower()
+                if isOver(waiting) { throw BridgeError.bluetoothLost }
+            }
             do {
                 try await link.open(within: waiting == nil ? timing.call : nil)
                 // Nobody compares digits before the camera is there.

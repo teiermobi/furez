@@ -19,6 +19,8 @@ actor FakeBluetoothCamera: GattLink {
     var answersConnect = true
     /// Switched off: a call with a limit runs into it, one without waits until `comeIntoReach` or `close`.
     var isAway = false
+    /// Bluetooth is switched off on this side.
+    var isRadioOff = false
     var isBusy = false
     /// Never says whether it is ready.
     var isSilent = false
@@ -276,7 +278,7 @@ struct FakeRadio: BluetoothRadio {
     var camera: FakeBluetoothCamera?
     var id = "11111111-2222-4333-8444-555555555555"
 
-    func power() async -> BluetoothPower { state }
+    func power() async -> BluetoothPower { await camera?.isRadioOff == true ? .off : state }
 
     func scan(for duration: Duration) async throws -> [BluetoothFinding] {
         guard camera != nil else { return [] }
