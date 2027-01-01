@@ -18,6 +18,7 @@ const SAMPLES = [
 const NEWEST = 1074;
 /** Pauses, in milliseconds. A phone takes a few seconds into a network that has only just opened. */
 const PACE = { report: 400, network: 4000, camera: 1200, piece: 200, goodbye: 400 };
+const SLOW = { ...PACE, network: 15_000, piece: 400 };
 const PIECES = 14;
 /** So long after somebody has left the app the shutter is pressed, when that is to be seen. */
 const AWAY_MS = 1500;
@@ -40,6 +41,7 @@ export class SimulatedArrivals implements ArrivalSource {
   private readonly folder = new Directory(Paths.cache, 'simulated-arrivals');
   /** Once. */
   private toRefuse = REFUSALS[arrivalRefusal()];
+  private readonly pace = arrivalRefusal() === 'slow' ? SLOW : PACE;
 
   constructor(private readonly bluetooth: SimulatedBluetooth) {
     if (!shootsAlone()) return;
@@ -52,7 +54,7 @@ export class SimulatedArrivals implements ArrivalSource {
     this.taken += 1;
     if (!this.wanted) return;
     this.waiting += 1;
-    setTimeout(() => void this.report(), PACE.report);
+    setTimeout(() => void this.report(), this.pace.report);
   };
 
   private async report(): Promise<void> {
@@ -89,16 +91,16 @@ export class SimulatedArrivals implements ArrivalSource {
   async fetch(): Promise<Result<number, ArrivalProblem>> {
     this.isEnough = false;
     this.enter('network');
-    await pause(PACE.network);
+    await pause(this.pace.network);
     const kind = this.toRefuse;
     this.toRefuse = undefined;
     if (kind !== undefined) return err({ kind, message: '' });
     this.enter('pictures');
-    await pause(PACE.camera);
+    await pause(this.pace.camera);
     let came = 0;
     while (this.waiting > 0 && !this.hasEnough()) {
       for (let piece = 1; piece <= PIECES; piece += 1) {
-        await pause(PACE.piece);
+        await pause(this.pace.piece);
         this.news?.progress(came + 1, came + this.waiting, piece / PIECES);
       }
       this.waiting -= 1;
@@ -106,7 +108,7 @@ export class SimulatedArrivals implements ArrivalSource {
       await this.handOver(this.taken - this.waiting);
     }
     if (came === 0) return err({ kind: 'DISCONNECTED', message: '' });
-    await pause(PACE.goodbye);
+    await pause(this.pace.goodbye);
     return ok(came);
   }
 

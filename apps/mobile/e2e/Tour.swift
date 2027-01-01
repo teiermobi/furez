@@ -1428,7 +1428,8 @@ final class Tour: XCTestCase {
   /// From the first start to the grid: whoever pairs the camera for its photos gets them, with nothing in between.
   /// Two new photos come by themselves while somebody looks at the recipes, and a third one while they are somewhere else.
   func testArrivals() {
-    begin(withCamera: "known", "-arrivals", "away")
+    // A busy Mac needs a while from one tap to the next.
+    begin(withCamera: "known", "-arrivals", "away", "-arrivalsSay", "slow")
     says(say("Kamera verbunden", "Camera connected"), 12)
     let (recipes, settings) = (say("Rezepte", "Recipes"), say("Einstellungen", "Settings"))
     find(settings).tap()
@@ -1452,20 +1453,20 @@ final class Tour: XCTestCase {
     find(recipes).tap()
     says(say("Ein Foto kommt …", "A photo is coming …"))
     shot("ein-foto-kommt")
-    says(say("Foto 2 von 2 …", "Photo 2 of 2 …"), 25)
+    says(say("Foto 2 von 2 …", "Photo 2 of 2 …"), 40)
     settle(0.4)
     shot("zweites-foto-kommt")
-    let came = find(say("2 Fotos angekommen", "2 photos are here"), 20)
+    let came = find(say("2 neue Fotos", "2 new photos"), 20)
     settle(0.4)
     shot("fotos-angekommen")
     XCTAssertLessThanOrEqual(came.frame.width, 190, "\(came.frame)")
     XCTAssertLessThanOrEqual(came.frame.height, 44, "\(came.frame)")
     came.tap()
-    says(say("2 von 2", "2 of 2"))
+    says(say("2 von 2, In Fotos gesichert", "2 of 2, Saved to Photos"))
     settle()
     shot("neues-foto-gross")
     app.swipeRight()
-    says(say("1 von 2", "1 of 2"))
+    says(say("1 von 2, In Fotos gesichert", "1 of 2, Saved to Photos"))
     find(say("Zurück", "Back")).tap()
     // It goes by itself.
     says(say("Kamera verbunden", "Camera connected"), 15)
@@ -1479,17 +1480,17 @@ final class Tour: XCTestCase {
     shot("mitteilung")
     message.tap()
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 8))
-    says(say("Foto angekommen", "Photo is here"), 30)
+    says(say("Neues Foto", "New photo"), 50)
     settle(0.4)
     shot("nach-der-mitteilung")
 
     // On another page it is said at the foot of the screen.
     cameraPlace.tap()
     shutter.tap()
-    let look = find(say("Ansehen", "View"), 30)
+    let look = find(say("Ansehen", "View"), 50)
     shot("auf-einer-anderen-seite")
     look.tap()
-    says(say("4 von 4", "4 of 4"))
+    says(say("4 von 4, In Fotos gesichert", "4 of 4, Saved to Photos"))
   }
 
   private func openPhotos() {

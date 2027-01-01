@@ -408,7 +408,7 @@ export const de = {
   },
   arrivals: {
     comes: (at: number, count: number) => (count === 1 ? 'Ein Foto kommt …' : `Foto ${at} von ${count} …`),
-    came: (count: number) => (count === 1 ? 'Foto angekommen' : `${count} Fotos angekommen`),
+    came: (count: number) => (count === 1 ? 'Neues Foto' : `${count} neue Fotos`),
     waits: 'Ein Foto wartet',
     look: 'Ansehen',
     title: 'Neue Fotos',
@@ -432,7 +432,7 @@ export const de = {
     notFuji: 'Ein freies Projekt, nicht von Fujifilm.',
     arrivals: 'Fotos kommen von selbst',
     arrivalsHint:
-      'Was du aufnimmst, liegt gleich danach in Fotos. Die Kamera schaltet dafür nach jedem Foto ihr WLAN ein: Das braucht Akku, und dein Telefon ist so lange nicht in deinem WLAN.',
+      'Nach dem Auslösen liegen sie gleich in Fotos. Das kostet Akku, und dein Telefon verlässt dafür kurz dein WLAN.',
     arrivalsFirst: 'Kopple zuerst die Kamera.',
     arrivalsSilent: 'FUREZ darf dir nichts mitteilen. Neue Fotos kommen, sobald du die App öffnest.',
     copyLog: 'Verbindungsprotokoll kopieren',
