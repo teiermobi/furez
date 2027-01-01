@@ -1939,7 +1939,8 @@ final class Tour: XCTestCase {
       turnScene(left: false)
       settle(1)
     }
-    settle(2)
+    // The word about holding the photo goes by itself.
+    settle(6)
     shot("bild-bearbeiten")
     find(say("Zurück", "Back")).tap()
     settle()

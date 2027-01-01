@@ -104,7 +104,7 @@ developer certificate.
 
 ## On the iPhone
 
-<img src="docs/images/phone.png" width="100%" alt="Three iPhones: an evening photo half in one recipe and half in the next, with all recipes in a row below it; a recipe with its film, its colours and every setting on one page; and the photos on the card, sorted by day">
+<img src="docs/images/phone.png" width="100%" alt="Three iPhones: a mountain photo in the look of a recipe, with all recipes in a row below it and the collection beside them; a recipe with its film, its colours and every setting on one page; and the photos on the card, sorted by day">
 
 - **Wipe through your recipes:** the finger brings the next recipe across the photo, so that you see both next to each
   other on the way. One swipe is one recipe. A tap shows them in another light, at night or indoors, or on a photo of your
