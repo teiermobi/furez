@@ -32,6 +32,8 @@ const NUMBER = { start: 0x34, end: 0x54 };
 /** A byte the body changes by itself, as real ones do. */
 const LIVE_OFFSET = 0x6e8;
 const FINDING_ID = 'sim-0001';
+/** So many steps a call takes to be answered, or to be taken for unanswered. */
+const CALL_STEPS = 12;
 /** In so many steps a part of an update travels. */
 const OFFER_STEPS = 8;
 
@@ -43,6 +45,10 @@ export class SimulatedBluetooth implements BluetoothPort {
   private linked = false;
   private paired = false;
   private asleep = false;
+  /** Counts how often a call was ended from this side. */
+  private endings = 0;
+  /** Whoever waits for the camera: it was switched on, or nobody wants it any more. */
+  private readonly waiting = new Set<() => void>();
 
   constructor(
     private readonly camera: SimulatedCamera,
@@ -81,16 +87,55 @@ export class SimulatedBluetooth implements BluetoothPort {
     return ok(this.identity());
   }
 
+  async call(
+    id: string,
+    silence: (silent: boolean) => void,
+  ): Promise<Result<NonNullable<BluetoothState['camera']>, CameraError>> {
+    const began = this.endings;
+    await this.wait(CALL_STEPS);
+    if (this.faults.power) return err(cameraError('BLUETOOTH_OFF', 'Bluetooth ist am Mac ausgeschaltet.'));
+    if (this.asleep && began === this.endings) {
+      silence(true);
+      await new Promise<void>((resolve) => this.waiting.add(resolve));
+    }
+    if (began !== this.endings) return err(cameraError('DISCONNECTED', 'Die Verbindung ist abgerissen.'));
+    silence(false);
+    return this.connect(id);
+  }
+
   disconnect(): Promise<void> {
     this.linked = false;
+    this.endings += 1;
+    this.wakeWaiting();
     return Promise.resolve();
   }
 
   /** Switching the camera off and on: the link is gone, the settings stay. */
   powerCycle(): void {
-    this.camera.receiver?.restart();
+    this.switchOff();
+    this.switchOn();
+  }
+
+  switchOff(): void {
     this.linked = false;
+    this.asleep = true;
+  }
+
+  switchOn(): void {
+    if (this.asleep) this.camera.receiver?.restart();
     this.asleep = false;
+    this.wakeWaiting();
+  }
+
+  /** As if it had been paired before the app was started. */
+  know(): void {
+    this.paired = true;
+  }
+
+  private wakeWaiting(): void {
+    const waiting = [...this.waiting];
+    this.waiting.clear();
+    for (const wake of waiting) wake();
   }
 
   async backup(): Promise<Result<BluetoothBackup, CameraError>> {

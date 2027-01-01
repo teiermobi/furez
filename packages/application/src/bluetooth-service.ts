@@ -200,6 +200,8 @@ export class BluetoothService {
   private closedHere = false;
   private stage: BluetoothStage | undefined;
   private busy = false;
+  /** What `connect` has just read, for the first look at the places: every reading takes the camera some seconds. */
+  private fresh: Reading | undefined;
   /** Bodies whose settings were stored before an update since the app was started. */
   private readonly secured = new Set<string>();
   private readonly reasons: BackupReasons;
@@ -228,18 +230,37 @@ export class BluetoothService {
 
   async disconnect(): Promise<void> {
     this.stage = undefined;
-    this.closedHere = true;
+    this.fresh = undefined;
+    // A call that is given up, or a link the camera has ended before, was not closed here.
+    if (await this.isLinked()) this.closedHere = true;
     await this.deps.bluetooth.disconnect();
   }
 
-  /** Connects, checks model and firmware, reads the settings once and finds out how far this body has come. */
-  async connect(id: string): Promise<Result<BluetoothStage, CameraError>> {
+  /**
+   * Only the link, with nothing read: for an app that wants the camera to be there before anybody asks for something. It
+   * waits for a camera that is off until `disconnect`. `connect` goes on from there.
+   */
+  async call(id: string, silence: (silent: boolean) => void): Promise<Result<true, CameraError>> {
+    const { bluetooth } = this.deps;
+    return this.link(id, () => (bluetooth.call ? bluetooth.call(id, silence) : bluetooth.connect(id)));
+  }
+
+  private async isLinked(): Promise<boolean> {
+    const state = await this.deps.bluetooth.state();
+    return state.ok && state.value.camera !== null;
+  }
+
+  private async link(
+    id: string,
+    reach: () => ReturnType<BluetoothPort['connect']>,
+  ): Promise<Result<true, CameraError>> {
     // Connecting over a link that is still up proves nothing about switching the camera off.
-    const before = await this.deps.bluetooth.state();
-    const wasOpen = before.ok && before.value.camera !== null;
-    const connected = await this.deps.bluetooth.connect(id);
+    const wasOpen = await this.isLinked();
+    const connected = await reach();
     if (!connected.ok) return connected;
     const { model, firmware } = connected.value;
+    // What was found out about a body holds for it until the app is closed.
+    if (id !== this.cameraId || normalizeFirmware(firmware) !== this.firmware) this.stage = undefined;
     this.cameraId = id;
     this.firmware = normalizeFirmware(firmware);
     // Nor does a link this app closed itself.
@@ -254,6 +275,14 @@ export class BluetoothService {
         ),
       );
     }
+    return ok(true);
+  }
+
+  /** Connects, checks model and firmware, reads the settings once and finds out how far this body has come. */
+  async connect(id: string): Promise<Result<BluetoothStage, CameraError>> {
+    const called = this.cameraId === id && (await this.isLinked());
+    const linked = called ? ok(true) : await this.link(id, () => this.deps.bluetooth.connect(id));
+    if (!linked.ok) return linked;
     const reading = await this.read();
     if (!reading.ok) {
       await this.disconnect();
@@ -262,6 +291,7 @@ export class BluetoothService {
     this.stage = (await this.trustOf(reading.value))?.stage ?? 'none';
     // The trial is from an earlier start of the app: what the camera did since then, nobody saw.
     if (this.stage === 'returned') this.triedAt ??= this.connections;
+    this.fresh = reading.value;
     return ok(this.stage);
   }
 
@@ -337,7 +367,8 @@ export class BluetoothService {
   }
 
   async readSlots(): Promise<Result<BluetoothSlots, CameraError>> {
-    const reading = await this.read();
+    const reading = this.fresh ? ok(this.fresh) : await this.read();
+    this.fresh = undefined;
     if (!reading.ok) return reading;
     const { file } = reading.value;
     if (reading.value.usb.length === 0) return ok({ custom: [], fs: readFsSlots(this.deps.fsMap, file) });
@@ -580,6 +611,7 @@ export class BluetoothService {
     if (this.busy)
       return err(cameraError('OPERATION_PENDING', 'Über Bluetooth läuft gerade schon eine Übertragung.'));
     this.busy = true;
+    this.fresh = undefined;
     try {
       return await work();
     } finally {

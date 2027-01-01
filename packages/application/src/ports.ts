@@ -196,6 +196,15 @@ export interface BluetoothPort {
   scan(): Promise<Result<BluetoothFinding[], CameraError>>;
   /** Connects and, the first time, pairs: macOS and the camera then show the same six digits. */
   connect(id: string): Promise<Result<NonNullable<BluetoothState['camera']>, CameraError>>;
+  /**
+   * Calls a camera that knows this device and waits until it is there, without a search and for hours if need be:
+   * until `disconnect`. `silence` hears that it does not answer, and later that it does.
+   */
+  call?(
+    id: string,
+    silence: (silent: boolean) => void,
+  ): Promise<Result<NonNullable<BluetoothState['camera']>, CameraError>>;
+  /** Ends a call nobody has answered, too. */
   disconnect(): Promise<void>;
   backup(): Promise<Result<BluetoothBackup, CameraError>>;
   restore(wire: Uint8Array): Promise<Result<true, CameraError>>;

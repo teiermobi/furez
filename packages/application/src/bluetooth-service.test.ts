@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
   DEFAULT_SETTINGS,
   isMonochrome,
@@ -157,6 +157,64 @@ describe('a camera with an open menu', () => {
     all.bluetooth.faults.menuOpen = Infinity;
     expect(kind(await all.service.connect('sim-0001'))).toBe('CAMERA_BUSY');
     expect(all.bluetooth.calls).not.toContain('restore');
+  });
+});
+
+describe('a call to a camera that is off', () => {
+  let silences: boolean[] = [];
+  const silence = (silent: boolean): void => void silences.push(silent);
+  beforeEach(() => {
+    silences = [];
+  });
+
+  it('waits until the camera is switched on, and asks it nothing', async () => {
+    const all = await unlocked();
+    all.bluetooth.switchOff();
+    all.bluetooth.calls.length = 0;
+    const call = all.service.call('sim-0001', silence);
+    await new Promise<void>((resolve) => setTimeout(resolve, 5));
+    expect(silences).toEqual([true]);
+    expect((await all.service.overview()).ok && all.bluetooth.calls).toEqual([]);
+    all.bluetooth.switchOn();
+    expect(await call).toEqual({ ok: true, value: true });
+    expect(silences).toEqual([true, false]);
+    expect(await all.service.overview()).toMatchObject({
+      ok: true,
+      value: { state: { camera: { model: 'X-E5' } }, stage: 'confirmed' },
+    });
+    expect(all.bluetooth.calls).toEqual([]);
+    // Whoever wants something then needs no second connection, and the camera is read once for both answers.
+    expect(await all.service.connect('sim-0001')).toEqual({ ok: true, value: 'confirmed' });
+    expect(kind(await all.service.readSlots())).toBe('ok');
+    expect(all.bluetooth.calls).toEqual(['backup']);
+    await all.service.readSlots();
+    expect(all.bluetooth.calls).toEqual(['backup', 'backup']);
+  });
+
+  it('ends when nobody wants it any more, and that does not count as hanging up', async () => {
+    const all = await connected();
+    await all.service.tryOut();
+    all.bluetooth.switchOff();
+    const call = all.service.call('sim-0001', silence);
+    await new Promise<void>((resolve) => setTimeout(resolve, 5));
+    await all.service.disconnect();
+    expect(kind(await call)).toBe('DISCONNECTED');
+    // The camera has been off since the trial, whatever the app did in between.
+    all.bluetooth.switchOn();
+    expect(kind(await all.service.call('sim-0001', silence))).toBe('ok');
+    expect(await all.service.connect('sim-0001')).toEqual({ ok: true, value: 'returned' });
+    expect(await all.service.confirmTrial()).toEqual({ ok: true, value: 'confirmed' });
+  });
+
+  it('gives up where waiting would not help', async () => {
+    const all = setup();
+    all.camera.plug(false);
+    all.bluetooth.faults.power = 'off';
+    expect(kind(await all.service.call('sim-0001', silence))).toBe('BLUETOOTH_OFF');
+    const old = setup({ firmware: '1.00' });
+    old.camera.plug(false);
+    expect(kind(await old.service.call('sim-0001', silence))).toBe('UNSUPPORTED_CAMERA');
+    expect(await old.service.overview()).toMatchObject({ ok: true, value: { state: { camera: null } } });
   });
 });
 
