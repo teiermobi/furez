@@ -130,7 +130,7 @@ public actor PhotoSession {
     public func close() async {
         round += 1
         // Nobody else would end a call without a limit.
-        if waits, [.bluetooth, .away].contains(stage) { await bluetooth.disconnect() }
+        if waits, [.bluetooth, .away, .again].contains(stage) { await bluetooth.disconnect() }
         await letGo()
     }
 
