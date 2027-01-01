@@ -29,7 +29,9 @@ public final class CameraPhotosModule: Module {
         while await MainActor.run(body: { UIApplication.shared.applicationState == .background }) {
           try? await Task.sleep(for: .milliseconds(300))
         }
-      }
+      },
+      // Whoever wants the photos switches the camera on when they hear that it is off, and not before.
+      waits: true
     )
   }()
   private var leaving: Task<Void, Never>?

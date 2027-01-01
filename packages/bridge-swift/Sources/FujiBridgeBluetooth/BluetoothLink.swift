@@ -6,7 +6,8 @@ import FujiBridgeCore
 /// numbers only: names and other texts of a peripheral can hold part of its serial number.
 @MainActor
 final class BluetoothLink: NSObject, GattLink {
-    private static let connectLimit: Duration = .seconds(20)
+    /// From the first answer of a camera to everything it offers.
+    private static let discoveryLimit: Duration = .seconds(20)
     private static let answerLimit: Duration = .seconds(10)
 
     private let central: CBCentralManager
@@ -31,12 +32,14 @@ final class BluetoothLink: NSObject, GattLink {
 
     var isOpen: Bool { peripheral.state == .connected && !characteristics.isEmpty }
 
+    var isHeard: Bool { peripheral.state == .connected }
+
     /// What fits into one packet. With response longer writes are cut into pieces, which the camera may not expect.
     var writeLimit: Int { peripheral.maximumWriteValueLength(for: .withoutResponse) }
 
     func has(_ characteristic: FujiCharacteristic) -> Bool { characteristics[characteristic] != nil }
 
-    func open() async throws {
+    func open(within limit: Duration?) async throws {
         guard !isOpen else { return }
         characteristics = [:]
         reports = [:]
@@ -44,7 +47,7 @@ final class BluetoothLink: NSObject, GattLink {
         opening = waiter
         defer { opening = nil }
         do {
-            try await waiter.wait(Self.connectLimit) {
+            try await waiter.wait(limit) {
                 if peripheral.state == .connected {
                     linkIsUp()
                 } else {
@@ -114,6 +117,7 @@ final class BluetoothLink: NSObject, GattLink {
     // MARK: - What the central manager sees
 
     func linkIsUp() {
+        opening?.end(after: Self.discoveryLimit)
         // All of them: the states a client listens to are spread over most of the services.
         peripheral.discoverServices(nil)
     }

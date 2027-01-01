@@ -38,6 +38,8 @@ public actor PhotoSession {
         case closed
         /// Reaching the camera over Bluetooth.
         case bluetooth
+        /// It does not answer: it is off or too far away. The way goes on by itself as soon as it does.
+        case away
         /// The camera opens its Wi-Fi, and this device joins it.
         case network
         /// The system waits for the permission to reach devices on the local network.
@@ -64,6 +66,8 @@ public actor PhotoSession {
     /// Waits until somebody looks at the app. Without it a connection that ends by itself closes the session; with it the
     /// list stays, and the connection comes back with the next question.
     private let attended: (@Sendable () async -> Void)?
+    /// Waits for a camera that is off, until `close`, instead of giving up after some seconds.
+    private let waits: Bool
     private var stage = Stage.closed
     private var gallery: PhotoGallery?
     /// Not yet through with its opening.
@@ -86,7 +90,8 @@ public actor PhotoSession {
         note: @escaping @Sendable (String) -> Void = { _ in },
         onStage: @escaping @Sendable (Stage) -> Void = { _ in },
         onProgress: @escaping @Sendable (PhotoProgress) -> Void = { _ in },
-        attended: (@Sendable () async -> Void)? = nil
+        attended: (@Sendable () async -> Void)? = nil,
+        waits: Bool = false
     ) {
         self.bluetooth = bluetooth
         self.access = access
@@ -96,6 +101,7 @@ public actor PhotoSession {
         self.onStage = onStage
         self.onProgress = onProgress
         self.attended = attended
+        self.waits = waits
     }
 
     public var currentStage: Stage { stage }
@@ -114,13 +120,17 @@ public actor PhotoSession {
             return await gallery.handles.count
         } catch {
             note("Photos: \(Self.word(error)) at \(stage.rawValue)")
-            if own == round { await letGo() }
+            // Closed in the meantime, whatever that broke.
+            guard own == round else { throw BridgeError.photosLost }
+            await letGo()
             throw Self.readable(error)
         }
     }
 
     public func close() async {
         round += 1
+        // Nobody else would end a call without a limit.
+        if waits, [.bluetooth, .away].contains(stage) { await bluetooth.disconnect() }
         await letGo()
     }
 
@@ -144,7 +154,11 @@ public actor PhotoSession {
     /// From a sleeping camera to its list.
     private func connect(_ own: Int) async throws -> PhotoGallery {
         enter(.bluetooth)
-        _ = try await bluetooth.reconnect()
+        if waits {
+            _ = try await bluetooth.reconnect { isSilent in Task { await self.heard(!isSilent, own) } }
+        } else {
+            _ = try await bluetooth.reconnect()
+        }
         try check(own)
         enter(.network)
         let network = try await bluetooth.openNetwork(within: timing.launch, retry: timing.launchRetry)
@@ -165,6 +179,13 @@ public actor PhotoSession {
         try await gallery.open { await self.enter(.confirm) }
         try check(own)
         return gallery
+    }
+
+    /// What the call to the camera brings, as long as nothing else has come of it.
+    private func heard(_ answers: Bool, _ own: Int) {
+        guard own == round, (answers ? [.away] : [.bluetooth, .again]).contains(stage) else { return }
+        // On the way back the page knows only that one.
+        enter(!answers ? .away : returning?.round == own ? .again : .bluetooth)
     }
 
     /// `start` counts from the newest file.

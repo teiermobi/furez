@@ -28,13 +28,15 @@ final class PhotoSessionTests: XCTestCase {
         9: .init(name: "DSCF0003.MOV", data: Data(repeating: 1, count: 900), date: "20261226T120000"),
     ]
 
-    private func setup(known: Bool = true, returns: Bool = false, files: [UInt32: FakePhotoCamera.File] = PhotoSessionTests.files) async -> Setup {
+    private func setup(known: Bool = true, returns: Bool = false, waits: Bool = false, files: [UInt32: FakePhotoCamera.File] = PhotoSessionTests.files) async -> Setup {
         let bluetooth = FakeBluetoothCamera(file: Data())
         if known { await bluetooth.configure { $0.remembered = Self.id } }
         let camera = FakePhotoCamera()
         await camera.configure { $0.files = files }
         var link = BluetoothSession.Timing()
         (link.answer, link.settle, link.retry, link.pause) = (.milliseconds(20), .zero, .milliseconds(1), .zero)
+        if waits { link.settle = .milliseconds(20) }
+        (link.silence, link.look) = (.milliseconds(20), .milliseconds(1))
         var timing = PhotoSession.Timing()
         (timing.launch, timing.launchRetry, timing.reach) = (.milliseconds(50), .milliseconds(1), .milliseconds(200))
         (timing.retry, timing.settle, timing.busy, timing.look) = (.milliseconds(1), .zero, .milliseconds(1), .milliseconds(1))
@@ -48,7 +50,7 @@ final class PhotoSessionTests: XCTestCase {
             bluetooth: BluetoothSession(radio: FakeRadio(camera: bluetooth), timing: link, note: { notes.add($0) }),
             access: camera, timing: timing, note: { notes.add($0) }, onStage: { stages.add($0.rawValue) },
             onProgress: { progress.add("\($0.handle) \($0.received)/\($0.size)") },
-            attended: returns ? attended : nil
+            attended: returns ? attended : nil, waits: waits
         )
         return Setup(session: session, camera: camera, bluetooth: bluetooth, notes: notes, stages: stages, progress: progress)
     }
@@ -111,6 +113,54 @@ final class PhotoSessionTests: XCTestCase {
         let it = await setup(known: false)
         await assertFails(.notPaired) { try await it.session.open() }
         XCTAssertEqual(it.stages.all, ["bluetooth", "closed"])
+    }
+
+    private func until(_ isTrue: () async -> Bool) async throws {
+        while await !isTrue() { try await Task.sleep(for: .milliseconds(1)) }
+    }
+
+    func testWaitsForACameraThatIsOffAndGoesOnByItself() async throws {
+        let it = await setup(waits: true)
+        await it.bluetooth.configure { $0.isAway = true }
+        let session = it.session
+        let way = Task { try await session.open() }
+        try await until { it.stages.all.last == "away" }
+        await it.bluetooth.comeIntoReach()
+        let total = try await way.value
+        XCTAssertEqual(total, 3)
+        XCTAssertEqual(it.stages.all, ["bluetooth", "away", "bluetooth", "network", "camera", "open"])
+    }
+
+    func testWhoeverLeavesEndsTheWait() async throws {
+        let it = await setup(returns: true, waits: true)
+        await it.bluetooth.configure { $0.isAway = true }
+        let session = it.session
+        for leave in [session.close, session.rest] {
+            let way = Task { try await session.open() }
+            try await until { it.stages.all.last == "away" }
+            await leave()
+            await assertFails(.photosLost) { try await way.value }
+            XCTAssertEqual(it.stages.all.last, "closed")
+            let isCalled = await it.bluetooth.isCalled
+            XCTAssertFalse(isCalled)
+        }
+        let left = await it.camera.left
+        XCTAssertEqual(left, 0, "it never joined")
+    }
+
+    func testTheWayBackWaitsForTheCameraAsWell() async throws {
+        let it = await setup(returns: true, waits: true)
+        _ = try await it.session.open()
+        _ = try await it.session.files(from: 0, count: 2)
+        await it.bluetooth.configure { $0.isAway = true }
+        await it.camera.close()
+        let session = it.session
+        let answer = Task { try await session.preview(handle: 9).count }
+        try await until { it.stages.all.last == "away" }
+        await it.bluetooth.comeIntoReach()
+        let count = try await answer.value
+        XCTAssertEqual(count, 1_300_002)
+        XCTAssertEqual(it.stages.all.suffix(4), ["again", "away", "again", "open"])
     }
 
     func testKeepsAskingWhileTheCameraIsBusyAndGivesUp() async throws {

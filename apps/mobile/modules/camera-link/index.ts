@@ -10,6 +10,8 @@ export interface CameraLink {
     event: 'offered',
     listener: (event: { sent: number; total: number }) => void,
   ): { remove(): void };
+  /** Whether the camera answers, while `call` waits for it. */
+  addListener(event: 'silence', listener: (event: { silent: boolean }) => void): { remove(): void };
   state(): Promise<{
     power: string;
     camera?: { model: string; firmware: string };
@@ -18,14 +20,20 @@ export interface CameraLink {
   }>;
   scan(): Promise<LinkAnswer<{ id: string; model: string; signal: number }[]>>;
   connect(id: string): Promise<LinkAnswer<{ model: string; firmware: string }>>;
+  /** Waits for a camera that knows this phone, as long as it takes: until `disconnect`. */
+  call(id: string): Promise<LinkAnswer<{ model: string; firmware: string }>>;
   disconnect(): Promise<void>;
+  /** What the person has said to iOS about Bluetooth. Looking asks nobody. */
+  permission(): 'unasked' | 'allowed' | 'denied';
+  /** True once the app has been in the background for so many seconds, false as soon as it is in front again. */
+  away(seconds: number): Promise<boolean>;
   backup(): Promise<LinkAnswer<{ size: number; wire: string }>>;
   restore(wire: string): Promise<LinkAnswer<true>>;
   /** A part of an update for FUREZ. The camera refuses it as settings, which is what the answer says. */
   offer(wire: string, fast: boolean): Promise<LinkAnswer<boolean>>;
   /**
-   * The last hundred steps of the connection and those of the session before, without a name, an id or a value of the
-   * camera.
+   * The last steps of the connection, and those of the starts of the app before, without a name, an id or a value of
+   * the camera.
    */
   notes(): string[];
   /** Adds to them. The caller sees to it that the line holds none of that either. */

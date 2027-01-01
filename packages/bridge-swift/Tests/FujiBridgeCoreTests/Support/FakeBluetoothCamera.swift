@@ -17,6 +17,8 @@ actor FakeBluetoothCamera: GattLink {
     var dropsAfterPairing = 0
     var pairingLost = false
     var answersConnect = true
+    /// Switched off: a call with a limit runs into it, one without waits until `comeIntoReach` or `close`.
+    var isAway = false
     var isBusy = false
     /// Never says whether it is ready.
     var isSilent = false
@@ -57,6 +59,9 @@ actor FakeBluetoothCamera: GattLink {
 
     private(set) var isOpen = false
     private(set) var opens = 0
+    private var caller: CheckedContinuation<Void, any Error>?
+    var isHeard: Bool { isOpen }
+    var isCalled: Bool { caller != nil }
     private(set) var log: [String] = []
     private(set) var clientName: Data?
     private(set) var frames: [Data] = []
@@ -78,14 +83,28 @@ actor FakeBluetoothCamera: GattLink {
 
     func configure(_ change: @Sendable (isolated FakeBluetoothCamera) -> Void) { change(self) }
 
-    func open() async throws {
+    func open(within limit: Duration?) async throws {
         opens += 1
         guard answersConnect else { throw LinkError.timeout }
+        if isAway {
+            guard limit == nil else { throw LinkError.timeout }
+            try await withCheckedThrowingContinuation { caller = $0 }
+        }
         isOpen = true
         reports = [:]
     }
 
-    func close() async { isOpen = false }
+    func comeIntoReach() {
+        isAway = false
+        caller?.resume()
+        caller = nil
+    }
+
+    func close() async {
+        isOpen = false
+        caller?.resume(throwing: LinkError.closed)
+        caller = nil
+    }
 
     func has(_ characteristic: FujiCharacteristic) async -> Bool { !missing.contains(characteristic) }
 

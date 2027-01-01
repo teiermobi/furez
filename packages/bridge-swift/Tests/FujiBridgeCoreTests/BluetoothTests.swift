@@ -14,14 +14,16 @@ final class BluetoothTests: XCTestCase {
         _ camera: FakeBluetoothCamera?,
         power: BluetoothPower = .on,
         pause: Duration = .zero,
+        settle: Duration = .zero,
         clientName: String = "FUREZ",
         note: @escaping @Sendable (String) -> Void = { _ in }
     ) -> BluetoothSession {
         var timing = BluetoothSession.Timing()
         timing.retry = .zero
-        timing.settle = .zero
+        timing.settle = settle
         timing.scan = .zero
         timing.pairing = .milliseconds(200)
+        (timing.silence, timing.look) = (.milliseconds(20), .milliseconds(1))
         timing.pause = pause
         timing.moment = min(pause, .milliseconds(20))
         return BluetoothSession(radio: FakeRadio(state: power, camera: camera), timing: timing, clientName: clientName, note: note)
@@ -142,6 +144,66 @@ final class BluetoothTests: XCTestCase {
         }
         let stranger = await kind { try await self.session(nil).connect(to: Self.id) }
         XCTAssertEqual(stranger, "NO_CAMERA")
+    }
+
+    // MARK: - A call without a limit
+
+    private func until(_ isTrue: () async -> Bool) async throws {
+        while await !isTrue() { try await Task.sleep(for: .milliseconds(1)) }
+    }
+
+    func testACallWaitsUntilTheCameraIsSwitchedOn() async throws {
+        let camera = FakeBluetoothCamera(file: Self.wire(300))
+        // The digits have their time from the moment the camera is there.
+        await camera.configure { $0.isAway = true; $0.unencryptedReads = 2 }
+        let subject = session(camera, settle: .milliseconds(20))
+        let heard = PhotoSessionTests.Notes()
+        let call = Task { try await subject.call(Self.id) { heard.add($0 ? "silent" : "there") } }
+        try await until { heard.all == ["silent"] }
+        try await Task.sleep(for: .milliseconds(250))
+        await camera.comeIntoReach()
+        let identity = try await call.value
+        XCTAssertEqual(identity.model, "X-E5")
+        XCTAssertEqual(heard.all.prefix(2), ["silent", "there"])
+        let opens = await camera.opens
+        XCTAssertEqual(opens, 1, "called once, never searched")
+        // Over a link that is up nobody has to wait, and nothing is said.
+        let again = try await subject.reconnect { _ in XCTFail("silent") }
+        XCTAssertEqual(again, identity)
+    }
+
+    func testACallEndsWhenNobodyWantsItAnyMore() async throws {
+        let camera = FakeBluetoothCamera(file: Self.wire(300))
+        await camera.configure { $0.isAway = true; $0.remembered = Self.id }
+        let subject = session(camera)
+        let first = Task { try await subject.call(Self.id) }
+        try await until { await camera.isCalled }
+        // This one still waits for its turn.
+        let second = Task { try await subject.reconnect { _ in } }
+        try await Task.sleep(for: .milliseconds(20))
+        await subject.disconnect()
+        let kinds = (await kind { try await first.value }, await kind { try await second.value })
+        XCTAssertEqual([kinds.0, kinds.1], ["DISCONNECTED", "DISCONNECTED"])
+        let opens = await camera.opens
+        XCTAssertEqual(opens, 1)
+        // Somebody who waits at the phone hears after some seconds that it is not there, and the next call is a new one.
+        let kind = await kind { try await subject.connect(to: Self.id) }
+        XCTAssertEqual(kind, "NO_CAMERA")
+        let third = Task { try await subject.call(Self.id) }
+        try await until { await camera.isCalled }
+        await camera.comeIntoReach()
+        let identity = try await third.value
+        XCTAssertEqual(identity.model, "X-E5")
+    }
+
+    func testACallGivesUpWhereWaitingWouldNotHelp() async {
+        for (expected, power, lost) in [("BLUETOOTH_OFF", BluetoothPower.off, false), ("PAIRING_FAILED", .on, true)] {
+            let camera = FakeBluetoothCamera(file: Self.wire(300))
+            await camera.configure { $0.pairingLost = lost }
+            let subject = session(camera, power: power)
+            let kind = await kind { try await subject.call(Self.id) }
+            XCTAssertEqual(kind, expected)
+        }
     }
 
     func testBluetoothOffOrForbidden() async {

@@ -1,3 +1,4 @@
+import CoreBluetooth
 import ExpoModulesCore
 import FujiBridgeBluetooth
 import FujiBridgeCore
@@ -10,7 +11,7 @@ public final class CameraLinkModule: Module {
   public func definition() -> ModuleDefinition {
     Name("CameraLink")
 
-    Events("offered")
+    Events("offered", "silence")
 
     AsyncFunction("state") { () async -> [String: Any] in
       let state = await Camera.session.state()
@@ -34,8 +35,41 @@ public final class CameraLinkModule: Module {
       await CameraAnswer.of { Self.fields(try await Camera.session.connect(to: id)) }
     }
 
+    // Waits for a camera that knows this phone, without a search and as long as it takes: until `disconnect`.
+    AsyncFunction("call") { [weak self] (id: String) async -> [String: Any] in
+      await CameraAnswer.of {
+        Self.fields(try await Camera.session.call(id) { [weak self] in self?.sendEvent("silence", ["silent": $0]) })
+      }
+    }
+
     AsyncFunction("disconnect") { () async -> Void in
       await Camera.session.disconnect()
+    }
+
+    // Asks nobody and starts nothing: whoever wants to call the camera by itself looks here first.
+    Function("permission") { () -> String in
+      switch CBCentralManager.authorization {
+      case .allowedAlways: "allowed"
+      case .notDetermined: "unasked"
+      default: "denied"
+      }
+    }
+
+    // True once the app has been in the background for so long, false as soon as it is in front again. iOS lets the app
+    // run that long, and a little longer for what the answer leads to.
+    AsyncFunction("away") { (seconds: Double) async -> Bool in
+      let task = await MainActor.run { UIApplication.shared.beginBackgroundTask(withName: "away") }
+      let end = ContinuousClock.now + .seconds(seconds)
+      var isAway = true
+      while isAway, ContinuousClock.now < end {
+        try? await Task.sleep(for: .milliseconds(300))
+        isAway = await MainActor.run { UIApplication.shared.applicationState == .background }
+      }
+      Task {
+        try? await Task.sleep(for: .seconds(3))
+        await MainActor.run { UIApplication.shared.endBackgroundTask(task) }
+      }
+      return isAway
     }
 
     AsyncFunction("backup") { () async -> [String: Any] in
@@ -145,11 +179,12 @@ enum CameraAnswer {
   }
 }
 
-/// The last steps of the session, with the time of day, and those of the session before: something may go wrong in one
-/// start of the app and be told in the next. BluetoothSession and PhotoSession put no name, id or value of a camera, a
+/// The last steps of this start of the app, with the time of day, and those of the starts before: something may go wrong in
+/// one and be told much later. BluetoothSession and PhotoSession put no name, id or value of a camera, a
 /// network or a file in them. They lie in the private folder and leave the phone only through the person's own hands.
 final class Notes: @unchecked Sendable {
   private static let most = 100
+  private static let mostBefore = 200
   private let lock = NSLock()
   private let before: [String]
   private var lines: [String] = []
@@ -160,29 +195,37 @@ final class Notes: @unchecked Sendable {
   init() {
     guard let folder = try? PrivateFolder.url() else { (file, before) = (nil, []); return }
     let (file, earlier) = (folder.appendingPathComponent("notes.txt"), folder.appendingPathComponent("notes-before.txt"))
-    // A start without a word about the camera leaves no file, and does not push out the one before.
-    if FileManager.default.fileExists(atPath: file.path) {
-      _ = try? FileManager.default.removeItem(at: earlier)
-      try? FileManager.default.moveItem(at: file, to: earlier)
+    // The app calls the camera at every start, so the start that matters is seldom the last one.
+    let old = Self.lines(of: earlier), last = Self.lines(of: file)
+    before = Array((old + last).suffix(Self.mostBefore))
+    if !last.isEmpty {
+      Self.write(before, to: earlier)
+      _ = try? FileManager.default.removeItem(at: file)
     }
-    before = ((try? String(contentsOf: earlier, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
     self.file = file
+  }
+
+  private static func lines(of file: URL) -> [String] {
+    ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+  }
+
+  private static func write(_ lines: [String], to file: URL) {
+    let text = lines.joined(separator: "\n")
+    try? Data(text.utf8).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
   }
 
   var all: [String] { before + lock.withLock { lines } }
 
   func add(_ line: String) {
-    let text = lock.withLock {
+    let all = lock.withLock {
       // Which start of the app this is.
       if lines.isEmpty { lines.append("-- \(Self.clock("yyyy-MM-dd HH:mm").string(from: Date()))") }
       lines.append("\(clock.string(from: Date()))  \(line)")
       if lines.count > Self.most { lines.removeSubrange(1...(lines.count - Self.most)) }
-      return lines.joined(separator: "\n")
+      return lines
     }
     guard let file else { return }
-    writing.async {
-      try? Data(text.utf8).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-    }
+    writing.async { Self.write(all, to: file) }
   }
 
   private static func clock(_ format: String) -> DateFormatter {

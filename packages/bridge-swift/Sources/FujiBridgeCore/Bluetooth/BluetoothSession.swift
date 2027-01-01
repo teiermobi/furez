@@ -6,6 +6,12 @@ public actor BluetoothSession {
         /// The search ends soon after the first camera; this is how long it goes on without one. Long enough to find
         /// KOPPLUNG in the camera's menu after the search has begun.
         public var scan: Duration = .seconds(35)
+        /// How long the camera may take to answer a call that somebody waits for.
+        public var call: Duration = .seconds(20)
+        /// A camera that is on answers a call within about two seconds. After this it is taken for one that is off.
+        public var silence: Duration = .seconds(4)
+        /// How often a call without a limit is looked after.
+        public var look: Duration = .milliseconds(200)
         /// How long the camera may take for one answer.
         public var answer: Duration = .seconds(10)
         /// How long a person may take to compare the six digits.
@@ -39,6 +45,10 @@ public actor BluetoothSession {
     private var needsPause = false
     /// What the camera called this client the last time, to say in the log whether that changed.
     private var lastStatus: Data?
+    /// The camera that is called without a limit.
+    private var called: (any GattLink)?
+    /// Counts how often a call was ended from here. One that began before that no longer counts.
+    private var endings = 0
 
     public init(
         radio: any BluetoothRadio,
@@ -78,13 +88,21 @@ public actor BluetoothSession {
         try await lock.withLock { try await self.establish(id) }
     }
 
-    /// The camera from last time, connected now unless it still is.
-    public func reconnect() async throws -> BluetoothIdentity {
-        try await lock.withLock {
+    /// Calls a camera that knows this device and waits until it is there, however long that takes: until `disconnect`.
+    /// `onSilence` hears that the camera does not answer, and later that it does.
+    public func call(_ id: String, onSilence: @escaping @Sendable (Bool) -> Void = { _ in }) async throws -> BluetoothIdentity {
+        let began = endings
+        return try await lock.withLock { try await self.establish(id, waiting: Waiting(began: began, onSilence: onSilence)) }
+    }
+
+    /// The camera from last time, connected now unless it still is. With `onSilence` it waits as `call` does.
+    public func reconnect(onSilence: (@Sendable (Bool) -> Void)? = nil) async throws -> BluetoothIdentity {
+        let waiting = onSilence.map { Waiting(began: endings, onSilence: $0) }
+        return try await lock.withLock {
             if let link = await self.link, await link.isOpen, let identity = await self.identity { return identity }
             try await self.requirePower()
             guard let id = await self.radio.remembered() else { throw BridgeError.notPaired }
-            return try await self.establish(id)
+            return try await self.establish(id, waiting: waiting)
         }
     }
 
@@ -100,7 +118,10 @@ public actor BluetoothSession {
         }
     }
 
+    /// Waits for a transfer that is running, and ends a call nobody has answered yet.
     public func disconnect() async {
+        endings += 1
+        await called?.close()
         try? await lock.withLock { await self.drop() }
     }
 
@@ -143,23 +164,44 @@ public actor BluetoothSession {
         throw BridgeError.bluetoothDenied
     }
 
-    private func establish(_ id: String) async throws -> BluetoothIdentity {
+    /// A call without a limit.
+    private struct Waiting: Sendable {
+        /// The endings there were when it was wanted.
+        var began: Int
+        var onSilence: @Sendable (Bool) -> Void
+    }
+
+    private func establish(_ id: String, waiting: Waiting? = nil) async throws -> BluetoothIdentity {
         try await requirePower()
         await drop()
         guard let link = await radio.link(to: id) else { throw BridgeError.bluetoothNotFound }
-        let deadline = ContinuousClock.now + timing.pairing
+        called = waiting == nil ? nil : link
+        let watch = waiting.map { lookAfter(link, $0.onSilence) }
+        defer {
+            called = nil
+            watch?.cancel()
+        }
+        var deadline = ContinuousClock.now + timing.pairing
         var refusals = 0
         for attempt in 1... {
             let start = ContinuousClock.now
             step = "opening"
+            // Ended while it waited for its turn, or between two attempts.
+            if isOver(waiting) { throw BridgeError.bluetoothLost }
             do {
-                try await link.open()
+                try await link.open(within: waiting == nil ? timing.call : nil)
+                // Nobody compares digits before the camera is there.
+                if waiting != nil { deadline = .now + timing.pairing }
                 let identity = try await handshake(link, until: deadline)
                 self.link = link
                 self.identity = identity
                 await radio.remember(id)
                 note("Bluetooth attempt \(attempt): connected after \(Self.seconds(since: start))")
                 return identity
+            } catch where isOver(waiting) {
+                note("Bluetooth attempt \(attempt): ended from here at \(step) after \(Self.seconds(since: start))")
+                await link.close()
+                throw BridgeError.bluetoothLost
             } catch LinkError.closed where attempt < Self.attempts {
                 if step == "greeting" { refusals += 1 }
                 note("Bluetooth attempt \(attempt): closed at \(step) after \(Self.seconds(since: start))")
@@ -176,6 +218,28 @@ public actor BluetoothSession {
             }
         }
         throw BridgeError.bluetoothLost
+    }
+
+    private func isOver(_ waiting: Waiting?) -> Bool { waiting.map { $0.began != endings } ?? false }
+
+    /// Says once that the camera does not answer, and once that it does, as often as that changes.
+    private func lookAfter(_ link: any GattLink, _ tell: @escaping @Sendable (Bool) -> Void) -> Task<Void, Never> {
+        let timing = timing
+        return Task {
+            var heard = ContinuousClock.now
+            var isSilent = false
+            while !Task.isCancelled {
+                if await link.isHeard {
+                    heard = .now
+                    if isSilent { tell(false) }
+                    isSilent = false
+                } else if !isSilent, ContinuousClock.now - heard >= timing.silence {
+                    isSilent = true
+                    tell(true)
+                }
+                try? await Task.sleep(for: timing.look)
+            }
+        }
     }
 
     /// Reading the first protected value makes macOS and the camera show the six digits. The status has to be read and

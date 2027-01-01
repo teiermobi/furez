@@ -129,8 +129,11 @@ public enum LinkError: Error, Equatable, Sendable {
 
 /// One Bluetooth connection to a camera. The real one wraps CoreBluetooth; tests pass a fake.
 public protocol GattLink: Sendable {
-    /// Connects and finds the characteristics. Can be called again after the camera has dropped the link.
-    func open() async throws
+    /// Connects and finds the characteristics. Can be called again after the camera has dropped the link. Without a limit
+    /// it waits until the camera is there, without searching, or until somebody closes the link.
+    func open(within limit: Duration?) async throws
+    /// The camera has answered the call, whatever still has to be asked.
+    var isHeard: Bool { get async }
     func close() async
     var isOpen: Bool { get async }
     /// Bytes that fit into one write.
