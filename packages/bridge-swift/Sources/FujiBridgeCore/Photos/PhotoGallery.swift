@@ -5,7 +5,6 @@ import Foundation
 /// at the end. Sources: libfuji lib/fuji.c, fujikit docs/FUJIFILM-PROTOCOL.md §5.4–5.6 (both MIT).
 actor PhotoGallery {
     private enum Property {
-        static let events: UInt32 = 0xD212
         static let shrink: UInt32 = 0xD226
         static let trueSizes: UInt32 = 0xD227
         /// The most the camera hands out at once.
@@ -359,15 +358,8 @@ actor PhotoGallery {
     // MARK: - Questions
 
     private func events() async throws -> [UInt32: UInt32] {
-        let reply = try await connection.send(.getDevicePropValue, [Property.events])
-        guard reply.isOK, !reply.data.isEmpty else { return [:] }
-        var reader = ByteReader(reply.data)
-        var events: [UInt32: UInt32] = [:]
-        for _ in 0..<(try reader.u16()) where reader.remaining >= 6 {
-            let property = UInt32(try reader.u16())
-            events[property] = try reader.u32()
-        }
-        return events
+        let reply = try await connection.send(.getDevicePropValue, [CameraEvents.property])
+        return reply.isOK ? CameraEvents.numbers(in: reply.data) : [:]
     }
 
     private func set(_ property: UInt32, _ value: UInt16, within limit: Duration? = nil) async throws -> PTPReply {
