@@ -61,14 +61,20 @@ actor FakeBluetoothCamera: GattLink {
     var rawOverNetwork: UInt8 = 0
     var refusesRaw = false
     /// Whether new pictures are to be sent, as last written.
-    private(set) var sendsPictures = false
+    var sendsPictures = false
+    /// What its switch for RAW files takes: an X-E5 1 for on and 2 for off.
+    var rawChoices: [UInt8] = [1, 2, 3]
     /// It says so when it is asked.
     var showsOrder = true
     /// What it says about its Wi-Fi when it is asked: closed 0x8000, going up 0x8002, open for its card 0x8001, open for new
-    /// pictures 0x8003, where it does not hear a launch. Nothing if it cannot be asked.
+    /// pictures 0x8003, where a launch only ends that. Nothing if it cannot be asked.
     var accessPoint: UInt16? = 0x8000
     /// A network from before closes after it was asked so often.
     var closesAfterLooks = 0
+    /// Pictures wait, and it opens its own network for whoever connects.
+    var opensForPictures = false
+    /// The same once it has counted anew what waits.
+    var opensWhenRawChanges = false
     /// What it reports about its Wi-Fi does not arrive.
     var losesReports = false
     /// What it answers when somebody reads the state of its pictures. Nothing: that state can only be listened to.
@@ -117,6 +123,7 @@ actor FakeBluetoothCamera: GattLink {
         }
         isOpen = true
         reports = [:]
+        if opensForPictures { accessPoint = 0x8003 }
     }
 
     /// Says something by itself.
@@ -202,11 +209,16 @@ actor FakeBluetoothCamera: GattLink {
             }
         case .clientName: clientName = data
         case .rawOverNetwork:
-            if refusesRaw { throw LinkError.failed("Bluetooth-Antwort 3") }
+            if refusesRaw || !rawChoices.contains(data.first ?? 0) { throw LinkError.failed("Bluetooth-Antwort 3") }
             rawOverNetwork = data.first ?? 0
+            if opensWhenRawChanges { accessPoint = 0x8003 }
         case .newPictures: sendsPictures = data.first == 1
         case .launch:
-            guard accessPoint != 0x8003 else { return }
+            if accessPoint == 0x8003 {
+                // It only ends what it was doing.
+                accessPoint = 0x8000
+                return
+            }
             let states = networkReports.count > 1 ? networkReports.removeFirst() : networkReports.first ?? []
             for state in states where !losesReports { reports[.accessPointState]?.append(Self.bytes(of: state)) }
             if accessPoint != nil, let last = states.last { accessPoint = last }

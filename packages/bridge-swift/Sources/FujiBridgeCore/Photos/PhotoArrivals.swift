@@ -141,13 +141,14 @@ public actor PhotoArrivals {
 
     private static let part = ".part"
 
-    /// The camera opens its network by itself. When it has closed it again, hearing once more that its pictures are wanted may
-    /// open it. One that says nothing may have opened it all the same: joining tells.
+    /// The camera opens its network by itself. When it has closed it again, it opens it anew for a device that connects while
+    /// pictures wait. One that says nothing may have opened it all the same: joining tells.
     private func waitForNetwork() async throws {
         try await listenForNetwork()
         guard watch.isNetworkOpen == false else { return }
-        note("New photos: the camera's Wi-Fi is closed, told once more")
-        await bluetooth.settlePictures(anew: true)
+        note("New photos: the camera's Wi-Fi is closed, connected once more")
+        await bluetooth.disconnect()
+        _ = try await bluetooth.reconnect()
         try await listenForNetwork()
         if watch.isNetworkOpen == false { throw BridgeError.networkBusy }
     }

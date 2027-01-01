@@ -259,12 +259,22 @@ final class PhotoArrivalsTests: XCTestCase {
     func testAClosedNetworkIsNotJoined() async throws {
         let it = try await setup()
         await it.bluetooth.report(.accessPointState, [0, 0x80])
-        let before = await it.bluetooth.log.count
+        let before = await it.bluetooth.opens
         let failed = await kind { try await it.fetch() }
-        let (joined, told) = await (it.camera.joined, it.bluetooth.log.count)
+        let (joined, opens) = await (it.camera.joined, it.bluetooth.opens)
         XCTAssertEqual(failed, "CAMERA_BUSY")
         XCTAssertEqual(joined, 0)
-        XCTAssertGreaterThan(told, before, "the camera hears once more that its pictures are wanted")
+        XCTAssertEqual(opens, before + 1)
+    }
+
+    /// An X-E5 opens its network for a device that connects while pictures wait.
+    func testConnectingOnceMoreHasTheCameraOpenItsNetwork() async throws {
+        let it = try await setup()
+        await it.bluetooth.report(.accessPointState, [0, 0x80])
+        await it.bluetooth.configure { $0.opensForPictures = true }
+        let count = try await it.fetch()
+        XCTAssertEqual(count, 2)
+        await assertSafe(it)
     }
 
     func testWhoeverStopsItLeavesThePicturesThere() async throws {

@@ -10,6 +10,8 @@ public actor PhotoSession {
         public var launchRetry: Duration = .seconds(1)
         /// How long after joining the camera may take to answer on its network.
         public var reach: Duration = .seconds(30)
+        /// The same when it has answered there a moment ago.
+        public var near: Duration = .seconds(8)
         public var socket: Duration = .seconds(5)
         public var retry: Duration = .seconds(1)
         public var answer: Duration = .seconds(10)
@@ -88,8 +90,14 @@ public actor PhotoSession {
     private var began: ContinuousClock.Instant?
     /// Connections in a row that did not last.
     private var breaks = 0
+    /// The camera did not hang up, it stopped answering. Only Bluetooth wakes it from that.
+    private var fellSilent = false
     /// The system has taken this device to the camera's network, or was on it already.
     private var hasJoined = false
+    /// The network is the one the camera has opened by itself for new pictures.
+    private var isItsOwn = false
+    /// Looking at the card over that one did not work with this camera.
+    private var endsItsOwn = false
 
     public init(
         bluetooth: BluetoothSession,
@@ -171,6 +179,27 @@ public actor PhotoSession {
 
     /// From a sleeping camera to its list.
     private func connect(_ own: Int) async throws -> PhotoGallery {
+        do {
+            return try await connectOnce(own)
+        } catch where isItsOwn && !endsItsOwn && own == round && Self.isRefusal(error) {
+            note("Photos: no card over the camera's own network, \(PhotoNote.word(error))")
+            endsItsOwn = true
+            let half = opening
+            opening = nil
+            await half?.close()
+            return try await connectOnce(own)
+        }
+    }
+
+    /// The camera has answered, and it was a no.
+    private static func isRefusal(_ error: any Error) -> Bool {
+        switch error {
+        case BridgeError.ptp, BridgeError.malformed, is CameraGoodbye: true
+        default: false
+        }
+    }
+
+    private func connectOnce(_ own: Int) async throws -> PhotoGallery {
         enter(.bluetooth)
         hasJoined = false
         if waits {
@@ -180,7 +209,10 @@ public actor PhotoSession {
         }
         try check(own)
         enter(.network)
-        let network = try await bluetooth.openNetwork(within: timing.launch, retry: timing.launchRetry)
+        let network: CameraNetwork
+        (network, isItsOwn) = try await bluetooth.openNetwork(
+            within: timing.launch, retry: timing.launchRetry, endsItsOwn: endsItsOwn
+        )
         try check(own)
         self.network = network
         try await access.join(network)
@@ -194,6 +226,10 @@ public actor PhotoSession {
             throw CancellationError()
         }
         enter(.camera)
+        return try await list(over: connection, own)
+    }
+
+    private func list(over connection: PhotoConnection, _ own: Int) async throws -> PhotoGallery {
         let gallery = PhotoGallery(connection: connection, timing: timing, note: note)
         opening = gallery
         try await gallery.open { await self.enter(.confirm) }
@@ -261,8 +297,10 @@ public actor PhotoSession {
 
     // MARK: - Steps
 
-    private func reach(_ own: Int) async throws -> PhotoConnection {
-        try await CameraReach(access: access, clientName: clientName, timing: timing, note: note).connection {
+    private func reach(_ own: Int, within limit: Duration? = nil) async throws -> PhotoConnection {
+        var timing = timing
+        timing.reach = limit ?? timing.reach
+        return try await CameraReach(access: access, clientName: clientName, timing: timing, note: note).connection {
             try await self.check(own)
         } permit: {
             await self.askedForPermission(own)
@@ -292,11 +330,12 @@ public actor PhotoSession {
         }
     }
 
-    private func comeBack(to list: PhotoGallery) -> Task<Result<Void, any Error>, Never> {
+    /// `isAwaited`: somebody has asked for a picture. Otherwise only the short way is tried.
+    private func comeBack(to list: PhotoGallery, isAwaited: Bool = true) -> Task<Result<Void, any Error>, Never> {
         round += 1
         let own = round
         let task = Task {
-            let result = await wayBack(own, to: list)
+            let result = await wayBack(own, to: list, isAwaited)
             if returning?.round == own { returning = nil }
             return result
         }
@@ -304,16 +343,54 @@ public actor PhotoSession {
         return task
     }
 
-    /// Starts from the beginning: after a loss an X-E5 gives wrong answers until Bluetooth has woken it anew
-    /// (fujikit docs/FUJIFILM-PROTOCOL.md §5.7).
-    private func wayBack(_ own: Int, to list: PhotoGallery) async -> Result<Void, any Error> {
+    /// The camera has hung up and kept its network. An X-E5 does so when it misses this device there: it waits another 30 seconds
+    /// for it and takes a new greeting (read in its firmware). Then nothing has to be woken anew.
+    private func shortWay(_ own: Int, to list: PhotoGallery) async -> Bool {
+        awake?.cancel()
+        awake = nil
+        await list.close()
+        guard !fellSilent, breaks < timing.breaks, let network, await bluetooth.isNetworkOpen(), own == round else { return false }
+        let start = ContinuousClock.now
+        enter(.again)
+        do {
+            try await access.join(network)
+            try check(own)
+            let connection = try await reach(own, within: timing.near)
+            guard own == round else {
+                await connection.close()
+                return false
+            }
+            let gallery = try await self.list(over: connection, own)
+            let isSame = try await gallery.goOn(from: list)
+            try check(own)
+            guard isSame else { throw BridgeError.photosLost }
+            goOn(own, with: gallery)
+            note(String(format: "Photos: back after %.1f s, the network was still there", PhotoNote.seconds(since: start)))
+            return true
+        } catch {
+            note("Photos: no short way back, \(PhotoNote.word(error))")
+            guard own == round else { return false }
+            let half = opening
+            opening = nil
+            await half?.close()
+            return false
+        }
+    }
+
+    /// Where the short way does not lead back it starts from the beginning: after a loss an X-E5 gives wrong answers until
+    /// Bluetooth has woken it anew (fujikit docs/FUJIFILM-PROTOCOL.md §5.7).
+    private func wayBack(_ own: Int, to list: PhotoGallery, _ isAwaited: Bool) async -> Result<Void, any Error> {
         guard let attended else {
             await close()
             return .failure(BridgeError.photosLost)
         }
         if stage == .open {
+            if await shortWay(own, to: list) { return .success(()) }
+            guard own == round else { return .failure(CancellationError()) }
+            if !isAwaited { enter(.resting) }
             note("Photos: Bluetooth is \(await bluetooth.state().camera == nil ? "gone as well" : "still there")")
             await hangUp(list)
+            if !isAwaited { return .failure(CancellationError()) }
         }
         await attended()
         await hangingUp?.value
@@ -377,6 +454,7 @@ public actor PhotoSession {
     private func broke(_ error: any Error) {
         let held = began.map { ContinuousClock.now - $0 } ?? .zero
         breaks = held < timing.steady ? breaks + 1 : 0
+        fellSilent = if case LinkError.timeout = error { true } else { false }
         note(String(format: "Photos: lost after %.0f s, ", held / .seconds(1)) + PhotoNote.word(error))
     }
 
@@ -396,14 +474,14 @@ public actor PhotoSession {
     }
 
     /// Says when the camera wants to hear something again, or nothing once it is over. Nobody waits for an answer here:
-    /// whether the way is opened anew is up to whoever looks at the pictures.
+    /// whether the camera is woken anew is up to whoever looks at the pictures.
     private func keepAwake(_ own: Int) async -> Duration? {
         guard own == round, let gallery else { return nil }
         do { return try await gallery.keepAwake(after: timing.idle) } catch {
             guard own == round else { return nil }
             guard Self.isLost(error) else { return timing.idle }
             broke(error)
-            await rest()
+            if attended == nil { await close() } else { _ = await comeBack(to: gallery, isAwaited: false).value }
             return nil
         }
     }

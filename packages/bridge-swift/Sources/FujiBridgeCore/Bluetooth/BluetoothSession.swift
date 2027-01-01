@@ -117,17 +117,28 @@ public actor BluetoothSession {
         }
     }
 
-    /// Has the camera open its Wi-Fi for photos.
-    public func openNetwork(within patience: Duration, retry: Duration) async throws -> CameraNetwork {
+    /// Has the camera open its Wi-Fi for photos, or finds the one it has opened by itself for new ones.
+    func openNetwork(
+        within patience: Duration, retry: Duration, endsItsOwn: Bool = false
+    ) async throws -> (network: CameraNetwork, isItsOwn: Bool) {
         try await lock.withLock {
             guard let link = await self.link, await link.isOpen else { throw BridgeError.bluetoothLost }
             await self.cardOpens()
             do {
-                return try await NetworkLaunch(link: link, patience: patience, retry: retry, note: self.note).run()
+                return try await NetworkLaunch(link: link, patience: patience, retry: retry, endsItsOwn: endsItsOwn, note: self.note).run()
             } catch {
                 throw Self.readable(error, whileConnecting: false)
             }
         }
+    }
+
+    /// Whether the camera says that its Wi-Fi is up. False as well when it does not say, or is not there.
+    func isNetworkOpen() async -> Bool {
+        let report = try? await lock.withLock { () -> Data? in
+            guard let link = await self.link, await link.isOpen else { return nil }
+            return try await link.read(.accessPointState)
+        }
+        return (report ?? nil).map { NetworkLaunch.State($0).isOpen } ?? false
     }
 
     /// The camera's Wi-Fi when it opens it by itself. Asks for nothing but how it is called.
@@ -143,11 +154,11 @@ public actor BluetoothSession {
     }
 
     /// Somebody wants new pictures to come by themselves, or does not any more. A camera that is not there hears of it with
-    /// the next connection. `anew`: also a camera that knows it already.
-    public func settlePictures(anew: Bool = false) async {
+    /// the next connection.
+    public func settlePictures() async {
         try? await lock.withLock {
             guard let link = await self.link, await link.isOpen, let id = await self.linkedID else { return }
-            await self.pictures?.settle(over: link, of: id, anew: anew)
+            await self.pictures?.settle(over: link, of: id)
         }
     }
 

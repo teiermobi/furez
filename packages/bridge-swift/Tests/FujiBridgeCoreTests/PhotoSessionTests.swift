@@ -42,6 +42,7 @@ final class PhotoSessionTests: XCTestCase {
         (link.silence, link.look) = (.milliseconds(20), .milliseconds(1))
         var timing = PhotoSession.Timing()
         (timing.launch, timing.launchRetry, timing.reach) = (.milliseconds(50), .milliseconds(1), .milliseconds(200))
+        timing.near = .milliseconds(50)
         (timing.retry, timing.settle, timing.busy, timing.look) = (.milliseconds(1), .zero, .milliseconds(1), .milliseconds(1))
         (timing.permission, timing.permit, timing.idle) = (.milliseconds(200), .milliseconds(200), idle)
         timing.steady = steady
@@ -156,7 +157,7 @@ final class PhotoSessionTests: XCTestCase {
         let it = await setup(returns: true, waits: true)
         _ = try await it.session.open()
         _ = try await it.session.files(from: 0, count: 2)
-        await it.bluetooth.configure { $0.isAway = true }
+        await it.bluetooth.configure { ($0.isAway, $0.accessPoint) = (true, 0x8000) }
         await it.camera.close()
         let session = it.session
         let answer = Task { try await session.preview(handle: 9).count }
@@ -180,10 +181,9 @@ final class PhotoSessionTests: XCTestCase {
 
     private func launches(_ it: Setup) async -> Int { await it.bluetooth.log.filter { $0.hasPrefix("launch") }.count }
 
-    /// While its own network for new pictures is open, an X-E5 does not hear that somebody wants to look at its card. Seen on
-    /// 1 January 2027: 22 seconds without a word, and then a network that was not there.
+    /// Whoever joins it finds it gone.
     func testTheNetworkFromBeforeHasToCloseFirst() async throws {
-        for state: UInt16 in [0x8003, 0x8001, 0x8002] {
+        for state: UInt16 in [0x8001, 0x8002] {
             let it = await setup()
             await it.bluetooth.configure { ($0.accessPoint, $0.closesAfterLooks) = (state, 2) }
             _ = try await it.session.open()
@@ -193,11 +193,35 @@ final class PhotoSessionTests: XCTestCase {
         }
     }
 
-    func testANetworkThatStaysOpenIsGoodEnough() async throws {
+    /// While its own network for new pictures is open, a launch only has an X-E5 close it. Seen on 1 January 2027: 22 seconds
+    /// without a word, and then a network that was not there.
+    func testTheCardIsLookedAtOverTheNetworkTheCameraHasOpenedByItself() async throws {
         let it = await setup()
         await it.bluetooth.configure { $0.accessPoint = 0x8003 }
         let total = try await it.session.open()
+        let count = await launches(it)
         XCTAssertEqual(total, 3)
+        XCTAssertEqual(count, 0)
+    }
+
+    func testACameraThatHidesItsCardThereOpensAnotherNetwork() async throws {
+        let it = await setup()
+        await it.bluetooth.configure { $0.accessPoint = 0x8003 }
+        await it.camera.configure { $0.refusesMode = 1 }
+        let total = try await it.session.open()
+        let count = await launches(it)
+        XCTAssertEqual(total, 3)
+        XCTAssertEqual(count, 2, "one ends the camera's own network, the other opens one for the card")
+        XCTAssertEqual(it.stages.all.last, "open")
+    }
+
+    /// It counts its new pictures anew when RAW files are asked for, and opens its own network in that moment.
+    func testANetworkTheCameraOpensMeanwhileIsNotShutAgain() async throws {
+        let it = await setup()
+        await it.bluetooth.configure { ($0.sendsPictures, $0.opensWhenRawChanges) = (true, true) }
+        _ = try await it.session.open()
+        let count = await launches(it)
+        XCTAssertEqual(count, 0)
     }
 
     func testAReportThatGetsLostCostsNoTime() async throws {
@@ -524,10 +548,55 @@ final class PhotoSessionTests: XCTestCase {
 
     // MARK: - Coming back
 
+    /// The camera misses the phone for a moment and hangs up, but its network is still there.
+    func testComesBackAtOnceWhileTheNetworkIsThere() async throws {
+        let it = await setup(returns: true)
+        _ = try await it.session.open()
+        _ = try await it.session.files(from: 0, count: 2)
+        await it.camera.close()
+        let count = try await it.session.preview(handle: 9).count
+        XCTAssertEqual(count, 1_300_002)
+        XCTAssertEqual(it.stages.all.suffix(3), ["open", "again", "open"])
+        let (launches, opens, left) = (await launches(it), await it.bluetooth.opens, await it.camera.left)
+        XCTAssertEqual([launches, opens, left], [1, 1, 0])
+        XCTAssertTrue(it.notes.all.contains { $0.hasSuffix("the network was still there") }, "\(it.notes.all)")
+    }
+
+    func testComesBackByItselfWhileTheNetworkIsThere() async throws {
+        let it = await setup(returns: true, idle: .milliseconds(5))
+        _ = try await it.session.open()
+        _ = try await it.session.files(from: 0, count: 2)
+        await it.camera.close()
+        try await until { it.stages.all.count > 5 }
+        XCTAssertEqual(it.stages.all, ["bluetooth", "network", "camera", "open", "again", "open"])
+        let opens = await it.bluetooth.opens
+        XCTAssertEqual(opens, 1)
+    }
+
+    /// Nobody waits for a picture: the camera is not woken anew for that.
+    func testRestsByItselfWhenTheNetworkIsGone() async throws {
+        let it = await setup(returns: true, idle: .milliseconds(5))
+        _ = try await it.session.open()
+        _ = try await it.session.files(from: 0, count: 2)
+        for (isThere, stages) in [(false, ["open", "resting"]), (true, ["again", "resting"])] {
+            await it.bluetooth.configure { $0.accessPoint = isThere ? 0x8001 : 0x8000 }
+            await it.camera.configure { $0.unreachable = .max }
+            await it.camera.close()
+            try await until { it.stages.all.last == "resting" }
+            XCTAssertEqual(it.stages.all.suffix(2), stages)
+            let bluetooth = it.bluetooth
+            try await until { await !bluetooth.isOpen }
+            await it.camera.configure { $0.unreachable = 0 }
+            let count = try await it.session.preview(handle: 9).count
+            XCTAssertEqual(count, 1_300_002)
+        }
+    }
+
     func testComesBackWhenTheNetworkGoesAway() async throws {
         let it = await setup(returns: true)
         _ = try await it.session.open()
         let before = try await it.session.files(from: 0, count: 2)
+        await it.bluetooth.configure { $0.accessPoint = 0x8000 }
         await it.camera.close()
         // Several questions are on their way when it happens.
         async let first = it.session.preview(handle: 9)
@@ -742,6 +811,7 @@ final class PhotoSessionTests: XCTestCase {
         let it = await setup(returns: true, idle: .milliseconds(10))
         _ = try await it.session.open()
         _ = try await it.session.files(from: 0, count: 2)
+        await it.bluetooth.configure { $0.accessPoint = 0x8000 }
         await it.camera.close()
         for _ in 0..<1000 where it.stages.all.last != "resting" { try await Task.sleep(for: .milliseconds(1)) }
         XCTAssertEqual(it.stages.all.last, "resting")

@@ -27,6 +27,8 @@ actor FakePhotoCamera: CameraNetworkAccess {
     var refusesTrueSizes = false
     var refusesSmallCopies = false
     var refusesJoin = false
+    /// So often it does not want to show its card.
+    var refusesMode = 0
     var unreachable = 0
     /// Attempts at a time when the system still asks for permission.
     var notPermitted = 0
@@ -166,6 +168,9 @@ actor FakePhotoCamera: CameraNetworkAccess {
         case (0x1015, _): reply(0x2001, id, code, Self.le(1))
         case (0x1016, 0xD226) where Self.u16(payload ?? Data([0, 0]), 0) == 1 && refusesSmallCopies: reply(0x200A, id)
         case (0x1016, 0xD227) where refusesTrueSizes: reply(0x200A, id)
+        case (0x1016, 0xDF01) where refusesMode > 0:
+            refusesMode -= 1
+            reply(0x2005, id)
         case (0x1016, _):
             guard let payload else { return fail("nothing to set") }
             values[first] = Self.u16(payload, 0)

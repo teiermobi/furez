@@ -75,9 +75,9 @@ public final class PictureWatch: @unchecked Sendable {
 
     /// Tells the camera what is wanted now. After every connection, because the camera may have been told otherwise, or was
     /// out of reach when somebody changed their mind.
-    func settle(over link: any GattLink, of camera: String, anew: Bool = false) async {
+    func settle(over link: any GattLink, of camera: String) async {
         do {
-            if memory.isWanted { try await ask(link, camera, anew: anew) } else { try await takeBack(link, camera) }
+            if memory.isWanted { try await ask(link, camera) } else { try await takeBack(link, camera) }
         } catch {
             note("New photos: not told to the camera, \(error)")
         }
@@ -87,7 +87,7 @@ public final class PictureWatch: @unchecked Sendable {
     func cardWasOpen(over link: any GattLink) async {
         guard memory.isWanted, await link.has(.rawOverNetwork) else { return }
         do {
-            try await link.write(Data([0]), to: .rawOverNetwork)
+            try await NetworkLaunch.withoutRaw(over: link)
             note("New photos: without RAW files again")
         } catch {
             note("New photos: RAW files stay on, \(error)")
@@ -100,18 +100,19 @@ public final class PictureWatch: @unchecked Sendable {
         heard(.accessPointState, report)
     }
 
-    private func ask(_ link: any GattLink, _ camera: String, anew: Bool) async throws {
+    private func ask(_ link: any GattLink, _ camera: String) async throws {
         guard await link.has(.newPictures) else { return note("New photos: this camera does not send them by itself") }
         // Before the order: the first picture after it would bring its RAW file along.
         if await link.has(.rawOverNetwork) {
             let now = try await rawOffered(link)
             if memory.told[camera] == nil { memory.told[camera] = now }
-            if now != 0 { try await link.write(Data([0]), to: .rawOverNetwork) }
+            // Every change has the camera count anew what waits.
+            if now == 1 { try await NetworkLaunch.withoutRaw(over: link) }
         } else if memory.told[camera] == nil {
             memory.told[camera] = 0
         }
-        // Hearing it once more may have the camera open its own Wi-Fi, and then it does not hear who wants to look at its card.
-        if !anew, try await shown(.newPictures, by: link)?.first == 1 {
+        // It is a setting of the camera, and stays.
+        if try await shown(.newPictures, by: link)?.first == 1 {
             note("New photos: the camera still knows that it is to send them")
         } else {
             try await link.write(Self.on, to: .newPictures)

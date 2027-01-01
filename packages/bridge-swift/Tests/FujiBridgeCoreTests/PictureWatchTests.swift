@@ -47,11 +47,11 @@ final class PictureWatchTests: XCTestCase {
         await it.camera.configure { $0.rawOverNetwork = 1 }
         _ = try await it.session.connect(to: Self.id)
         let log = await told(it.camera)
-        XCTAssertEqual(log, ["rawOverNetwork 00", "newPictures 0100"])
+        XCTAssertEqual(log, ["rawOverNetwork 02", "newPictures 0100"])
         XCTAssertEqual(it.memory.told, [Self.id: 1])
     }
 
-    /// Hearing it again could have the camera open its own Wi-Fi, right before somebody wants to look at its card.
+    /// It is a setting of the camera.
     func testACameraThatKnowsTheOrderDoesNotHearItAgain() async throws {
         for shows in [true, false] {
             let it = await setup(wanted: true)
@@ -60,12 +60,8 @@ final class PictureWatchTests: XCTestCase {
                 _ = try await it.session.connect(to: Self.id)
                 await it.session.disconnect()
             }
-            var log = await told(it.camera)
+            let log = await told(it.camera)
             XCTAssertEqual(log.count, shows ? 1 : 2, "\(log)")
-            _ = try await it.session.connect(to: Self.id)
-            await it.session.settlePictures(anew: true)
-            log = await told(it.camera)
-            XCTAssertEqual(log.count, shows ? 2 : 4, "\(log)")
         }
     }
 
@@ -114,7 +110,19 @@ final class PictureWatchTests: XCTestCase {
             XCTAssertEqual(open, 1, "the page with the photos shows RAW files as before")
             await it.session.disconnect()
             let after = await it.camera.rawOverNetwork
-            XCTAssertEqual(after, wanted ? 0 : 1)
+            XCTAssertEqual(after, wanted ? 2 : 1)
+        }
+    }
+
+    /// An X-E5 switches them off with 2 and says no to 0, others know no 2.
+    func testRawFilesAreSwitchedOffInTheWordsOfTheCamera() async throws {
+        for (choices, off) in [([1, 2, 3], 2), ([0, 1], 0)] as [([UInt8], UInt8)] {
+            let it = await setup(wanted: true)
+            await it.camera.configure { ($0.rawChoices, $0.rawOverNetwork) = (choices, 1) }
+            _ = try await it.session.connect(to: Self.id)
+            let (raw, sends) = (await it.camera.rawOverNetwork, await it.camera.sendsPictures)
+            XCTAssertEqual(raw, off)
+            XCTAssertTrue(sends)
         }
     }
 
