@@ -12,6 +12,9 @@ final class BluetoothLink: NSObject, GattLink {
 
     private let central: CBCentralManager
     private let peripheral: CBPeripheral
+    /// Hears everything the camera reports by itself.
+    private let heard: @Sendable (FujiCharacteristic, Data) -> Void
+    private(set) var isHeld = false
     private var characteristics: [FujiCharacteristic: CBCharacteristic] = [:]
     private var servicesLeft = 0
 
@@ -23,9 +26,10 @@ final class BluetoothLink: NSObject, GattLink {
     private var reports: [FujiCharacteristic: [Data]] = [:]
     private var listeners: [FujiCharacteristic: Waiter<Data>] = [:]
 
-    init(central: CBCentralManager, peripheral: CBPeripheral) {
+    init(central: CBCentralManager, peripheral: CBPeripheral, heard: @escaping @Sendable (FujiCharacteristic, Data) -> Void) {
         self.central = central
         self.peripheral = peripheral
+        self.heard = heard
         super.init()
         peripheral.delegate = self
     }
@@ -36,6 +40,14 @@ final class BluetoothLink: NSObject, GattLink {
 
     /// What fits into one packet. With response longer writes are cut into pieces, which the camera may not expect.
     var writeLimit: Int { peripheral.maximumWriteValueLength(for: .withoutResponse) }
+
+    /// The system hands over a connection it has held while the app was gone. What it has found out about the camera is still
+    /// there; only a camera that reports its states has settled this client in.
+    func takeOver() {
+        for service in peripheral.services ?? [] { keep(service.characteristics) }
+        isHeld = peripheral.state == .connected && characteristics[.imageState]?.isNotifying == true
+        if !isHeld { characteristics = [:] }
+    }
 
     func has(_ characteristic: FujiCharacteristic) -> Bool { characteristics[characteristic] != nil }
 
@@ -62,6 +74,7 @@ final class BluetoothLink: NSObject, GattLink {
     }
 
     func close() {
+        isHeld = false
         characteristics = [:]
         central.cancelPeripheralConnection(peripheral)
         failAll(LinkError.closed)
@@ -123,6 +136,7 @@ final class BluetoothLink: NSObject, GattLink {
     }
 
     func linkIsDown(_ error: (any Error)?) {
+        isHeld = false
         characteristics = [:]
         let reason = error.map(Self.meaning)
         failAll(reason == .pairingLost ? LinkError.pairingLost : LinkError.closed)
@@ -149,11 +163,15 @@ final class BluetoothLink: NSObject, GattLink {
 
     private func foundCharacteristics(of service: CBService, _ error: (any Error)?) {
         if let error { return opening?.finish(.failure(Self.meaning(error))) ?? () }
-        for found in service.characteristics ?? [] {
-            if let known = Self.known(found) { characteristics[known] = found }
-        }
+        keep(service.characteristics)
         servicesLeft -= 1
         if servicesLeft == 0 { opening?.finish(.success(())) }
+    }
+
+    private func keep(_ found: [CBCharacteristic]?) {
+        for one in found ?? [] {
+            if let known = Self.known(one) { characteristics[known] = one }
+        }
     }
 
     private func updated(_ characteristic: CBCharacteristic, _ error: (any Error)?) {
@@ -161,6 +179,7 @@ final class BluetoothLink: NSObject, GattLink {
         let result: Result<Data, any Error> = error.map { .failure(Self.meaning($0)) } ?? .success(characteristic.value ?? Data())
         if let read = reads.removeValue(forKey: known) { return read.finish(result) }
         guard case .success(let data) = result else { return }
+        heard(known, data)
         if let listener = listeners.removeValue(forKey: known) { return listener.finish(.success(data)) }
         guard !FujiCharacteristic.listened.contains(known) else { return }
         reports[known]?.append(data)
