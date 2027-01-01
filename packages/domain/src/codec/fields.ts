@@ -17,10 +17,15 @@ import type { ByteEdit } from './settings-file';
  */
 export const codingSchema = z.object({
   size: z.union([z.literal(1), z.literal(2)]),
-  /** source: published and used by others; here: measured on this body; unverified: only likely, never written. */
-  evidence: z.enum(['source', 'here', 'unverified']),
+  /**
+   * source: published and used by others; here: measured on this body; firmware: measured on the maker's own firmware
+   * in the emulator; unverified: only likely, never written.
+   */
+  evidence: z.enum(['source', 'here', 'firmware', 'unverified']),
   decode: z.union([
     z.object({ labels: z.record(z.string(), z.string()) }),
+    /** Numbers that follow no line, by raw value. */
+    z.object({ numbers: z.record(z.string(), z.number()) }),
     z.object({
       linear: z.object({ scale: z.number(), offset: z.number() }),
       /** Raw values beside the line, such as 0 in a slot that was never set. Read, but never written. */
@@ -70,16 +75,23 @@ export function rawEdits(file: Uint8Array, offset: number, size: number, raw: nu
 
 export function decodeValue(field: CodedField, raw: number): string | number | undefined {
   if ('labels' in field.decode) return field.decode.labels[String(raw)];
+  if ('numbers' in field.decode) return field.decode.numbers[String(raw)];
   return field.decode.also?.[String(raw)] ?? field.decode.linear.scale * raw + field.decode.linear.offset;
 }
 
 export function encodeValue(field: CodedField, value: string | number): number | undefined {
   const max = field.size === 1 ? 0xff : 0xffff;
-  if ('labels' in field.decode) {
-    const entry = Object.entries(field.decode.labels).find(([, label]) => label === value);
+  const codes =
+    'labels' in field.decode
+      ? field.decode.labels
+      : 'numbers' in field.decode
+        ? field.decode.numbers
+        : undefined;
+  if (codes) {
+    const entry = Object.entries(codes).find(([, meaning]) => meaning === value);
     return entry ? Number(entry[0]) : undefined;
   }
-  if (typeof value !== 'number') return undefined;
+  if (typeof value !== 'number' || !('linear' in field.decode)) return undefined;
   const exact = (value - field.decode.linear.offset) / field.decode.linear.scale;
   const raw = Math.round(exact);
   return Math.abs(exact - raw) < 1e-9 && raw >= 0 && raw <= max ? raw : undefined;

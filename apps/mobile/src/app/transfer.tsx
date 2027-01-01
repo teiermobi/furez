@@ -14,7 +14,7 @@ import { forgetError, prepare, transfer, useCamera } from '../state/camera';
 import { recipeOf, useStrings } from '../state/library';
 import { Head, useEdges } from '../ui/Head';
 import { Button } from '../ui/Press';
-import { Passage, Row } from '../ui/Row';
+import { Group, Passage, Row } from '../ui/Row';
 import { goBack, Screen } from '../ui/Screen';
 import { TransferSteps, WorkingLine } from '../ui/Steps';
 import { CARD_MARGIN } from '../ui/layout';
@@ -58,7 +58,7 @@ function Transfer({ slot, recipe }: { slot: string; recipe: Recipe }) {
   if (done) return <Done slot={slot} recipe={recipe} />;
 
   const failure = running ? undefined : (error ?? problem);
-  const nothingToDo = plan?.changes.length === 0 && !plan.nameChanges && !plan.turnsOn;
+  const nothingToDo = plan?.changes.length === 0 && !plan.nameChanges && !plan.turnsOn && !plan.empty;
   const start = async (): Promise<void> => {
     if (plan && (await transfer(plan, recipe))) setDone(true);
   };
@@ -102,11 +102,18 @@ function Plan({ plan, nothingToDo }: { plan: BluetoothPlan; nothingToDo: boolean
     <Animated.View entering={FadeIn}>
       {nothingToDo && <Passage>{t.transfer.same}</Passage>}
       {plan.turnsOn && <Passage>{t.transfer.turnsOn(plan.label)}</Passage>}
-      {rows.length > 0 && <Passage>{t.transfer.changes}</Passage>}
-      {rows.map(({ path, label, before, after }) => (
-        <Row key={path} label={label} value={`${before} → ${after}`} />
-      ))}
-      {!nothingToDo && rows.length === 0 && !plan.turnsOn && <Passage>{t.transfer.onlyName}</Passage>}
+      {plan.empty && <Passage>{t.transfer.empty(plan.label)}</Passage>}
+      {rows.length > 0 && !plan.empty && <Passage>{t.transfer.changes}</Passage>}
+      {rows.length > 0 && (
+        <Group>
+          {rows.map(({ path, label, before, after }) => (
+            <Row key={path} label={label} value={plan.empty ? after : `${before} → ${after}`} />
+          ))}
+        </Group>
+      )}
+      {!nothingToDo && rows.length === 0 && !plan.turnsOn && !plan.empty && (
+        <Passage>{t.transfer.onlyName}</Passage>
+      )}
       {plan.nameChanges && <Passage>{t.transfer.named(plan.cameraName)}</Passage>}
       {kept.length > 0 && !nothingToDo && <Passage>{t.transfer.kept(kept.join(', '))}</Passage>}
     </Animated.View>
@@ -144,7 +151,9 @@ function Done({ slot, recipe }: { slot: string; recipe: Recipe }) {
         <Txt kind="title" accessibilityLiveRegion="polite">
           {t.transfer.doneOn(slot)}
         </Txt>
-        <Txt style={styles.after}>{t.transfer.doneText(slot)}</Txt>
+        <Txt style={styles.after}>
+          {slot.startsWith('FS') ? t.transfer.doneText(slot) : t.transfer.doneMenu(slot)}
+        </Txt>
         <Button
           label={t.common.done}
           onPress={() => {

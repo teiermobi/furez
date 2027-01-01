@@ -12,7 +12,7 @@ import { useCollection } from '../state/collection';
 import { add, begin, library, useStrings } from '../state/library';
 import { CARD_MARGIN, photoStripSize } from '../ui/layout';
 import { Button } from '../ui/Press';
-import { Passage, Row } from '../ui/Row';
+import { Group, Passage, Row } from '../ui/Row';
 import { Screen } from '../ui/Screen';
 import { COLOR, CORNER, FADE_MS, FONT, LARGEST_TEXT, MARGIN } from '../ui/theme';
 import { Txt } from '../ui/Txt';
@@ -75,31 +75,33 @@ export default function Add() {
     >
       {!writing && !incoming && (
         <>
-          <Row
-            label={t.collection.title}
-            hint={news ? t.collection.news : undefined}
-            news={news}
-            leads
-            onPress={() => {
-              router.replace('/collection');
-            }}
-          />
-          <Row
-            label={t.recipe.untitled}
-            leads
-            onPress={() => {
-              router.replace(`/recipe/${begin().id}`);
-            }}
-          />
-          <Row
-            label={t.add.text}
-            leads
-            onPress={() => {
-              setFailed(false);
-              setWriting(true);
-            }}
-          />
-          <Row label={t.add.file} leads onPress={() => void pickFile()} />
+          <Group>
+            <Row
+              label={t.collection.title}
+              hint={news ? t.collection.news : undefined}
+              news={news}
+              leads
+              onPress={() => {
+                router.replace('/collection');
+              }}
+            />
+            <Row
+              label={t.recipe.untitled}
+              leads
+              onPress={() => {
+                router.replace(`/recipe/${begin().id}`);
+              }}
+            />
+            <Row
+              label={t.add.text}
+              leads
+              onPress={() => {
+                setFailed(false);
+                setWriting(true);
+              }}
+            />
+            <Row label={t.add.file} leads onPress={() => void pickFile()} />
+          </Group>
           {failed ? <Passage warn>{t.add.fileFailed}</Passage> : <Passage>{t.add.fileHint}</Passage>}
         </>
       )}
@@ -141,9 +143,11 @@ function Found({ incoming, typing }: { incoming: Incoming; typing: boolean }) {
       <Txt kind="small" style={styles.found}>
         {t.add.found(preview.recipes.length)}
       </Txt>
-      {preview.recipes.map((recipe) => (
-        <Row key={recipe.id} label={recipe.name} value={t.values.films[recipe.settings.filmSimulation]} />
-      ))}
+      <Group>
+        {preview.recipes.map((recipe) => (
+          <Row key={recipe.id} label={recipe.name} value={t.values.films[recipe.settings.filmSimulation]} />
+        ))}
+      </Group>
       {unread.length > 0 && <Passage>{[t.add.unread(unread.length), ...unread].join('\n')}</Passage>}
       {/* Over the keyboard there is room for words, not for a photo. */}
       {typing && photo}

@@ -22,7 +22,10 @@ walk() {
   # A name can stand for several simulators, the number cannot.
   id=$(xcrun simctl list devices available | sed -n "s/^ *$device (\([0-9A-F-]*\)) .*/\1/p" | head -1)
   xcrun simctl bootstatus "$id" -b >/dev/null
-  xcrun simctl addmedia "$id" "$here/../assets/samples/portrait.jpg"
+  # Only one part looks into the library, and a new simulator takes long to open it.
+  case " ${ONLY:-testOwnPhoto} " in
+    *" testOwnPhoto "*) xcrun simctl addmedia "$id" "$here/../assets/samples/portrait.jpg" ;;
+  esac
   for language in ${LANGUAGES:-de en}; do
     shots="$out/$(echo "$device" | tr ' ' '-')-$language"
     mkdir -p "$shots"

@@ -4,7 +4,7 @@ import { reasonText } from '../core/reasons';
 import { backUp, useCamera } from '../state/camera';
 import { tell, useStrings } from '../state/library';
 import { Button } from '../ui/Press';
-import { Passage, Row } from '../ui/Row';
+import { Group, Passage, Row } from '../ui/Row';
 import { Screen } from '../ui/Screen';
 import { TransferSteps } from '../ui/Steps';
 
@@ -30,21 +30,25 @@ export default function Backups() {
       {work === 'backup' && <TransferSteps step={step} />}
       {error !== undefined && work === undefined && <Passage warn>{error}</Passage>}
       {backups.length === 0 && <Passage>{t.backups.empty}</Passage>}
-      {backups.map(({ id, createdAt, reason }) => (
-        <Row
-          key={id}
-          label={moment(createdAt, t)}
-          value={reasonText(reason, t)}
-          leads={canRestore}
-          onPress={
-            canRestore
-              ? () => {
-                  router.push(`/restore?id=${id}`);
-                }
-              : undefined
-          }
-        />
-      ))}
+      {backups.length > 0 && (
+        <Group>
+          {backups.map(({ id, createdAt, reason }) => (
+            <Row
+              key={id}
+              label={moment(createdAt, t)}
+              value={reasonText(reason, t)}
+              leads={canRestore}
+              onPress={
+                canRestore
+                  ? () => {
+                      router.push(`/restore?id=${id}`);
+                    }
+                  : undefined
+              }
+            />
+          ))}
+        </Group>
+      )}
       {!canRestore && backups.length > 0 && <Passage>{t.backups.needsCamera}</Passage>}
     </Screen>
   );

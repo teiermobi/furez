@@ -6,7 +6,7 @@ import { reasonText } from '../core/reasons';
 import { forgetError, restore, useCamera } from '../state/camera';
 import { useStrings } from '../state/library';
 import { Button } from '../ui/Press';
-import { Passage, Row } from '../ui/Row';
+import { Group, Passage, Row } from '../ui/Row';
 import { Screen } from '../ui/Screen';
 import { TransferSteps } from '../ui/Steps';
 import { MARGIN } from '../ui/theme';
@@ -62,7 +62,11 @@ export default function Restore() {
         <Txt style={{ paddingHorizontal: MARGIN, paddingBottom: 14 }}>
           {done ? t.backups.restoredText(when) : t.backups.restoreText(when)}
         </Txt>
-        {!done && !running && <Row label={when} value={reasonText(backup.reason, t)} />}
+        {!done && !running && (
+          <Group>
+            <Row label={when} value={reasonText(backup.reason, t)} />
+          </Group>
+        )}
         {running && <TransferSteps step={step} />}
         {error !== undefined && !running && <Passage warn>{error}</Passage>}
       </Screen>

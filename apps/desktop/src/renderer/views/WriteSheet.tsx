@@ -122,7 +122,7 @@ export function WriteSheet() {
   const place = target.startsWith('FS') ? t.slots.dial : t.slots.customOne;
   const model = camera.data?.model;
   const subtitle = !overUsb ? words.placeBluetooth(place) : model ? words.placeOn(place, model) : place;
-  const nothingToDo = plan?.changes.length === 0 && !plan.nameChanges && !plan.turnsOn;
+  const nothingToDo = plan?.changes.length === 0 && !plan.nameChanges && !plan.turnsOn && !plan.empty;
 
   const status =
     phase.kind === 'review' && !nothingToDo
@@ -285,15 +285,16 @@ function Review({
               key={change.path}
               wide={change.path === 'filmSimulation'}
               label={t.values.settings[change.path]}
-              before={formatSetting(change.path, change.before, t)}
+              before={plan.empty ? '–' : formatSetting(change.path, change.before, t)}
               after={formatSetting(change.path, change.after, t)}
             />
           ))}
         </dl>
       )}
 
-      {(plan.kept.length > 0 || plan.unsupported.length > 0 || unverifiedFirmware) && (
+      {(plan.empty || plan.kept.length > 0 || plan.unsupported.length > 0 || unverifiedFirmware) && (
         <div className="flex flex-col gap-3 pt-1">
+          {plan.empty && <Note>{words.empty(plan.label)}</Note>}
           {plan.kept.length > 0 && <Note>{words.kept(named(plan.kept))}</Note>}
           {plan.unsupported.length > 0 && <Note>{words.unsupported(named(plan.unsupported))}</Note>}
           {unverifiedFirmware && <Note tone="warn">{words.unverifiedFirmware}</Note>}

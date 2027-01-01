@@ -352,6 +352,7 @@ export const en: Strings = {
     customOne: 'Custom setting',
     notRead: 'Not read',
     unreadable: 'Not readable',
+    empty: 'Empty',
     reading: 'Reading the camera …',
     transferTo: (slot) => `Transfer recipe to ${slot}`,
     openRecipe: 'Open recipe',
@@ -415,6 +416,8 @@ export const en: Strings = {
     fsRecipe: 'FS recipe',
     kept: (settings) =>
       `Stays as it is on the camera: ${settings}. Where the FS slot stores this is not confirmed yet, so the app leaves it alone. It is best set on the camera.`,
+    empty: (slot) =>
+      `${slot} is still empty. Image quality, focus and everything else go in as the camera is set right now.`,
     unsupported: (settings) => `An FS slot cannot store: ${settings}. For the whole recipe use a C slot.`,
     unverifiedFirmware:
       'Untested firmware. Backup, reading back and automatic restoring work as always, but writing has not been tried on this version.',

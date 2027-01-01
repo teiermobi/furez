@@ -285,9 +285,10 @@ export const de = {
       verify: 'Vergleichen',
     },
     keepOn: 'Lass die Kamera an und FUREZ geöffnet.',
-    slots: 'Filmwählrad',
+    slots: 'Plätze',
     slotEmpty: 'Nur Film',
-    slotsNote: 'C1 bis C7 gehen nur am Mac: Ihre Plätze sind erst mit Backups über das Kabel sicher bekannt.',
+    slotUnused: 'Leer',
+    slotsNote: 'FS1 bis FS3 wählst du am Filmwählrad, C1 bis C7 im Menü der Kamera.',
     choose: (slot: string) => `Rezept für ${slot}`,
     chosen: (name: string) => `Wohin mit „${name}“?`,
     disconnect: 'Trennen',
@@ -313,11 +314,15 @@ export const de = {
     onlyName: 'Nur der Name ändert sich.',
     turnsOn: (slot: string) =>
       `${slot} stellt bisher nur den Film ein. Danach nutzt die Kamera das ganze Rezept.`,
+    empty: (slot: string) =>
+      `${slot} ist noch leer. Bildqualität, Fokus und alles andere übernimmt der Platz so, wie die Kamera gerade eingestellt ist.`,
     kept: (list: string) => `Bleibt, wie es an der Kamera ist: ${list}.`,
     named: (name: string) => `An der Kamera heißt es „${name}“.`,
     start: 'Jetzt übertragen',
     doneOn: (slot: string) => `Liegt auf ${slot}.`,
     doneText: (slot: string) => `Dreh das Filmwählrad auf ${slot} und fotografiere.`,
+    doneMenu: (slot: string) =>
+      `Wähl ${slot} im Menü der Kamera unter Rezept, „C1-C7 wählen“. Das Filmwählrad darf dabei nicht auf FS1 bis FS3 stehen.`,
   },
   backups: {
     title: 'Backups',
@@ -477,7 +482,7 @@ export const de = {
     UNVERIFIED:
       'Ob alles richtig ankam, ließ sich nicht prüfen. Verbinde die Kamera wieder, das Backup liegt bereit.',
     NOT_TRIED_YET: 'Übertragen wird erst, wenn die Probe mit dieser Kamera bestanden ist.',
-    NEEDS_USB_BACKUP: 'C1 bis C7 gehen nur am Mac.',
+    NEEDS_USB_BACKUP: 'In den Einstellungen fehlt die Nummer dieser Kamera. Ohne sie schreibt FUREZ nichts.',
     NO_RECEIVER:
       'Diese Kamera nimmt FUREZ noch nicht ohne Karte an. Dafür braucht sie einmal Version 1.2 über die SD-Karte.',
     UPDATE_FROM_CARD:

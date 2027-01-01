@@ -1,5 +1,6 @@
 import { StyleSheet, Switch, View } from 'react-native';
-import { COLOR, MARGIN, useAccent } from './theme';
+import { useRowEdge } from './Row';
+import { COLOR, useAccent } from './theme';
 import { Txt } from './Txt';
 
 /** Something that is on or off, and what that means. */
@@ -17,8 +18,9 @@ export function SwitchRow({
   onChange: (on: boolean) => void;
 }) {
   const accent = useAccent();
+  const edge = useRowEdge();
   return (
-    <View style={styles.row}>
+    <View style={[styles.row, { paddingHorizontal: edge }]}>
       <View style={styles.words}>
         <Txt kind="row" color={COLOR.plain}>
           {label}
@@ -43,7 +45,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 16,
-    paddingHorizontal: MARGIN,
     paddingVertical: 10,
   },
   words: { flex: 1 },

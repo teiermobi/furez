@@ -310,9 +310,10 @@ export const en: Strings = {
       verify: 'Compare',
     },
     keepOn: 'Keep the camera on and FUREZ open.',
-    slots: 'Film dial',
+    slots: 'Slots',
     slotEmpty: 'Film only',
-    slotsNote: 'C1 to C7 need the Mac: only backups over the cable show for certain where they are stored.',
+    slotUnused: 'Empty',
+    slotsNote: 'Choose FS1 to FS3 on the film dial, C1 to C7 in the camera’s menu.',
     choose: (slot) => `Recipe for ${slot}`,
     chosen: (name) => `Where should “${name}” go?`,
     disconnect: 'Disconnect',
@@ -338,11 +339,15 @@ export const en: Strings = {
     same: 'This recipe is already there.',
     onlyName: 'Only the name changes.',
     turnsOn: (slot) => `${slot} only sets the film so far. After this the camera uses the whole recipe.`,
+    empty: (slot) =>
+      `${slot} is still empty. Image quality, focus and everything else go in as the camera is set right now.`,
     kept: (list) => `Stays as it is on the camera: ${list}.`,
     named: (name) => `On the camera it is called “${name}”.`,
     start: 'Transfer now',
     doneOn: (slot) => `Now on ${slot}.`,
     doneText: (slot) => `Turn the film dial to ${slot} and take pictures.`,
+    doneMenu: (slot) =>
+      `Choose ${slot} in the camera’s menu under Recipe, “Choose C1-C7”. The film dial must not be on FS1 to FS3 then.`,
   },
   backups: {
     title: 'Backups',
@@ -494,7 +499,7 @@ export const en: Strings = {
     UNVERIFIED:
       'FUREZ couldn’t check whether everything arrived. Connect the camera again, the backup is ready.',
     NOT_TRIED_YET: 'Transfers start once the trial with this camera has passed.',
-    NEEDS_USB_BACKUP: 'C1 to C7 need the Mac.',
+    NEEDS_USB_BACKUP: 'The settings do not name this camera. Without its number FUREZ writes nothing.',
     NO_RECEIVER:
       'This camera does not take FUREZ without a card yet. It needs version 1.2 from the SD card once.',
     UPDATE_FROM_CARD:

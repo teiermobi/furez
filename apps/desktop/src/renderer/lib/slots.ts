@@ -11,6 +11,8 @@ export const CUSTOM_SLOTS: readonly SlotTarget[] = ['C1', 'C2', 'C3', 'C4', 'C5'
 export interface SlotContent {
   /** The name stored in the camera (for FS slots the one this app left there). */
   name?: string;
+  /** Never used so far: what lies there is not the owner's. Only known over Bluetooth. */
+  empty?: boolean;
   settings: RecipeSettings;
   uncertain: SettingsPath[];
   issues: Issue[];
@@ -27,13 +29,15 @@ export function slotContents(
   library: readonly Recipe[],
 ): Map<SlotTarget, SlotContent> {
   return new Map(
-    readings.map(({ label, name, settings, uncertain = [], issues }) => {
-      const found = library.find((recipe) =>
-        diffSettings(settings, recipe.settings).every((change) => uncertain.includes(change.path)),
+    readings.map(({ label, name, empty = false, settings, uncertain = [], issues }) => {
+      const found = library.find(
+        (recipe) =>
+          !empty &&
+          diffSettings(settings, recipe.settings).every((change) => uncertain.includes(change.path)),
       );
       return [
         label as SlotTarget,
-        { name, settings, uncertain, issues, match: found && { id: found.id, name: found.name } },
+        { name, empty, settings, uncertain, issues, match: found && { id: found.id, name: found.name } },
       ];
     }),
   );
@@ -41,6 +45,7 @@ export function slotContents(
 
 /** What a slot is called in a list: its own name, else the recipe it matches, else its film. */
 export function slotTitle(content: SlotContent, t: Strings): string {
+  if (content.empty) return t.slots.empty;
   const own = content.name?.trim();
   if (own) return own;
   return content.match?.name ?? t.values.films[content.settings.filmSimulation];

@@ -22,7 +22,7 @@ import { CameraDrawing } from '../ui/CameraDrawing';
 import { Changes } from '../ui/Changes';
 import { Button } from '../ui/Press';
 import { Progress } from '../ui/Progress';
-import { Passage, Row } from '../ui/Row';
+import { Group, Passage, Row } from '../ui/Row';
 import { Screen } from '../ui/Screen';
 import { WorkingLine } from '../ui/Steps';
 import { FADE_MS, MARGIN } from '../ui/theme';
@@ -225,12 +225,11 @@ function Page({ page, connected }: { page: UpdatePage; connected: boolean }) {
           ) : (
             offer && <Text>{verdict?.step === 0 ? u.currentText : u.aheadText(offer.version)}</Text>
           )}
-          <Row label={u.onCamera} value={runs} />
-          {offer ? (
-            <Row label={offer.file ? u.inFile : u.newest} value={offer.version} open={sendable} />
-          ) : (
-            busy === 'looking' && <WorkingLine text={u.looking} />
-          )}
+          <Group>
+            <Row label={u.onCamera} value={runs} />
+            {offer && <Row label={offer.file ? u.inFile : u.newest} value={offer.version} open={sendable} />}
+          </Group>
+          {!offer && busy === 'looking' && <WorkingLine text={u.looking} />}
           {chosen && verdict && verdict.step <= 0 && (
             <Passage warn>
               {[verdict.step === 0 ? u.sameFile : u.olderFile, verdict.noWayBack ? u.noWayBack : '']

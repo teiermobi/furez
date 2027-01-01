@@ -154,7 +154,7 @@ describe('a camera this phone knows', () => {
     await moment(5000);
     leave();
     expect(camera().overview?.stage).toBe('confirmed');
-    expect(camera().slots).toHaveLength(3);
+    expect(camera().slots?.fs).toHaveLength(3);
   });
 
   it('goes when it is sent away, without a word about it, and comes back when it is wanted', async () => {
@@ -169,7 +169,7 @@ describe('a camera this phone knows', () => {
     wantBack();
     await moment(10_000);
     leave();
-    expect(camera().slots).toHaveLength(3);
+    expect(camera().slots?.fs).toHaveLength(3);
   });
 
   it('is waited for when it is off, and connects as soon as it is on', async () => {
@@ -198,7 +198,7 @@ describe('a camera this phone knows', () => {
     const again = cameraPage();
     await moment(25_000);
     again();
-    expect(camera().slots).toHaveLength(3);
+    expect(camera().slots?.fs).toHaveLength(3);
   });
 
   it('says it when it does not know the phone any more, and tries again when somebody says so', async () => {
@@ -279,7 +279,7 @@ describe('the photos on it', () => {
     expect(stage()).toBe('closed');
     await moment(8000);
     leave();
-    expect(camera().slots).toHaveLength(3);
+    expect(camera().slots?.fs).toHaveLength(3);
   });
 
   it('say once what is in the way, and open with one tap after that', async () => {
@@ -358,7 +358,7 @@ it('leads from the first connection through the trial with two taps, and compare
   await moment(25_000);
   leave();
   expect(camera()).toMatchObject({ trialPassed: true, trialReturned: false, error: undefined });
-  expect(camera().slots).toHaveLength(3);
+  expect(camera().slots?.fs).toHaveLength(3);
 });
 
 describe('a new photo', () => {
@@ -397,7 +397,7 @@ describe('a new photo', () => {
     expect(camera().work).toBeDefined();
     const known: (number | undefined)[] = [];
     const end = useArrivals.subscribe((now, before) => {
-      if (now.stage === 'network' && before.stage === 'closed') known.push(camera().slots?.length);
+      if (now.stage === 'network' && before.stage === 'closed') known.push(camera().slots?.fs.length);
     });
     arrivals().shoot?.();
     for (let waited = 0; arrivals().round === 0 && waited < 60_000; waited += 1000) await moment(1000);

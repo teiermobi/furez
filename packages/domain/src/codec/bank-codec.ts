@@ -16,10 +16,11 @@ import { cameraSlotName, decodeSlot, type RawSlotValues } from './slot-codec';
 /**
  * C1-C7 inside the settings file. Over USB the camera takes them value by value and this place is never touched;
  * over Bluetooth the file is the only way in. Where a value lies was found by holding backups against the values the
- * camera gave over USB at the same moment. A place counts as proven once two different values matched there and none
- * ever contradicted; everything else is read as "uncertain" and never written.
+ * camera gave over USB at the same moment, and then with the maker's own firmware in the emulator for every value. A
+ * place the map does not vouch for counts as proven once two different values matched there in backups of this body and
+ * none ever contradicted; everything else is read as "uncertain" and never written.
  */
-const evidence = z.enum(['here', 'unverified']);
+const evidence = z.enum(['here', 'firmware', 'unverified']);
 export const bankMapSchema = z.object({
   schema: z.literal(1),
   model: z.string(),
@@ -31,6 +32,13 @@ export const bankMapSchema = z.object({
   /** First and last byte of one slot's record. */
   record: z.tuple([z.number().int(), z.number().int()]),
   name: z.object({ offset: z.number().int(), size: z.number().int(), maxLength: z.number().int() }),
+  /** One byte per slot, this is the one of C1: 1 once the slot is in use, 0 while the camera shows it as empty. */
+  filled: z.number().int().positive(),
+  /**
+   * What the camera puts into an empty slot before anything else: its settings of that moment. Three numbers each: to
+   * (from the slot's base), from (from the start of the file), how many bytes.
+   */
+  fill: z.array(z.number().int()).refine((list) => list.length % 3 === 0),
   /** White-balance shifts: every mode keeps its own pair, in a table. */
   shift: z.object({
     red: z.number().int(),
@@ -114,7 +122,7 @@ export function mappedPlaces(map: BankMap): Set<Place> {
     if (path && field.evidence !== 'unverified') places.add(path);
   }
   for (const [mode, entry] of Object.entries(map.shift.modes))
-    if (entry.evidence === 'here') places.add(`shift:${mode as WhiteBalanceMode}`);
+    if (entry.evidence !== 'unverified') places.add(`shift:${mode as WhiteBalanceMode}`);
   return places;
 }
 
@@ -188,6 +196,8 @@ export function isBankFile(map: BankMap, file: Uint8Array): boolean {
 export interface BankSlot {
   slot: string;
   name: string;
+  /** Never used: the camera shows it as empty and cannot switch to it, whatever values lie there. */
+  empty: boolean;
   settings: RecipeSettings;
   /** Read from a place that is not proven. */
   uncertain: SettingsPath[];
@@ -217,6 +227,7 @@ export function readBankSlots(map: BankMap, file: Uint8Array, proven: ProvenPlac
     return {
       slot,
       name: readName(map, file, index),
+      empty: isEmpty(map, file, index),
       settings: normalizeSettings(settings),
       uncertain: uncertain.filter((path) => matters(settings, path)),
       issues: issues
@@ -230,22 +241,25 @@ export interface BankPatch {
   file: Uint8Array;
   /** What differs but cannot be written, because its place is not proven. The write must not run then. */
   blocked: SettingsPath[];
-  edits: ByteEdit[];
 }
 
-/** A copy of `file` with `target` in slot `index` (0-based). `current`: what the slot is known to hold. */
+/**
+ * A copy of `file` with `target` in slot `index` (0-based). `current`: what the slot is known to hold. An empty slot first
+ * gets what the camera itself would put there, so that image quality, focus and the rest are those in use.
+ */
 export function patchBankSlot(
   map: BankMap,
-  file: Uint8Array,
+  before: Uint8Array,
   index: number,
   target: RecipeSettings,
   options: { name: string; proven: ProvenPlaces; current?: RecipeSettings },
 ): BankPatch {
-  if (!isBankFile(map, file)) throw new Error('Einstellungsdatei passt nicht zur Tabelle');
+  if (!isBankFile(map, before)) throw new Error('Einstellungsdatei passt nicht zur Tabelle');
   if (!Number.isInteger(index) || index < 0 || index >= map.slots.length)
     throw new RangeError(`Slot ${index + 1} gibt es nicht`);
   const wanted = normalizeSettings(target);
   const blocked: SettingsPath[] = [];
+  const file = isEmpty(map, before, index) ? filledSlot(map, before, index) : before;
   const edits: ByteEdit[] = [];
   for (const cell of cells(map, index, wanted.whiteBalance.mode)) {
     if (!applies(wanted, cell.path) || !matters(wanted, cell.path)) continue;
@@ -277,7 +291,24 @@ export function patchBankSlot(
       if (file[start + at] !== value) edits.push({ offset: start + at, value });
     });
   }
-  return { file: applyEdits(file, edits), blocked, edits };
+  return { file: applyEdits(file, edits), blocked };
+}
+
+/** Whether the camera has slot `index` as never used. */
+function isEmpty(map: BankMap, file: Uint8Array, index: number): boolean {
+  return file[map.filled + index] === 0;
+}
+
+/** `file` with slot `index` in use and filled from the settings of the moment, as when it is stored at the camera. */
+function filledSlot(map: BankMap, file: Uint8Array, index: number): Uint8Array {
+  const base = map.base + map.step * index;
+  const edits: ByteEdit[] = [{ offset: map.filled + index, value: 1 }];
+  for (let at = 0; at + 2 < map.fill.length; at += 3) {
+    const [to = 0, from = 0, size = 0] = map.fill.slice(at, at + 3);
+    for (let byte = 0; byte < size; byte++)
+      edits.push({ offset: base + to + byte, value: file[from + byte] ?? 0 });
+  }
+  return applyEdits(file, edits);
 }
 
 /**
@@ -307,7 +338,10 @@ export function sameUnproven(
 /** Whether an offset belongs to C1-C7. */
 export function isBankOffset(map: BankMap, offset: number): boolean {
   const last = map.base + map.step * (map.slots.length - 1);
-  return offset >= map.base + map.record[0] && offset <= last + map.record[1];
+  return (
+    (offset >= map.base + map.record[0] && offset <= last + map.record[1]) ||
+    (offset >= map.filled && offset < map.filled + map.slots.length)
+  );
 }
 
 /** Whether a value means anything for these settings; others hold whatever was there before. */

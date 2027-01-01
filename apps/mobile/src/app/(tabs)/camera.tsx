@@ -1,3 +1,5 @@
+import type { BluetoothCustomSlot } from '@frs/application';
+import type { FsSlot } from '@frs/domain';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { router } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -36,7 +38,7 @@ import { CameraDrawing, type CameraPart } from '../../ui/CameraDrawing';
 import { HeadWord } from '../../ui/Head';
 import { Icon } from '../../ui/Icon';
 import { Button, Press } from '../../ui/Press';
-import { Passage, Row } from '../../ui/Row';
+import { Group, INSIDE, Passage, Row } from '../../ui/Row';
 import { Screen } from '../../ui/Screen';
 import { TransferSteps, WorkingLine } from '../../ui/Steps';
 import { COLOR, FADE_MS, MARGIN, useAccent, LARGEST_DIAL_TEXT } from '../../ui/theme';
@@ -44,6 +46,11 @@ import { Txt } from '../../ui/Txt';
 import { TapShutter } from '../../ui/Waiting';
 
 const AWAKE = 'camera';
+/** The film dial, and the places of the mode dial. */
+const PLACES = [
+  ['FS1', 'FS2', 'FS3'],
+  ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7'],
+] as const;
 /** What is lit on the pages of the guide. */
 const PARTS: readonly CameraPart[] = ['bluetooth', 'menu'];
 /** Where the camera shows its code. The real one is only on the camera and in the message of the phone. */
@@ -350,25 +357,32 @@ function Page({ page }: { page: CameraPage }) {
             )
           }
         >
-          {['FS1', 'FS2', 'FS3'].map((label) => {
-            const slot = slots?.find((entry) => entry.slot === label);
-            return (
-              <SlotRow
-                key={label}
-                slot={label}
-                {...(slot ? slotText(slot, t) : { name: '…' })}
-                disabled={work !== undefined || slot === undefined}
-                onPress={() => {
-                  router.push(
-                    recipe ? `/transfer?slot=${label}&recipe=${recipe.id}` : `/choose?slot=${label}`,
+          {overview?.stage === 'confirmed' &&
+            PLACES.map((labels) => (
+              <Group key={labels[0]}>
+                {labels.map((label) => {
+                  const slot =
+                    slots?.fs.find((entry) => entry.slot === label) ??
+                    slots?.custom.find((entry) => entry.label === label);
+                  return (
+                    <SlotRow
+                      key={label}
+                      slot={label}
+                      {...(slot ? slotText(slot, t) : { name: '…' })}
+                      disabled={work !== undefined || slot === undefined}
+                      onPress={() => {
+                        router.push(
+                          recipe ? `/transfer?slot=${label}&recipe=${recipe.id}` : `/choose?slot=${label}`,
+                        );
+                      }}
+                    />
                   );
-                }}
-              />
-            );
-          })}
+                })}
+              </Group>
+            ))}
           {failure}
           <Passage>{c.slotsNote}</Passage>
-          <View style={styles.apart}>
+          <Group>
             {stored}
             {news || (
               <Row
@@ -380,7 +394,7 @@ function Page({ page }: { page: CameraPage }) {
                 }}
               />
             )}
-          </View>
+          </Group>
           {connected && (
             <Passage>{c.connectedTo(connected.model, connected.firmware.replace(/^0/, ''))}</Passage>
           )}
@@ -594,7 +608,7 @@ function SlotRow({
         color={accent}
         numberOfLines={1}
         maxFontSizeMultiplier={LARGEST_DIAL_TEXT}
-        style={styles.slotName}
+        style={[styles.large, styles.slotName]}
       >
         {slot}
       </Txt>
@@ -604,6 +618,7 @@ function SlotRow({
           numberOfLines={2}
           maxFontSizeMultiplier={LARGEST_DIAL_TEXT}
           accessibilityRole="none"
+          style={styles.large}
         >
           {name}
         </Txt>
@@ -614,12 +629,10 @@ function SlotRow({
   );
 }
 
-/** A recipe says its name and its film; a place that only sets the film says so. */
-function slotText(
-  slot: { recipeOn: boolean; name?: string; settings: { filmSimulation: keyof Strings['values']['films'] } },
-  t: Strings,
-): { name: string; film: string } {
+/** A recipe says its name and its film; a place that only sets the film says so, and so does one never used. */
+function slotText(slot: FsSlot | BluetoothCustomSlot, t: Strings): { name: string; film?: string } {
   const film = t.values.films[slot.settings.filmSimulation];
+  if ('empty' in slot) return slot.empty ? { name: t.camera.slotUnused } : { name: slot.name || film, film };
   return slot.recipeOn && slot.name ? { name: slot.name, film } : { name: film, film: t.camera.slotEmpty };
 }
 
@@ -631,13 +644,13 @@ const styles = StyleSheet.create({
   page: { flex: 1 },
   text: { paddingHorizontal: MARGIN, paddingBottom: 14 },
   slot: {
-    minHeight: 88,
+    minHeight: 74,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: MARGIN,
-    paddingVertical: 10,
+    paddingHorizontal: INSIDE,
+    paddingVertical: 8,
   },
-  slotName: { minWidth: 76, paddingRight: 14 },
+  slotName: { minWidth: 66, paddingRight: 12 },
+  large: { fontSize: 24, lineHeight: 31 },
   grow: { flex: 1 },
-  apart: { marginTop: 18 },
 });

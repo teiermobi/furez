@@ -85,7 +85,6 @@ export const messages = {
     incomplete: 'Die Einstellungen sind nicht vollständig angekommen. Es wurde nichts geschrieben.',
     cableBackupFirst:
       'Für Bluetooth braucht es zuerst ein Backup über das Kabel. Bitte die Kamera einmal per USB anschließen und „Jetzt sichern“ wählen.',
-    cableBackupForCustom: 'C1 bis C7 gehen nur mit Backups über das Kabel.',
     twoDiffer: 'Zwei Sicherungen hintereinander sind verschieden. Es wurde nichts geschrieben.',
     packingFailed: 'Das Packen der Einstellungen ist fehlgeschlagen.',
     trialFirst: 'Über Bluetooth wird erst geschrieben, wenn die Probe mit dieser Kamera bestanden ist.',

@@ -3,6 +3,7 @@ import type {
   BluetoothFinding,
   BluetoothOverview,
   BluetoothPlan,
+  BluetoothSlots,
   BluetoothStage,
   BluetoothStep,
   CameraError,
@@ -11,7 +12,7 @@ import type {
   UpdateProgress,
   WriteOutcome,
 } from '@frs/application';
-import { ok, rotatingSum, type FsSlot, type Recipe, type Result, type UpdateAnswer } from '@frs/domain';
+import { ok, rotatingSum, type Recipe, type Result, type UpdateAnswer } from '@frs/domain';
 import { create } from 'zustand';
 import { CAN_SIMULATE, realCamera, simulatedCamera, type Backend } from '../camera/backend';
 import { direct, heard, isNotThere } from '../camera/reach';
@@ -40,7 +41,7 @@ interface CameraState {
   byItself: boolean;
   /** Undefined before a search, empty after one that found nothing. */
   found: BluetoothFinding[] | undefined;
-  slots: FsSlot[] | undefined;
+  slots: BluetoothSlots | undefined;
   backups: BackupSummary[];
   error: string | undefined;
   /** What kind of failure that is. */
@@ -358,10 +359,11 @@ export function readSlots(): Promise<void> {
 async function fetchSlots(): Promise<void> {
   const slots = await run('read', () => current().service.readSlots());
   if (!slots) return;
-  set({ slots: slots.fs });
-  const names = slots.fs.flatMap(({ slot, name, recipeOn }) =>
-    recipeOn && name ? [[slot, name] as const] : [],
-  );
+  set({ slots });
+  const names = [
+    ...slots.fs.flatMap(({ slot, name, recipeOn }) => (recipeOn && name ? [[slot, name] as const] : [])),
+    ...slots.custom.flatMap(({ label, name, empty }) => (name && !empty ? [[label, name] as const] : [])),
+  ];
   await prefer({ onCamera: Object.fromEntries(names) });
 }
 

@@ -400,6 +400,7 @@ function createHandlers(context: AppContext): Handlers {
         currentName: (plan.kind === 'fsSlot' ? plan.currentName : plan.current.name) ?? undefined,
         nameChanges: plan.nameChanges,
         turnsOn: plan.kind === 'fsSlot' && plan.turnsOn,
+        empty: false,
       };
       return ok(view);
     },
@@ -504,7 +505,7 @@ function createHandlers(context: AppContext): Handlers {
       const prepared = await bluetooth.prepare(input.target, recipe);
       if (!prepared.ok) return prepared;
       bluetoothPlans.keep(prepared.value);
-      const { id, label, recipeName, cameraName, currentName, nameChanges, turnsOn } = prepared.value;
+      const { id, label, recipeName, cameraName, currentName, nameChanges, turnsOn, empty } = prepared.value;
       const { currentSettings, target, changes, kept, unsupported } = prepared.value;
       return ok({
         id,
@@ -515,6 +516,7 @@ function createHandlers(context: AppContext): Handlers {
         currentName,
         nameChanges,
         turnsOn,
+        empty,
         currentSettings,
         target,
         changes,

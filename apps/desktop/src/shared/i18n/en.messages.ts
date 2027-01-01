@@ -73,7 +73,6 @@ export const messages: Strings['messages'] = {
     incomplete: 'The settings didn’t arrive complete. Nothing was written.',
     cableBackupFirst:
       'Bluetooth needs a backup over the cable first. Please connect the camera by USB once and choose “Back up now”.',
-    cableBackupForCustom: 'C1 to C7 need backups made over the cable.',
     twoDiffer: 'Two backups in a row are different. Nothing was written.',
     packingFailed: 'The settings couldn’t be packed.',
     trialFirst: 'Transfers over Bluetooth start once the trial with this camera has passed.',

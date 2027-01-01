@@ -87,5 +87,5 @@ it('asks for the version after off and on, though the page below reads the slots
     error: undefined,
     update: { version: '1.2.1', state: 'none' },
   });
-  expect(useCamera.getState().slots).toHaveLength(3);
+  expect(useCamera.getState().slots).toMatchObject({ fs: { length: 3 }, custom: { length: 7 } });
 });

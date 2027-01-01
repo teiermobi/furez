@@ -79,6 +79,8 @@ export interface WritePlanView {
   nameChanges: boolean;
   /** FS slots: the camera only used the film until now, the write turns the recipe on. */
   turnsOn: boolean;
+  /** C slots over Bluetooth: never used so far, so there is no before. */
+  empty: boolean;
   currentSettings: RecipeSettings;
   target: RecipeSettings;
   changes: SettingChange[];

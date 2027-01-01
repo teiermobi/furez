@@ -19,7 +19,8 @@ code is the same for Android, where the way to the camera is still missing.
 - **Sharing** as text or as the same `.fujirecipe` files the Mac app writes, so one arrives by AirDrop.
 - **Connected by itself:** once paired, the camera is connected as long as the app is open, and as soon as you switch it
   on. The first page says so. After 20 seconds in another app it is free again, for the Mac or the Fujifilm app.
-- **To the camera** over Bluetooth, into FS1 to FS3, with a backup before and a comparison of every byte after.
+- **To the camera** over Bluetooth, into FS1 to FS3 and C1 to C7, with a backup before and a comparison of every byte
+  after.
 - **The photos on the camera** without a cable: go to their page, and the app wakes the camera over Bluetooth, joins its
   Wi-Fi and shows what is on the card. iOS asks you before it joins. If the camera is off, the app says so and goes on
   once it is on. After 20 seconds elsewhere in the app the phone is back in your own Wi-Fi. Save pictures to Photos or
@@ -52,10 +53,8 @@ code is the same for Android, where the way to the camera is still missing.
 
 ## What the phone cannot do
 
-There is no cable, so two things stay with the Mac:
-
-- **C1 to C7.** Where the camera keeps them is only known for certain from backups over the cable.
-- **Restoring without Bluetooth.** If you have the Mac app, make a backup there before the first trial.
+There is no cable, so one thing stays with the Mac: restoring without Bluetooth. If you have the Mac app, make a backup
+there before the first trial.
 
 The first install of the camera interface needs an SD card, as [described here](../../camera/x-e5/install/README.md).
 

@@ -9,10 +9,10 @@ import { copyLog } from '../../state/log';
 import { prefer, tell, useApp, useStrings } from '../../state/library';
 import { news } from '../../state/news';
 import { Press } from '../../ui/Press';
-import { Passage, Row } from '../../ui/Row';
+import { Group, INSIDE, Passage, Row } from '../../ui/Row';
 import { Screen } from '../../ui/Screen';
 import { SwitchRow } from '../../ui/SwitchRow';
-import { ACCENTS, MARGIN, TARGET } from '../../ui/theme';
+import { ACCENTS, TARGET } from '../../ui/theme';
 
 const SOURCE = 'https://github.com/teiermobi/furez';
 
@@ -28,57 +28,63 @@ export default function Settings() {
   };
   return (
     <Screen title={t.settings.title}>
-      <Row label={t.settings.accent} value={t.settings.accents[chosen]} />
-      <View style={styles.accents} accessibilityRole="radiogroup" accessibilityLabel={t.settings.accent}>
-        {ACCENT_IDS.map((id) => {
-          const here = id === chosen;
-          return (
-            <Press
-              key={id}
-              accessibilityLabel={t.settings.accents[id]}
-              accessibilityState={{ selected: here }}
-              onPress={() => void prefer({ accent: id })}
-              style={styles.accent}
-            >
-              <View style={[styles.ring, here && { borderColor: ACCENTS[id] }]}>
-                <View style={[styles.dot, { backgroundColor: ACCENTS[id] }]} />
-              </View>
-            </Press>
-          );
-        })}
-      </View>
-      <NewPhotos />
-      <Row
-        label={t.settings.language}
-        value={t.settings.languageName}
-        leads
-        hint={t.settings.languageHint}
-        onPress={() => void Linking.openSettings()}
-      />
-      <Row
-        label={t.settings.thanks}
-        leads
-        onPress={() => {
-          router.push('/thanks');
-        }}
-      />
-      <Row label={t.settings.source} value="GitHub" leads onPress={() => void Linking.openURL(SOURCE)} />
-      <Row label={t.settings.version} value={Constants.expoConfig?.version ?? ''} />
-      <Row
-        label={t.settings.copyLog}
-        hint={t.settings.logHint}
-        onPress={() => {
-          copyLog();
-          tell(t.settings.copied);
-        }}
-      />
-      {CAN_SIMULATE && (
-        <SwitchRow
-          label={t.settings.simulated}
-          hint={t.settings.simulatedHint}
-          value={simulated}
-          onChange={(on) => void simulate(on)}
+      <Group>
+        <Row label={t.settings.accent} value={t.settings.accents[chosen]} />
+        <View style={styles.accents} accessibilityRole="radiogroup" accessibilityLabel={t.settings.accent}>
+          {ACCENT_IDS.map((id) => {
+            const here = id === chosen;
+            return (
+              <Press
+                key={id}
+                accessibilityLabel={t.settings.accents[id]}
+                accessibilityState={{ selected: here }}
+                onPress={() => void prefer({ accent: id })}
+                style={styles.accent}
+              >
+                <View style={[styles.ring, here && { borderColor: ACCENTS[id] }]}>
+                  <View style={[styles.dot, { backgroundColor: ACCENTS[id] }]} />
+                </View>
+              </Press>
+            );
+          })}
+        </View>
+        <Row
+          label={t.settings.language}
+          value={t.settings.languageName}
+          leads
+          hint={t.settings.languageHint}
+          onPress={() => void Linking.openSettings()}
         />
+      </Group>
+      <NewPhotos />
+      <Group>
+        <Row
+          label={t.settings.thanks}
+          leads
+          onPress={() => {
+            router.push('/thanks');
+          }}
+        />
+        <Row label={t.settings.source} value="GitHub" leads onPress={() => void Linking.openURL(SOURCE)} />
+        <Row label={t.settings.version} value={Constants.expoConfig?.version ?? ''} />
+        <Row
+          label={t.settings.copyLog}
+          hint={t.settings.logHint}
+          onPress={() => {
+            copyLog();
+            tell(t.settings.copied);
+          }}
+        />
+      </Group>
+      {CAN_SIMULATE && (
+        <Group>
+          <SwitchRow
+            label={t.settings.simulated}
+            hint={t.settings.simulatedHint}
+            value={simulated}
+            onChange={(on) => void simulate(on)}
+          />
+        </Group>
       )}
       <View style={styles.words}>
         <Passage>{t.settings.privacy}</Passage>
@@ -97,7 +103,7 @@ function NewPhotos() {
   // Whoever has paired anew can still turn it off.
   const closed = !paired && !wanted;
   return (
-    <>
+    <Group>
       <SwitchRow
         label={t.arrivals}
         hint={closed ? t.arrivalsFirst : t.arrivalsHint}
@@ -110,12 +116,12 @@ function NewPhotos() {
           <Passage>{t.arrivalsSilent}</Passage>
         </Press>
       )}
-    </>
+    </Group>
   );
 }
 
 const styles = StyleSheet.create({
-  accents: { flexDirection: 'row', marginLeft: MARGIN - 7, marginBottom: 14, columnGap: 8 },
+  accents: { flexDirection: 'row', marginLeft: INSIDE - 7, marginBottom: 14, columnGap: 8 },
   accent: { width: TARGET, height: TARGET, alignItems: 'center', justifyContent: 'center' },
   ring: {
     width: 34,
