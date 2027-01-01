@@ -1129,6 +1129,8 @@ final class Tour: XCTestCase {
   /// Whatever iOS asks until `done`. The simulator may remember an answer of an earlier run.
   private func allow(_ name: String, until done: () -> Bool) {
     var questions = 0
+    // A switch goes over under the finger, before iOS has asked anything.
+    _ = system.alerts.firstMatch.waitForExistence(timeout: 6)
     for _ in 0..<60 where !done() {
       let question = system.alerts.firstMatch
       guard question.exists else { settle(0.2); continue }

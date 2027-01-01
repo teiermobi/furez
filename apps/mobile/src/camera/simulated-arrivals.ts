@@ -2,7 +2,7 @@ import type { SimulatedBluetooth } from '@frs/application';
 import { err, ok, type Result } from '@frs/domain';
 import { Directory, File, Paths } from 'expo-file-system';
 import { AppState, Image } from 'react-native';
-import { cameraArrivals, cameraPhotos } from '../../modules/camera-link';
+import { cameraArrivals, cameraLink, cameraPhotos } from '../../modules/camera-link';
 import type { ArrivalStage } from '../core/arrival';
 import type { ArrivalNews, ArrivalProblem, ArrivalSource } from './arrival-source';
 import { arrivalRefusal, isArriving, shootsAlone } from './rehearsal';
@@ -22,6 +22,8 @@ const SLOW = { ...PACE, network: 15_000, piece: 400 };
 const PIECES = 14;
 /** So long after somebody has left the app the shutter is pressed, when that is to be seen. */
 const AWAY_MS = 1500;
+/** A real camera wakes the app over Bluetooth. This one has to ask iOS for the time. */
+const AWAKE_S = 4;
 const REFUSALS: Readonly<Partial<Record<string, string>>> = {
   noJoin: 'NETWORK_FAILED',
   noLocal: 'NETWORK_DENIED',
@@ -46,7 +48,9 @@ export class SimulatedArrivals implements ArrivalSource {
   constructor(private readonly bluetooth: SimulatedBluetooth) {
     if (!shootsAlone()) return;
     AppState.addEventListener('change', (state) => {
-      if (state === 'background') setTimeout(this.shoot, AWAY_MS);
+      if (state !== 'background') return;
+      void cameraLink?.away(AWAKE_S);
+      setTimeout(this.shoot, AWAY_MS);
     });
   }
 
