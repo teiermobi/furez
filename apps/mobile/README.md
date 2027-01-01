@@ -15,10 +15,13 @@ code is the same for Android, where the way to the camera is still missing.
 - **The collection:** the recipes of [`recipes`](../../recipes), to look at large and to take along with one tap. They come
   with the app and work offline; once a day it looks for new ones and marks them until you have seen them.
 - **Sharing** as text or as the same `.fujirecipe` files the Mac app writes, so one arrives by AirDrop.
+- **Connected by itself:** once paired, the camera is connected as long as the app is open, and as soon as you switch it
+  on. The first page says so. After 20 seconds in another app it is free again, for the Mac or the Fujifilm app.
 - **To the camera** over Bluetooth, into FS1 to FS3, with a backup before and a comparison of every byte after.
-- **The photos on the camera** without a cable: the app wakes the camera over Bluetooth, joins its Wi-Fi and shows what
-  is on the card. Save pictures to Photos or share them with any app, as JPEG, as RAW or both. Nothing on the card is
-  ever deleted or changed.
+- **The photos on the camera** without a cable: go to their page, and the app wakes the camera over Bluetooth, joins its
+  Wi-Fi and shows what is on the card. iOS asks you before it joins. If the camera is off, the app says so and goes on
+  once it is on. After 20 seconds elsewhere in the app the phone is back in your own Wi-Fi. Save pictures to Photos or
+  share them with any app, as JPEG, as RAW or both. Nothing on the card is ever deleted or changed.
 - **A new interface for the camera** without an SD card: the app looks up the newest version when you open the page, and
   sends it over Bluetooth in some minutes. The camera then asks on its own screen, and only MENU/OK there installs it. The
   camera needs version 1.2 of the interface for that, once from the card. A test version can be taken from a file.
@@ -31,6 +34,9 @@ code is the same for Android, where the way to the camera is still missing.
 >
 > Tried on 31 December 2026: a new interface, sent over Bluetooth and installed with MENU/OK on the camera. It runs once
 > the camera has been switched off and on.
+>
+> Only tried with the simulated camera so far: that the camera connects by itself, and that the photos open without a
+> button.
 >
 > With every new camera the app goes through a trial first: it saves all settings, sends them back unchanged, asks you to
 > switch the camera off and on, and compares. Only then does it write recipes. It works with the X-E5 and firmware 1.12
@@ -90,6 +96,11 @@ The second one needs a Release build for the simulator with `EXPO_PUBLIC_SIMULAT
 one made-up recipe that is new, and the page about a new interface finds a made-up version. It walks through the app by the names VoiceOver reads out, so a control without a name
 fails.
 
+For the simulated camera there are launch arguments (`src/camera/rehearsal.ts`), so that every state can be looked at:
+`-camera known`, `inMenu`, `off`, `late`, `noBluetooth` or `forgotten` begins with a camera that was paired on an earlier day,
+`-photosSay busy`, `noJoin` or `noLocal` puts something in the way of the photos once, `-photosBreak back` or `gone` ends
+the connection after a while, and `-version new` brings a new interface.
+
 To see whether everything moves smoothly, build with `EXPO_PUBLIC_MEASURE=1` as well. `ONLY=testFrames e2e/run.sh …` then
 notes when the UI thread got to every frame, and `node e2e/frames.mjs <folder>` says how evenly. `testFramesList` does the
 same with forty recipes, and `testFlicks` counts that thirty hard flicks are thirty recipes.
@@ -104,6 +115,7 @@ The pictures for the README come from `ONLY=testPictures`.
 | `src/ui`              | The dial, the scale, rows, glass buttons, the drawing of the camera           |
 | `src/look`            | The preview: one shader for all recipes, on the graphics chip                 |
 | `src/core`            | Everything without a screen: where a flick ends, what a scale finds, files    |
+| `src/state`           | What the pages share; `link.ts` keeps the camera, `visit.ts` opens its photos |
 | `src/camera`          | The way to the camera, the real one and the simulated one                     |
 | `src/i18n`            | Every text, German and English                                                |
 | `modules/camera-link` | Bluetooth and the camera's photos, through the Swift package the Mac app uses |

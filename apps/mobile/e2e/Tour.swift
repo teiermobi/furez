@@ -963,7 +963,7 @@ final class Tour: XCTestCase {
 
   func testCamera() {
     begin()
-    find(say("Kamera", "Camera")).tap()
+    cameraPlace.tap()
     settle()
     shot("kamera-start")
     simulate()
@@ -974,14 +974,11 @@ final class Tour: XCTestCase {
 
     find(say("Kamera verbinden", "Connect camera")).tap()
     settle()
-    shot("kamera-einschalten")
-    find(say("Weiter", "Next")).tap()
-    settle()
     shot("kamera-taste")
+    // The search begins with the page that says what to choose on the camera.
     find(say("Weiter", "Next")).tap()
-    settle()
+    _ = find(say("Wähle KOPPLUNG", "Choose PAIRING"))
     shot("kamera-kopplung")
-    find(say("Kamera suchen", "Find camera")).tap()
     _ = find(say("Vergleiche die sechs Ziffern", "Compare the six digits"))
     shot("kamera-koppeln")
     // The simulated camera has its menu open at first, as the real one has after pairing.
@@ -998,11 +995,10 @@ final class Tour: XCTestCase {
     settle()
     shot("kamera-aus")
     cycle.tap()
-    let again = find(say("Verbinden und vergleichen", "Connect and compare"))
-    settle()
+    _ = find(say("Schalte sie wieder ein", "Switch it on again"))
     shot("kamera-an")
-    again.tap()
-    let slot = row("FS1", 25)
+    // It connects and compares by itself.
+    let slot = row("FS1", 40)
     for _ in 0..<40 where !slot.isEnabled || slot.label.contains("…") { settle(0.3) }
     settle()
     shot("kamera-bereit")
@@ -1053,15 +1049,196 @@ final class Tour: XCTestCase {
     app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "DSCF\(number)")).firstMatch
   }
 
+  /// The tab says as well when there is something new for the camera.
+  private var cameraPlace: XCUIElement { row(say("Kamera", "Camera")) }
+
+  /// From the page of the camera to the trial.
   private func pair() {
-    find(say("Kamera koppeln", "Pair camera")).tap()
+    cameraPlace.tap()
     find(say("Kamera verbinden", "Connect camera")).tap()
-    find(say("Weiter", "Next")).tap()
     settle()
     find(say("Weiter", "Next")).tap()
-    settle()
-    find(say("Kamera suchen", "Find camera")).tap()
     _ = find(say("Probe starten", "Start trial"), 30)
+  }
+
+  /// A camera that was paired and tried on an earlier day, and how it is found now: camera/rehearsal.ts.
+  private func begin(withCamera state: String, _ more: String...) {
+    app.terminate()
+    app.launchArguments += ["-camera", state] + more
+    app.launch()
+    begin()
+  }
+
+  private func says(_ text: String, _ timeout: TimeInterval = 8, line: UInt = #line) {
+    let element = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", text)).firstMatch
+    if element.waitForExistence(timeout: timeout) { return }
+    print(app.debugDescription)
+    shot("fehlt")
+    XCTFail("fehlt: \(text)", line: line)
+  }
+
+  /// Nothing has to be tapped for a camera that is there: it is connected, its places are read, its photos open.
+  func testKnown() {
+    begin(withCamera: "known")
+    says(say("Kamera verbunden", "Camera connected"), 12)
+    settle()
+    shot("start-verbunden")
+    viewSwitch.tap()
+    settle()
+    shot("start-verbunden-liste")
+    viewSwitch.tap()
+    settle()
+    cameraPlace.tap()
+    settle(0.4)
+    shot("kamera-liest")
+    let slot = row("FS1", 25)
+    for _ in 0..<40 where !slot.isEnabled || slot.label.contains("…") { settle(0.3) }
+    settle()
+    shot("kamera-plaetze")
+
+    let (photos, recipes) = (say("Fotos", "Photos"), say("Rezepte", "Recipes"))
+    find(photos).tap()
+    settle(0.5)
+    shot("fotos-weg")
+    settle(1)
+    shot("fotos-wlan")
+    settle(1)
+    shot("fotos-netzwerk")
+    says(say("Drücke MENU/OK an der Kamera", "Press MENU/OK on the camera"))
+    settle(0.5)
+    shot("fotos-ok")
+    XCTAssertTrue(picture(1074).waitForExistence(timeout: 20))
+    settle(8)
+    shot("fotos-da")
+    // A look at the recipes, and everything is still as it was.
+    find(recipes).tap()
+    settle(3)
+    find(photos).tap()
+    XCTAssertTrue(picture(1074).waitForExistence(timeout: 2), "fehlt: das Raster nach einem Blick zu den Rezepten")
+    // Whoever stays away has their own Wi-Fi back.
+    find(recipes).tap()
+    settle(23)
+    find(photos).tap()
+    settle(0.5)
+    XCTAssertFalse(picture(1074).exists)
+    XCTAssertTrue(picture(1074).waitForExistence(timeout: 20))
+    // The page of the camera needs it for itself, at once.
+    cameraPlace.tap()
+    for _ in 0..<40 where !row("FS1", 25).isEnabled { settle(0.3) }
+    shot("kamera-nach-den-fotos")
+    find(say("Trennen", "Disconnect")).tap()
+    says(say("Die Kamera ist getrennt", "The camera is disconnected"))
+    settle()
+    shot("kamera-getrennt")
+    find(recipes).tap()
+    says(say("Kamera getrennt", "Camera disconnected"))
+    cameraPlace.tap()
+    find(say("Verbinden", "Connect")).tap()
+    _ = row("FS1", 25)
+  }
+
+  /// A camera that is off: one sentence says what to do, and then it goes on by itself.
+  func testOff() {
+    begin(withCamera: "off")
+    says(say("Kamera nicht verbunden", "Camera not connected"), 12)
+    settle()
+    shot("start-aus")
+    cameraPlace.tap()
+    let on = say("Schalte die Kamera ein", "Switch the camera on")
+    says(on)
+    settle()
+    shot("kamera-aus")
+    find(say("Fotos", "Photos")).tap()
+    says(on)
+    settle()
+    shot("fotos-aus")
+    find(say("Kamera einschalten", "Switch camera on")).tap()
+    XCTAssertTrue(picture(1074).waitForExistence(timeout: 25))
+    find(say("Fertig", "Done")).tap()
+    _ = find(say("Fotos ohne Kabel", "Photos without a cable"))
+    settle()
+    shot("fotos-beendet")
+    // To close them was no reason to leave the camera: it stays connected.
+    find(say("Rezepte", "Recipes")).tap()
+    says(say("Kamera verbunden", "Camera connected"))
+  }
+
+  /// A menu is open on the camera: its page says what helps, and the way to everything else stays open.
+  func testInMenu() {
+    begin(withCamera: "inMenu")
+    says(say("Kamera verbunden", "Camera connected"), 12)
+    cameraPlace.tap()
+    says(say("Tippe den Auslöser an", "Please tap the shutter button"), 15)
+    settle()
+    shot("kamera-im-menue")
+    find(say("Rezepte", "Recipes")).tap()
+    _ = dial
+    settle(3)
+    cameraPlace.tap()
+    _ = row("FS1", 60)
+  }
+
+  /// What nobody but a person can do is said with one button, or none.
+  func testHindered() {
+    begin(withCamera: "noBluetooth")
+    says(say("Bluetooth ist aus", "Bluetooth is off"), 12)
+    settle()
+    shot("start-bluetooth-aus")
+    cameraPlace.tap()
+    settle()
+    shot("kamera-bluetooth-aus")
+    find(say("Fotos", "Photos")).tap()
+    settle(4)
+    shot("fotos-bluetooth-aus")
+    app.terminate()
+    app.launchArguments += ["-camera", "forgotten"]
+    app.launch()
+    says(say("Kamera neu koppeln", "Pair camera again"), 12)
+    settle(1.5)
+    shot("start-vergessen")
+    cameraPlace.tap()
+    settle()
+    shot("kamera-vergessen")
+    find(say("Neu koppeln", "Pair again")).tap()
+    settle()
+    find(say("Weiter", "Next")).tap()
+    _ = row("FS1", 40)
+  }
+
+  /// Something is in the way of the photos: it is said, and one tap tries again.
+  func testPhotosRefused() {
+    for reason in ["busy", "noJoin", "noLocal"] {
+      if reason == "busy" {
+        begin(withCamera: "known", "-photosSay", reason)
+      } else {
+        app.terminate()
+        app.launchArguments += ["-photosSay", reason]
+        app.launch()
+        _ = dial
+      }
+      settle(2)
+      find(say("Fotos", "Photos")).tap()
+      let again = find(say("Noch einmal versuchen", "Try again"), 15)
+      settle()
+      shot("fotos-\(reason)")
+      again.tap()
+      XCTAssertTrue(picture(1074).waitForExistence(timeout: 25))
+    }
+  }
+
+  /// A new interface for a camera that is off: wanted once, and it goes there as soon as the camera is on.
+  func testUpdateOff() {
+    begin(withCamera: "off", "-version", "new")
+    let line = "\(say("FUREZ 1.2.1 ist da", "FUREZ 1.2.1 is out")). \(say("Neue Version für deine Kamera", "New version for your camera"))"
+    find(line, 15).tap()
+    find(say("Auf die Kamera spielen", "Put it on the camera")).tap()
+    says(say("Schalte die Kamera ein", "Switch the camera on"), 15)
+    settle()
+    shot("neu-kamera-aus")
+    find(say("Kamera einschalten", "Switch camera on")).tap()
+    let share = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label CONTAINS %@", say("% sind in der Kamera", "% is in the camera"))).firstMatch
+    XCTAssertTrue(share.waitForExistence(timeout: 25))
   }
 
   /// A new interface for the camera: marked, read about, brought there with one tap, confirmed on the camera, and after
@@ -1101,13 +1278,10 @@ final class Tour: XCTestCase {
     XCTAssertFalse(app.descendants(matching: .any)[line].exists)
     XCTAssertFalse(app.descendants(matching: .any)[marked].exists)
     shot("neu-gelesen")
-    find(say("Fotos", "Photos")).tap()
-    settle()
     pair()
     find(say("Probe starten", "Start trial")).tap()
     find(say("Kamera aus- und einschalten", "Switch camera off and on"), 25).tap()
-    find(say("Verbinden und vergleichen", "Connect and compare")).tap()
-    let slot = row("FS1", 25)
+    let slot = row("FS1", 40)
     for _ in 0..<40 where !slot.isEnabled || slot.label.contains("…") { settle(0.3) }
     let page = row(say("Kamera aktualisieren", "Update the camera"))
     scrollTo(page)
@@ -1143,9 +1317,10 @@ final class Tour: XCTestCase {
     settle()
     shot("update-eingebaut")
     find(say("Kamera aus- und einschalten", "Switch camera off and on")).tap()
-    settle(2.5)
+    settle(0.8)
     shot("update-aus")
-    find(say("Verbinden und prüfen", "Connect and check"), 15).tap()
+    settle(3)
+    find(say("Version prüfen", "Check the version"), 15).tap()
     _ = find(say("Auf der Kamera läuft FUREZ 1.2.1", "The camera runs FUREZ 1.2.1"), 60)
     settle()
     shot("update-fertig")
@@ -1155,16 +1330,15 @@ final class Tour: XCTestCase {
     shot("neu-ohne-punkt")
   }
 
-  /// From the first start to the grid.
+  /// From the first start to the grid: whoever pairs the camera for its photos gets them, with nothing in between.
   private func openPhotos() {
     begin()
     simulate()
     find(say("Fotos", "Photos")).tap()
+    find(say("Kamera koppeln", "Pair camera")).tap()
     settle()
-    pair()
-    find(say("Fotos", "Photos")).tap()
-    find(say("Verbinden", "Connect")).tap()
-    XCTAssertTrue(picture(1074).waitForExistence(timeout: 20))
+    find(say("Weiter", "Next")).tap()
+    XCTAssertTrue(picture(1074).waitForExistence(timeout: 45))
   }
 
   private var again: XCUIElement {
@@ -1205,7 +1379,7 @@ final class Tour: XCTestCase {
     find(say("Zurück", "Back")).tap()
     settle()
     XCTAssertTrue(picture(1074).exists)
-    find(say("Trennen", "Disconnect")).tap()
+    find(say("Fertig", "Done")).tap()
     _ = find(say("Fotos ohne Kabel", "Photos without a cable"))
   }
 
@@ -1234,33 +1408,31 @@ final class Tour: XCTestCase {
     readOn()
   }
 
-  /// It does not come back by itself: the pictures stay, and one tap tries again.
+  /// The camera is off for a while: the pictures stay, one sentence says what helps, and then it goes on by itself.
   func testPhotosGone() {
     breakAway("gone")
-    let reopen = find(say("Neu verbinden", "Reconnect"))
+    let on = app.descendants(matching: .any)
+      .matching(NSPredicate(format: "label == %@", say("Schalte die Kamera ein", "Switch the camera on"))).firstMatch
+    XCTAssertTrue(on.waitForExistence(timeout: 10))
     settle()
     shot("fotos-weg-geblieben")
-    reopen.tap()
-    XCTAssertTrue(reopen.waitForNonExistence(timeout: 5))
-    XCTAssertTrue(again.waitForNonExistence(timeout: 15))
+    XCTAssertTrue(on.waitForNonExistence(timeout: 25))
     readOn()
   }
 
   /// From a phone that knows no camera to its pictures in Photos and in the share sheet.
   func testPhotos() {
-    let (photos, camera) = (say("Fotos", "Photos"), say("Kamera", "Camera"))
+    let photos = say("Fotos", "Photos")
     let (keep, share) = (say("In Fotos sichern", "Save to Photos"), say("Teilen", "Share"))
     begin()
     simulate()
     find(photos).tap()
     settle()
     shot("fotos-erst-koppeln")
-    pair()
-
-    find(photos).tap()
+    find(say("Kamera koppeln", "Pair camera")).tap()
     settle()
-    shot("fotos-zu")
-    find(say("Verbinden", "Connect")).tap()
+    find(say("Weiter", "Next")).tap()
+    _ = find(say("Die Fotos kommen", "Your photos are coming"), 30)
     settle(0.6)
     shot("fotos-weg")
     settle(1.6)
@@ -1280,13 +1452,12 @@ final class Tour: XCTestCase {
     app.swipeDown(velocity: .fast)
     settle(1.5)
 
-    // As long as the photos are open nobody can start a transfer.
-    find(camera).tap()
-    _ = find(say("Die Fotos sind offen", "The photos are open"))
-    settle()
-    shot("kamera-fotos-offen")
+    // The page of the camera has it for itself at once, and the photos open again for whoever comes back.
+    cameraPlace.tap()
+    _ = find(say("Probe starten", "Start trial"), 20)
     find(photos).tap()
-    settle()
+    XCTAssertTrue(picture(1071).waitForExistence(timeout: 25))
+    settle(2)
 
     picture(1074).tap()
     settle(1.6)
@@ -1334,7 +1505,7 @@ final class Tour: XCTestCase {
     app.swipeDown(velocity: .fast)
     settle(1.5)
     if app.buttons[say("Abbrechen", "Cancel")].exists { app.buttons[say("Abbrechen", "Cancel")].firstMatch.tap() }
-    find(say("Trennen", "Disconnect")).tap()
+    find(say("Fertig", "Done")).tap()
     _ = find(say("Fotos ohne Kabel", "Photos without a cable"))
   }
 
@@ -1574,11 +1745,10 @@ final class Tour: XCTestCase {
 
     simulate()
     find(say("Fotos", "Photos")).tap()
+    find(say("Kamera koppeln", "Pair camera")).tap()
     settle()
-    pair()
-    find(say("Fotos", "Photos")).tap()
-    find(say("Verbinden", "Connect")).tap()
-    XCTAssertTrue(picture(1074).waitForExistence(timeout: 20))
+    find(say("Weiter", "Next")).tap()
+    XCTAssertTrue(picture(1074).waitForExistence(timeout: 45))
     settle(12)
     shot("bild-fotos")
   }

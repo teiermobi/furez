@@ -16,7 +16,7 @@ import { create } from 'zustand';
 import { CAN_SIMULATE, realCamera, simulatedCamera, type Backend } from '../camera/backend';
 import { direct, heard, isNotThere } from '../camera/reach';
 import { cameraErrorText } from '../core/errors';
-import type { RunStep, Work } from '../core/flow';
+import type { CameraErrand, RunStep, Work } from '../core/flow';
 import { clock, ids, prefer, useApp } from './library';
 import { letGo, makeRoom, occupy, tie, untie, wantBack } from './link';
 import { noteCamera } from './log';
@@ -35,6 +35,8 @@ interface CameraState {
   step: RunStep | undefined;
   /** The camera has a menu open and hands out nothing: it is asked again until somebody taps the shutter button. */
   waiting: boolean;
+  /** What is going on was begun by the page of the camera, not by a tap. Whoever goes somewhere else ends it. */
+  byItself: boolean;
   /** Undefined before a search, empty after one that found nothing. */
   found: BluetoothFinding[] | undefined;
   slots: FsSlot[] | undefined;
@@ -69,6 +71,7 @@ export const useCamera = create<CameraState>(() => ({
   work: undefined,
   step: undefined,
   waiting: false,
+  byItself: false,
   found: undefined,
   slots: undefined,
   backups: [],
@@ -286,24 +289,12 @@ export function guide(step: number, onwards = step === 0 ? undefined : camera().
   }
 }
 
-/** So often a camera that has connected by itself may leave again before that is said. */
-const MEETINGS = 3;
-let missed = 0;
-
 /** The camera has connected by itself, and somebody wants to see what is on it. */
-export async function meet(): Promise<void> {
+async function meet(): Promise<void> {
   const known = await current().remembered();
-  if (known === undefined) return;
-  const there = await run('connect', () => direct(current().service, known));
-  if (there !== 'away') {
-    missed = 0;
-    await arrived(there);
-    return;
-  }
-  missed += 1;
-  if (missed < MEETINGS) return;
-  missed = 0;
-  set({ error: useApp.getState().t.errors.TIMEOUT, failure: 'TIMEOUT' });
+  const there = known === undefined ? 'away' : await run('connect', () => direct(current().service, known));
+  if (there === 'away') set({ error: useApp.getState().t.errors.TIMEOUT, failure: 'TIMEOUT' });
+  else await arrived(there);
 }
 
 export async function connect(id: string): Promise<void> {
@@ -316,6 +307,27 @@ async function arrived(stage: BluetoothStage | undefined): Promise<void> {
   await prefer({ paired: true });
   if (stage === 'confirmed') await readSlots();
   if (stage === 'returned' && camera().overview?.reconnected) await compare();
+}
+
+/** So often the camera may go away in the middle of it before that is said. It connects again by itself. */
+const ERRANDS = 3;
+let missed = 0;
+
+/** Asks the camera what its page has to know. Nobody has tapped anything for that. */
+export async function goOnErrand(errand: CameraErrand): Promise<void> {
+  if (camera().byItself) return;
+  set({ byItself: true });
+  await { meet, compare, read: readSlots }[errand]();
+  const { failure } = camera();
+  const isMissed = failure !== undefined && isNotThere(failure);
+  missed = isMissed && missed + 1 < ERRANDS ? missed + 1 : 0;
+  if (missed > 0) forgetError();
+  set({ byItself: false });
+}
+
+/** Somebody has left the page before the camera has closed its menu: they want to do something else with it. */
+export async function giveUpErrand(): Promise<void> {
+  if (camera().byItself && camera().waiting) await current().service.disconnect();
 }
 
 export async function tryOut(): Promise<void> {
@@ -347,8 +359,8 @@ async function fetchSlots(): Promise<void> {
 export async function disconnect(): Promise<void> {
   await letGo();
   await current().service.disconnect();
-  set({ error: undefined, failure: undefined, slots: undefined });
   await readOverview();
+  forgetError();
 }
 
 export async function recover(): Promise<boolean> {

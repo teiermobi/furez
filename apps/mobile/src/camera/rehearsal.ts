@@ -6,13 +6,16 @@ import { Settings } from 'react-native';
  */
 
 /** A camera that was paired and tried on an earlier day, and how it is found now. */
-const STATES = ['known', 'off', 'late', 'noBluetooth', 'forgotten'] as const;
+const STATES = ['known', 'inMenu', 'off', 'late', 'noBluetooth', 'forgotten'] as const;
 export type Rehearsed = (typeof STATES)[number];
 
 const word = (name: string): string => String(Settings.get(name) ?? '');
 
-/** `off`: until somebody switches it on. `late`: it comes on by itself after a while. */
+/** `inMenu`: it hands out nothing for a while. `off`: until somebody switches it on. `late`: it comes on by itself after a while. */
 export const rehearsed = (): Rehearsed | undefined => STATES.find((state) => state === word('camera'));
+
+/** `-version new`: there is one the camera does not have. Otherwise a fresh app is told nothing at its first start. */
+export const hasNews = (): boolean => word('version') === 'new';
 
 /** What goes wrong once on the way to the photos: `noJoin`, `noLocal` or `busy`. */
 export const refusal = (): string => word('photosSay');
