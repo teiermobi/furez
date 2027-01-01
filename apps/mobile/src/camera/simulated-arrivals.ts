@@ -21,9 +21,7 @@ const PACE = { report: 400, network: 4000, camera: 1200, piece: 200, goodbye: 40
 const SLOW = { ...PACE, network: 15_000, piece: 400 };
 const PIECES = 14;
 /** So long after somebody has left the app the shutter is pressed, when that is to be seen. */
-const AWAY_MS = 1500;
-/** A real camera wakes the app over Bluetooth. This one has to ask iOS for the time. */
-const AWAKE_S = 4;
+const AWAY_S = 1.5;
 const REFUSALS: Readonly<Partial<Record<string, string>>> = {
   noJoin: 'NETWORK_FAILED',
   noLocal: 'NETWORK_DENIED',
@@ -48,10 +46,17 @@ export class SimulatedArrivals implements ArrivalSource {
   constructor(private readonly bluetooth: SimulatedBluetooth) {
     if (!shootsAlone()) return;
     AppState.addEventListener('change', (state) => {
-      if (state !== 'background') return;
-      void cameraLink?.away(AWAKE_S);
-      setTimeout(this.shoot, AWAY_MS);
+      if (state === 'background') void this.shootAway();
     });
+  }
+
+  /** A real camera wakes the app over Bluetooth. This one asks iOS for the time, and does without timers: they may sleep. */
+  private async shootAway(): Promise<void> {
+    if (!(await cameraLink?.away(AWAY_S))) return;
+    this.taken += 1;
+    if (!this.wanted) return;
+    this.waiting += 1;
+    await this.report();
   }
 
   readonly shoot = (): void => {
