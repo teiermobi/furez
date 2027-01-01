@@ -23,7 +23,7 @@ import { clock, ids, prefer, useApp } from './library';
 import { letGo, makeRoom, occupy, tie, untie, wantBack } from './link';
 import { noteCamera } from './log';
 import { news } from './news';
-import { closePhotos, takePhotos, usePhotos } from './photos';
+import { restPhotos, takePhotos, usePhotos } from './photos';
 
 interface CameraState {
   available: boolean;
@@ -142,21 +142,20 @@ export async function takeCamera(simulated: boolean): Promise<void> {
     holds: () => camera().trialReturned,
     stays: () => useArrivals.getState().wanted,
     away: next.away,
+    sentAway: next.sentAway,
     came: () => void arrivedByItself(),
   });
 }
 
 const isPaired = (): boolean => useApp.getState().preferences.paired;
 
+/** The camera's Wi-Fi is not used for its photos. */
+const isPhotosAtRest = (): boolean => ['closed', 'resting'].includes(usePhotos.getState().stage);
+
 /** Looking disturbs nobody. Before anyone wanted Bluetooth it is left alone: iOS would ask for permission. */
 function isFree(): boolean {
   const { available, overview, work } = camera();
-  return (
-    available &&
-    work === undefined &&
-    usePhotos.getState().stage === 'closed' &&
-    (isPaired() || overview !== undefined)
-  );
+  return available && work === undefined && isPhotosAtRest() && (isPaired() || overview !== undefined);
 }
 
 /** Nobody is in the middle of something either: new photos may come now. */
@@ -202,7 +201,7 @@ async function readOverview(): Promise<void> {
 
 /** The camera gives its photos over its Wi-Fi, or it talks about recipes over Bluetooth. Never both at a time. */
 async function letGoOfPhotos(): Promise<void> {
-  if (usePhotos.getState().stage !== 'closed') await closePhotos();
+  await restPhotos();
 }
 
 /** Resolves once nothing is going on with the camera any more. */

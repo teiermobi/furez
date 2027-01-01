@@ -68,7 +68,7 @@ export default function Root() {
       away = false;
       followLanguage();
       // In the camera's Wi-Fi there is no internet, and nothing shall come between its photos.
-      if (usePhotos.getState().stage !== 'closed') return;
+      if (!['closed', 'resting'].includes(usePhotos.getState().stage)) return;
       void lookForNews();
       void lookForVersion();
     });

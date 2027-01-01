@@ -45,6 +45,8 @@ export class SimulatedPhotos implements PhotoSource {
   /** One question at a time. */
   private turn: Promise<unknown> = Promise.resolve();
   private left = 0;
+  /** How often the camera was given away. What was asked before that is over. */
+  private givenAway = 0;
   /** `back`: the network goes away after a while and comes back. `gone`: the camera is off for a while. Once. */
   private toBreak = breakdown();
   /** Once as well. */
@@ -56,7 +58,7 @@ export class SimulatedPhotos implements PhotoSource {
       else if (state === 'active' && this.left > 0) {
         // What is not open yet closes, as nobody could answer iOS.
         if (Date.now() - this.left > PATIENCE) {
-          if (this.stage === 'open') this.rest();
+          if (this.stage === 'open') this.lieDown();
           else if (this.stage !== 'resting') void this.close();
         }
         this.left = 0;
@@ -111,6 +113,14 @@ export class SimulatedPhotos implements PhotoSource {
     if (waits) await this.bluetooth.disconnect();
   }
 
+  async rest(): Promise<void> {
+    this.givenAway += 1;
+    if (this.stage === 'closed' || this.stage === 'resting') return;
+    const waits = this.stage === 'away' || this.stage === 'again';
+    this.enter('resting');
+    if (waits) await this.bluetooth.disconnect();
+  }
+
   /** Calls the camera, and waits for it when it is off. */
   private async wake(stage: 'bluetooth' | 'again'): Promise<Result<true, PhotoProblem>> {
     const state = await this.bluetooth.state();
@@ -136,7 +146,7 @@ export class SimulatedPhotos implements PhotoSource {
       }, GONE);
     }
     this.toBreak = '';
-    this.rest();
+    this.lieDown();
     await this.bluetooth.disconnect();
   }
 
@@ -189,14 +199,16 @@ export class SimulatedPhotos implements PhotoSource {
     });
   }
 
-  private rest(): void {
+  private lieDown(): void {
     if (this.stage === 'open') this.enter('resting');
   }
 
   /** The camera answers one question after the other. After a break the question is asked again on the new connection. */
   private answer<T>(ms: number, value: () => T): PhotoResult<T> {
+    const given = this.givenAway;
     const answer = this.turn.then(async () => {
       do {
+        if (given !== this.givenAway) break;
         if (this.now() === 'resting') {
           const there = await this.wake('again');
           if (there.ok) await pause(PACE.again);

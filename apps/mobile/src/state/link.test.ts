@@ -13,6 +13,7 @@ function setup({ stays = false } = {}) {
     stays,
     calls: 0,
     came: 0,
+    sentAway: [] as boolean[],
     answer: (() => undefined) as (there: boolean) => void,
   };
   tie({
@@ -40,6 +41,7 @@ function setup({ stays = false } = {}) {
     stays: () => now.stays,
     away: () => Promise.resolve(now.away),
     came: () => (now.came += 1),
+    sentAway: (away) => now.sentAway.push(away),
   });
   return now;
 }
@@ -140,25 +142,25 @@ it('keeps the camera also in the background where its new photos are to come by 
   seen(false);
   await moment(60_000);
   expect(now.linked).toBe(true);
-  // Switched off and on again, it is called there as well.
+  // Switched off and on again, the phone calls it there, and not the pages: both would be in each other's way.
   now.linked = false;
-  await moment(1500);
-  expect([now.calls, useLink.getState().phase]).toEqual([2, 'calling']);
-  // Nobody wants them any more: then it is as before.
-  now.stays = false;
+  await moment(5000);
+  expect(now.calls).toBe(1);
   seen(true);
+  await moment();
+  expect([now.calls, useLink.getState().phase]).toEqual([2, 'calling']);
+  // A call of the pages that is still under way ends there.
   seen(false);
   await moment();
   expect(useLink.getState().phase).toBe('idle');
 });
 
-it('looks after it also when iOS has started the app and nobody has opened it', async () => {
+it('tells the phone when somebody has sent the camera away, and when they want it again', async () => {
   const now = setup({ stays: true });
-  await moment();
-  expect([now.calls, useLink.getState().front]).toEqual([1, false]);
-  now.answer(true);
-  await moment();
-  expect(useLink.getState().phase).toBe('here');
+  seen(true);
+  await letGo();
+  wantBack();
+  expect(now.sentAway).toEqual([false, true, false]);
 });
 
 it('asks whoever uses the camera on the side to make way first', async () => {

@@ -26,7 +26,9 @@ export interface PhotoSource {
   /** The number of files on the card. After a rest the session goes on: files keep their numbers. */
   open(): PhotoResult<number>;
   close(): Promise<void>;
-  /** `from` counts from the newest one. */
+  /** Hangs up, and keeps the list: the next question, or `open`, goes on with it. */
+  rest(): Promise<void>;
+  /** `from` counts from the newest one. Pictures taken during a rest come in front, and count into `total`. */
   files(from: number, count: number): PhotoResult<{ files: CameraFile[]; total: number }>;
   thumbnail(handle: number): PhotoResult<string>;
   /** Large enough for the screen. */
@@ -45,6 +47,10 @@ class NativePhotos implements PhotoSource {
 
   close(): Promise<void> {
     return this.native.close();
+  }
+
+  rest(): Promise<void> {
+    return this.native.rest();
   }
 
   async files(from: number, count: number): PhotoResult<{ files: CameraFile[]; total: number }> {

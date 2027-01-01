@@ -1212,17 +1212,18 @@ final class Tour: XCTestCase {
     settle(3)
     find(photos).tap()
     XCTAssertTrue(picture(1074).waitForExistence(timeout: 2), "fehlt: das Raster nach einem Blick zu den Rezepten")
-    // Whoever stays away has their own Wi-Fi back.
-    find(recipes).tap()
-    settle(23)
-    find(photos).tap()
-    settle(0.5)
-    XCTAssertFalse(picture(1074).exists)
-    XCTAssertTrue(picture(1074).waitForExistence(timeout: 20))
     // The page of the camera needs it for itself, at once.
     cameraPlace.tap()
     for _ in 0..<40 where !row("FS1", 25).isEnabled { settle(0.3) }
     shot("kamera-nach-den-fotos")
+    // What was read from the card is still there, and comes back without a word about the connection.
+    find(photos).tap()
+    XCTAssertTrue(picture(1074).waitForExistence(timeout: 2), "fehlt: das Raster nach der Seite der Kamera")
+    shot("fotos-nach-der-kamera")
+    XCTAssertFalse(again.exists, "niemand wartet auf ein Foto")
+    settle(8)
+    cameraPlace.tap()
+    for _ in 0..<40 where !row("FS1", 25).isEnabled { settle(0.3) }
     find(say("Trennen", "Disconnect")).tap()
     says(say("Die Kamera ist getrennt", "The camera is disconnected"))
     settle()
@@ -1300,6 +1301,28 @@ final class Tour: XCTestCase {
     settle()
     find(say("Weiter", "Next")).tap()
     _ = row("FS1", 40)
+  }
+
+  /// Every tap on a button at the foot counts, also the one right after a page has come.
+  func testTaps() {
+    begin()
+    simulate()
+    let pair = app.buttons[say("Kamera koppeln", "Pair camera")].firstMatch
+    let first = app.staticTexts[say("1 von 2", "1 of 2")].firstMatch
+    var lost = 0
+    let rounds = 60
+    for round in 1...rounds {
+      find(say("Fotos", "Photos")).tap()
+      XCTAssertTrue(pair.waitForExistence(timeout: 8))
+      settle([0, 0.3, 0.8][round % 3])
+      pair.tap()
+      if !first.waitForExistence(timeout: 2.5) {
+        lost += 1
+        print("VERLOREN \(round) pause \(round % 3)")
+      }
+    }
+    print("WISCHE verloren \(lost) von \(rounds)")
+    XCTAssertEqual(lost, 0)
   }
 
   /// Something is in the way of the photos: it is said, and one tap tries again.
@@ -1524,9 +1547,8 @@ final class Tour: XCTestCase {
     settle(40)
     app.activate()
     XCTAssertTrue(picture(1074).waitForExistence(timeout: 3), "fehlt: das Raster nach der Rückkehr")
-    shot("fotos-zurueck")
+    // The connection comes back by itself. Only whoever wants a picture before that reads about it.
     picture(1071).tap()
-    XCTAssertTrue(again.waitForExistence(timeout: 5), "fehlt: Verbinde neu")
     shot("foto-verbinde-neu")
     XCTAssertTrue(again.waitForNonExistence(timeout: 15))
     settle(1.6)
@@ -1547,17 +1569,18 @@ final class Tour: XCTestCase {
     _ = find(say("Fotos ohne Kabel", "Photos without a cable"))
   }
 
-  /// The network goes away after 14 seconds, while somebody looks at the pictures.
+  /// The network goes away after 14 seconds, while somebody looks at the pictures. They hear nothing of it.
   private func breakAway(_ kind: String) {
     app.terminate()
     app.launchArguments += ["-photosBreak", kind]
     app.launch()
     openPhotos()
-    XCTAssertTrue(again.waitForExistence(timeout: 25), "fehlt: Verbinde neu")
-    XCTAssertTrue(picture(1074).exists)
-    shot("fotos-verbinde-neu")
-    XCTAssertTrue(again.waitForNonExistence(timeout: 15))
-    XCTAssertTrue(picture(1074).exists)
+    for _ in 0..<14 {
+      XCTAssertFalse(again.exists, "niemand wartet auf ein Foto")
+      XCTAssertTrue(picture(1074).exists)
+      settle(1)
+    }
+    shot("fotos-nach-dem-abriss")
   }
 
   private func readOn() {
@@ -1572,15 +1595,22 @@ final class Tour: XCTestCase {
     readOn()
   }
 
-  /// The camera is off for a while: the pictures stay, one sentence says what helps, and then it goes on by itself.
+  /// The camera is off for a while: the pictures stay, one sentence says what helps to whoever wants one, and then it goes
+  /// on by itself.
   func testPhotosGone() {
     breakAway("gone")
+    settle(2)
+    picture(1068).tap()
     let on = app.descendants(matching: .any)
       .matching(NSPredicate(format: "label == %@", say("Schalte die Kamera ein", "Switch the camera on"))).firstMatch
     XCTAssertTrue(on.waitForExistence(timeout: 10))
     settle()
     shot("fotos-weg-geblieben")
     XCTAssertTrue(on.waitForNonExistence(timeout: 25))
+    settle(5)
+    shot("foto-nach-dem-einschalten")
+    find(say("Zurück", "Back")).tap()
+    settle()
     readOn()
   }
 

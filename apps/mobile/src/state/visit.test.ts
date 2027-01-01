@@ -80,6 +80,8 @@ async function moment(ms: number): Promise<void> {
   }
 }
 const stage = () => usePhotos.getState().stage;
+const names = (): string[] =>
+  usePhotos.getState().shots.flatMap(({ files }) => files.map(({ name }) => name));
 const camera = () => useCamera.getState();
 const isConnected = (): boolean => camera().overview?.state.camera != null;
 
@@ -203,7 +205,7 @@ describe('a camera this phone knows', () => {
 
   it('says it when it does not know the phone any more, and tries again when somebody says so', async () => {
     await open('forgotten');
-    await moment(3000);
+    await moment(8000);
     expect(useLink.getState()).toMatchObject({ phase: 'refused', problem: { kind: 'PAIRING_FAILED' } });
     wantBack();
     await moment(3000);
@@ -253,7 +255,7 @@ describe('the photos on it', () => {
     expect(usePhotos.getState().problem).toBeUndefined();
   });
 
-  it('stay for a moment when somebody looks at a recipe, and close then', async () => {
+  it('stay for a while when somebody looks at a recipe, and are there again at once later on', async () => {
     await open('known');
     goneTo('/photos');
     await moment(12_000);
@@ -265,21 +267,36 @@ describe('the photos on it', () => {
     await moment(30_000);
     expect(stage()).toBe('open');
     goneTo('/settings');
-    await moment(20_000);
-    expect(stage()).toBe('closed');
+    await moment(80_000);
+    expect(stage()).toBe('open');
+    await moment(15_000);
+    expect(stage()).toBe('resting');
+    const before = names();
+    expect(before.length).toBeGreaterThan(10);
+    goneTo('/photos');
+    await moment(100);
+    // What was read stays in sight while the camera is called.
+    expect(names()).toEqual(before);
+    expect(usePhotos.getState()).toMatchObject({ stage: 'again', awaited: 0 });
+    await moment(8000);
+    expect(stage()).toBe('open');
   });
 
-  it('close at once for the page of the camera, which is connected there again by itself', async () => {
+  it('make way at once for the page of the camera, which is connected there again by itself', async () => {
     await open('known');
     goneTo('/photos');
     await moment(12_000);
     goneTo('/camera');
     const leave = cameraPage();
     await moment(100);
-    expect(stage()).toBe('closed');
+    expect(stage()).toBe('resting');
     await moment(8000);
     leave();
     expect(camera().slots?.fs).toHaveLength(3);
+    expect(stage()).toBe('resting');
+    goneTo('/photos');
+    await moment(8000);
+    expect(stage()).toBe('open');
   });
 
   it('say once what is in the way, and open with one tap after that', async () => {
@@ -324,7 +341,7 @@ describe('the photos on it', () => {
     expect(usePhotos.getState()).toMatchObject({ stage: 'open', problem: undefined });
   });
 
-  it('keep their place when the camera goes off in between, and go on once it is on', async () => {
+  it('keep their place when the camera goes off in between, and come back by themselves once it is on', async () => {
     rehearsal.breakdown = 'gone';
     await open('known');
     goneTo('/photos');
@@ -334,8 +351,10 @@ describe('the photos on it', () => {
     const { shots } = usePhotos.getState();
     expect(shots.length).toBeGreaterThan(10);
     await moment(30_000);
-    expect(way.slice(0, 3)).toEqual(['resting', 'again', 'away']);
-    expect(way.at(-1)).toBe('open');
+    // Every stage once, however many heard of it.
+    expect(way.filter((step, at) => step !== way[at - 1])).toEqual(['again', 'away', 'again', 'open']);
+    // Nobody waited for a picture: nothing had to be said about it.
+    expect(usePhotos.getState()).toMatchObject({ problem: undefined, awaited: 0 });
     expect(usePhotos.getState().shots.length).toBeGreaterThanOrEqual(shots.length);
   });
 });
@@ -386,6 +405,69 @@ describe('a new photo', () => {
     expect(arrivals()).toMatchObject({ stage: 'closed', round: 1, waiting: false });
     expect(arrivals().came).toHaveLength(2);
   });
+
+  /** At the photos on the card, and then in another app for a while. */
+  async function leaveAtTheCard(shots: number): Promise<void> {
+    rehearsal.arrives = true;
+    await open('known');
+    goneTo('/photos');
+    await moment(12_000);
+    expect(stage()).toBe('open');
+    visitSeen(false);
+    seen(false);
+    for (const app of rehearsal.app) app('background');
+    vi.setSystemTime(Date.now() + 60_000);
+    for (let shot = 0; shot < shots; shot += 1) arrivals().shoot?.();
+    await moment(500);
+  }
+  async function comeBack(): Promise<void> {
+    for (const app of rehearsal.app) app('active');
+    seen(true);
+    visitSeen(true);
+    await moment(1000);
+  }
+
+  it('comes first when somebody opens the app because of it, and the photos on the card after it', async () => {
+    await leaveAtTheCard(1);
+    const before = names();
+    const way = stages();
+    await comeBack();
+    await moment(1500);
+    expect([arrivals().stage, stage()]).toEqual(['network', 'resting']);
+    for (let waited = 0; arrivals().round === 0 && waited < 30_000; waited += 500) await moment(500);
+    expect(way).toEqual(['resting']);
+    await moment(12_000);
+    expect(stage()).toBe('open');
+    expect(names().slice(0, before.length)).toEqual(before);
+    expect(arrivals()).toMatchObject({ round: 1, waiting: false });
+  });
+
+  it('comes also to somebody who is looking at the photos on the card', async () => {
+    rehearsal.arrives = true;
+    await open('known');
+    goneTo('/photos');
+    await moment(12_000);
+    const before = names();
+    arrivals().shoot?.();
+    await moment(12_000);
+    expect(arrivals().round).toBe(1);
+    expect(names().slice(0, before.length)).toEqual(before);
+    await moment(12_000);
+    expect([stage(), usePhotos.getState().problem]).toEqual(['open', undefined]);
+  });
+
+  it('does not keep anybody from the card again and again when it is one of many', async () => {
+    await leaveAtTheCard(8);
+    await comeBack();
+    for (let waited = 0; arrivals().round === 0 && waited < 30_000; waited += 500) await moment(500);
+    await moment(12_000);
+    expect([stage(), arrivals().round]).toEqual(['open', 1]);
+    // The others come as soon as the card is out of sight.
+    endPhotos();
+    await moment(45_000);
+    expect(arrivals()).toMatchObject({ stage: 'closed', waiting: false });
+    expect(arrivals().came).toHaveLength(8);
+  }, 20_000);
 
   it('waits for the places of the camera, which somebody looks at', async () => {
     rehearsal.arrives = true;

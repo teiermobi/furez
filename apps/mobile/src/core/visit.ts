@@ -20,20 +20,19 @@ export type VisitEvent =
   | { is: 'ended' }
   /** The way was open and is closed: the camera has other pictures now, or was away for too long. */
   | { is: 'lost' }
-  /** The way did not open. */
+  /** The way did not open, or did not open again. */
   | { is: 'failed'; kind: string }
+  /** The way is open. */
+  | { is: 'opened' }
   /** Bluetooth is on. */
   | { is: 'heard' }
   /** The app is in front again, after so many milliseconds. */
   | { is: 'front'; away: number };
 
-/** Whoever looks for something on another page and comes back finds the photos as they were. */
-export const LEFT_MS = 20_000;
+/** Whoever looks for something on another page finds the camera still there. After that the phone has its own Wi-Fi back. */
+export const LEFT_MS = 90_000;
 /** Whoever opens the app after that wants something new. The camera's Wi-Fi does not open by itself then. */
 export const LONG_AWAY_MS = 10 * 60_000;
-
-/** The pictures are there, whatever has become of the connection. */
-const OPENED: readonly PhotoStage[] = ['open', 'resting', 'again'];
 
 export const NOBODY: Visit = { present: false, wished: false, forBluetooth: false };
 
@@ -49,6 +48,8 @@ export function nextVisit(visit: Visit, event: VisitEvent): Visit {
       return { ...visit, wished: false, forBluetooth: false };
     case 'lost':
       return visit;
+    case 'opened':
+      return visit.present ? { ...visit, wished: true } : visit;
     case 'failed':
       return { ...visit, wished: false, forBluetooth: event.kind === 'BLUETOOTH_OFF' };
     case 'heard':
@@ -64,17 +65,27 @@ export interface VisitInput {
   /** The camera is paired, and nothing else is going on with it. */
   ready: boolean;
   stage: PhotoStage;
+  /** The pictures are there, whatever has become of the connection. */
+  listed: boolean;
   /** Pictures are on their way to the phone. */
   fetching: boolean;
 }
 
-/** What is to be done now. */
+/**
+ * What is to be done now. `wake`: the connection has ended or was given away, and somebody looks at the pictures. It comes
+ * back before they ask for the next one. `rest`: the camera is wanted for something else, or nobody looks any more. What
+ * was read stays.
+ */
 export function errand(
   { present, wished }: Visit,
-  { front, ready, stage, fetching }: VisitInput,
-): 'open' | 'close' | undefined {
-  if (present && wished && front && ready && stage === 'closed') return 'open';
-  if (present || stage === 'closed' || fetching) return undefined;
-  // What is open waits for a moment. On the way there iOS and the camera would ask somebody who looks at something else.
-  return wished && OPENED.includes(stage) ? undefined : 'close';
+  { front, ready, stage, listed, fetching }: VisitInput,
+): 'open' | 'wake' | 'rest' | 'close' | undefined {
+  if (present) {
+    if (!wished || !front || !ready) return undefined;
+    return stage === 'closed' ? 'open' : stage === 'resting' ? 'wake' : undefined;
+  }
+  if (stage === 'closed' || stage === 'resting' || fetching) return undefined;
+  // On the way there iOS and the camera would ask somebody who looks at something else.
+  if (!listed) return 'close';
+  return wished ? undefined : 'rest';
 }

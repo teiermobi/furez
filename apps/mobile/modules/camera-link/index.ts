@@ -23,6 +23,8 @@ export interface CameraLink {
   /** Waits for a camera that knows this phone, as long as it takes: until `disconnect`. */
   call(id: string): Promise<LinkAnswer<{ model: string; firmware: string }>>;
   disconnect(): Promise<void>;
+  /** Somebody has sent the camera away: the phone does not call it in the background either, until they want it again. */
+  sentAway(away: boolean): void;
   /** What the person has said to iOS about Bluetooth. Looking asks nobody. */
   permission(): 'unasked' | 'allowed' | 'denied';
   /** True once the app has been in the background for so many seconds, false as soon as it is in front again. */
@@ -53,6 +55,8 @@ export declare class CameraPhotos extends NativeModule<{
 }> {
   open(): Promise<LinkAnswer<number>>;
   close(): Promise<void>;
+  /** The connection ends and the list stays. */
+  rest(): Promise<void>;
   files(from: number, count: number): Promise<LinkAnswer<{ files: CameraFile[]; total: number }>>;
   thumbnail(handle: number): Promise<LinkAnswer<string>>;
   preview(handle: number): Promise<LinkAnswer<string>>;

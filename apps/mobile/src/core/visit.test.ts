@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { errand, LONG_AWAY_MS, nextVisit, NOBODY, type VisitEvent, type VisitInput } from './visit';
 
 const after = (...events: VisitEvent[]) => events.reduce(nextVisit, NOBODY);
-const closed: VisitInput = { front: true, ready: true, stage: 'closed', fetching: false };
-const open: VisitInput = { ...closed, stage: 'open' };
+const closed: VisitInput = { front: true, ready: true, stage: 'closed', listed: false, fetching: false };
+const open: VisitInput = { ...closed, stage: 'open', listed: true };
 const came: VisitEvent = { is: 'came' };
 const left: VisitEvent = { is: 'left', toCamera: false };
 
@@ -19,9 +19,9 @@ describe('the photos', () => {
     expect(errand(after(came), { ...closed, front: false })).toBeUndefined();
   });
 
-  it('stay for a while when somebody goes to another page, and close then', () => {
+  it('stay for a while when somebody goes to another page, and give the camera away then', () => {
     expect(errand(after(came, left), open)).toBeUndefined();
-    expect(errand(after(came, left, { is: 'gone' }), open)).toBe('close');
+    expect(errand(after(came, left, { is: 'gone' }), open)).toBe('rest');
     expect(errand(after(came, left, came, { is: 'gone' }), open)).toBeUndefined();
     // Nothing opens for somebody who has just left.
     expect(errand(after(came, left), closed)).toBeUndefined();
@@ -29,16 +29,29 @@ describe('the photos', () => {
 
   it('ask nobody for anything who has gone to another page before they were open', () => {
     for (const stage of ['bluetooth', 'away', 'network', 'permit', 'camera', 'confirm'] as const) {
-      expect(errand(after(came, left), { ...open, stage })).toBe('close');
-      expect(errand(after(came), { ...open, stage })).toBeUndefined();
+      expect(errand(after(came, left), { ...open, listed: false, stage })).toBe('close');
+      expect(errand(after(came), { ...open, listed: false, stage })).toBeUndefined();
     }
     expect(errand(after(came, left), { ...open, stage: 'resting' })).toBeUndefined();
   });
 
-  it('close at once for the page that needs the camera for itself, but not in the middle of a picture', () => {
+  it('make way at once for the page that needs the camera for itself, but not in the middle of a picture', () => {
     const visit = after(came, { is: 'left', toCamera: true });
     expect(errand(visit, { ...open, fetching: true })).toBeUndefined();
-    expect(errand(visit, open)).toBe('close');
+    expect(errand(visit, open)).toBe('rest');
+  });
+
+  it('come back before anybody asks for the next one, and only while somebody looks at them', () => {
+    const resting: VisitInput = { ...open, stage: 'resting' };
+    expect(errand(after(came), resting)).toBe('wake');
+    expect(errand(after(came), { ...resting, front: false })).toBeUndefined();
+    expect(errand(after(came), { ...resting, ready: false })).toBeUndefined();
+    expect(errand(after(came, left), resting)).toBeUndefined();
+    // It did not work out, and is tried again with the next picture somebody wants, or when they come back.
+    const failed = after(came, { is: 'failed', kind: 'DISCONNECTED' });
+    expect(errand(failed, resting)).toBeUndefined();
+    expect(errand(nextVisit(failed, { is: 'opened' }), resting)).toBe('wake');
+    expect(errand(nextVisit(failed, came), resting)).toBe('wake');
   });
 
   it('do not open again when somebody has closed them, until they come back', () => {

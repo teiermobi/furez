@@ -3,6 +3,7 @@ import ExpoModulesCore
 import FujiBridgeCore
 import FujiBridgeWireless
 import ImageIO
+import os
 import UIKit
 import UniformTypeIdentifiers
 import UserNotifications
@@ -200,39 +201,109 @@ final class ArrivalMemory: PictureMemory, @unchecked Sendable {
 }
 
 /// iOS starts the app in the background when the camera reports something and the app is gone by then. What it has kept for
-/// the app, it hands over only to somebody who starts Bluetooth right away. No page runs there, so the camera is looked
-/// after from here until somebody opens the app.
+/// the app, it hands over only to somebody who starts Bluetooth right away.
 public final class CameraLaunch: ExpoAppDelegateSubscriber {
   public func application(
     _ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
-    // Starting Bluetooth would ask somebody who has not been asked yet.
-    guard Camera.memory.isWanted, CBCentralManager.authorization == .allowedAlways else { return true }
+    CameraWatch.shared.listen()
+    guard CameraWatch.isWanted else { return true }
     Camera.radio.begin()
     Task { @MainActor in
       // At the very start an app that somebody opens looks the same.
       try? await Task.sleep(for: .seconds(2))
-      guard !Self.isOpened else { return }
+      guard UIApplication.shared.connectedScenes.isEmpty else { return }
       Camera.notes.add("App: started in the background")
-      await Self.lookAfterCamera()
+      CameraWatch.shared.begin()
     }
     return true
   }
+}
 
-  @MainActor private static var isOpened: Bool { !UIApplication.shared.connectedScenes.isEmpty }
+/// Keeps the camera connected while nobody looks at the app, when its new pictures are to come by themselves: the
+/// connection is all there is to hear of one. The pages do that while they are seen; behind the screen their clocks stand
+/// still, and iOS lets the app run only for the moment in which the camera comes or goes.
+@MainActor final class CameraWatch {
+  static let shared = CameraWatch()
+  nonisolated static let isSentAway = OSAllocatedUnfairLock(initialState: false)
 
-  @MainActor private static func lookAfterCamera() async {
-    let opening = Task { @MainActor in
-      for await _ in NotificationCenter.default.notifications(named: UIScene.willConnectNotification).map({ _ in () }) {
-        // From now on the pages call it. A connection that is there stays.
-        if await Camera.session.state().camera == nil { await Camera.session.disconnect() }
-        return
+  /// Starting Bluetooth would ask somebody who has not been asked yet.
+  nonisolated static var isWanted: Bool {
+    Camera.memory.isWanted && CBCentralManager.authorization == .allowedAlways && !isSentAway.withLock { $0 }
+  }
+
+  /// A camera that answers and hangs up at once gets a little more time. Not more than that: what is not being called when
+  /// iOS lets the app sleep is not called until somebody opens the app.
+  private static let pauses: [Duration] = [.seconds(1), .seconds(2), .seconds(5)]
+
+  private var watching: Task<Void, Never>?
+  private var observers: [any NSObjectProtocol] = []
+  /// The camera has answered the call that is under way.
+  private var isAnswering = false
+
+  nonisolated init() {}
+
+  nonisolated func listen() {
+    Task { @MainActor in
+      guard observers.isEmpty else { return }
+      let center = NotificationCenter.default
+      observers = [
+        center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+          MainActor.assumeIsolated { CameraWatch.shared.begin() }
+        },
+        center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
+          MainActor.assumeIsolated { CameraWatch.shared.end() }
+        },
+        // An app that iOS has started for the camera, and that somebody opens now.
+        center.addObserver(forName: UIScene.willConnectNotification, object: nil, queue: .main) { _ in
+          MainActor.assumeIsolated { CameraWatch.shared.end() }
+        },
+      ]
+    }
+  }
+
+  func begin() {
+    guard watching == nil, Self.isWanted else { return }
+    watching = Task {
+      var failures = 0
+      while !Task.isCancelled, Self.isWanted {
+        guard await Camera.session.state().camera == nil, let id = await Camera.session.known() else {
+          try? await Task.sleep(for: .seconds(1))
+          continue
+        }
+        // iOS keeps a call for the app while it sleeps, but only one that was made before.
+        let awake = Awake()
+        awake.begin()
+        // The pages let go of their own call first.
+        try? await Task.sleep(for: Self.pauses[min(failures, Self.pauses.count - 1)])
+        if !Task.isCancelled { failures = await call(id, until: awake) ? 0 : failures + 1 }
+        awake.end()
       }
     }
-    defer { opening.cancel() }
-    while !isOpened {
-      if await Camera.session.state().camera == nil, let id = await Camera.session.known() { _ = try? await Camera.call(id) }
-      try? await Task.sleep(for: .seconds(2))
+  }
+
+  private func call(_ id: String, until awake: Awake) async -> Bool {
+    isAnswering = false
+    Camera.notes.add("App: calls the camera in the background")
+    // The call is out after a moment, and the app may sleep.
+    let resting = Task {
+      try? await Task.sleep(for: .seconds(3))
+      awake.end()
     }
+    defer { (isAnswering, _) = (false, resting.cancel()) }
+    do {
+      _ = try await Camera.call(id) { isSilent in Task { @MainActor in CameraWatch.shared.isAnswering = !isSilent } }
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /// From now on the pages call the camera. A connection that is there stays, and so does one that is being made.
+  private func end() {
+    guard let watching else { return }
+    watching.cancel()
+    self.watching = nil
+    if !isAnswering { Task { if await Camera.session.state().camera == nil { await Camera.session.disconnect() } } }
   }
 }

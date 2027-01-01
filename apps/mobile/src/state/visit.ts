@@ -1,9 +1,10 @@
 import { create } from 'zustand';
 import { errand, LEFT_MS, nextVisit, NOBODY, type Visit, type VisitEvent } from '../core/visit';
 import { useCamera } from './camera';
+import { newPhotosFirst, useArrivals } from './arrivals';
 import { useApp } from './library';
 import { useLink } from './link';
-import { closePhotos, openPhotos, usePhotos } from './photos';
+import { closePhotos, openPhotos, restPhotos, usePhotos, wakePhotos } from './photos';
 import { usePlace } from './place';
 
 /*
@@ -19,6 +20,8 @@ let front = true;
 /** When the app was left last, and when the photos were asked for last. */
 let [leftAt, askedAt] = [0, 0];
 let leaving: ReturnType<typeof setTimeout> | undefined;
+/** A new photo waits, or somebody has come back to the app, maybe because of one: it comes before those on the card. */
+let giving: symbol | undefined;
 
 function happened(event: VisitEvent): void {
   set(nextVisit(visit(), event));
@@ -26,13 +29,27 @@ function happened(event: VisitEvent): void {
 }
 
 function act(): void {
-  const { stage, available, fetching } = usePhotos.getState();
+  const { stage, available, fetching, total, problem } = usePhotos.getState();
   const { work, trialReturned } = useCamera.getState();
-  const ready = available && useApp.getState().preferences.paired && !trialReturned && work === undefined;
-  switch (errand(visit(), { front, ready, stage, fetching: fetching !== undefined })) {
+  const { paired } = useApp.getState().preferences;
+  const free = !trialReturned && work === undefined && giving === undefined;
+  // What has failed in front of somebody waits for them.
+  const ready = available && paired && free && (stage === 'closed' || problem === undefined);
+  const listed = total !== undefined;
+  switch (errand(visit(), { front, ready, stage, listed, fetching: fetching !== undefined })) {
     case 'open':
       askedAt = Date.now();
       void openPhotos();
+      break;
+    case 'wake':
+      void wakePhotos().then((way) => {
+        // Nobody has waited for it. The next picture somebody wants tries it again.
+        if (!way.ok && usePhotos.getState().stage === 'resting')
+          happened({ is: 'failed', kind: way.error.kind });
+      });
+      break;
+    case 'rest':
+      void restPhotos();
       break;
     case 'close':
       void closePhotos();
@@ -41,14 +58,27 @@ function act(): void {
   }
 }
 
+/** Lets a new photo through. What was read from the card stays in sight, and goes on after it. */
+function newFirst(): void {
+  const own = Symbol();
+  giving = own;
+  void newPhotosFirst(restPhotos).finally(() => {
+    if (giving !== own) return;
+    giving = undefined;
+    act();
+  });
+}
+
 /** Looks after the photos from now on. Returns the way to stop. */
 export function followVisits(): () => void {
   const ends = [
     usePlace.subscribe(({ place }, { place: before }) => {
       if (place === before) return;
       clearTimeout(leaving);
-      if (place === 'photos') happened({ is: 'came' });
-      else if (before === 'photos') {
+      if (place === 'photos') {
+        giving = undefined;
+        happened({ is: 'came' });
+      } else if (before === 'photos') {
         happened({ is: 'left', toCamera: place === 'camera' });
         leaving = setTimeout(() => {
           happened({ is: 'gone' });
@@ -62,9 +92,15 @@ export function followVisits(): () => void {
         const wasLeft = problem === 'DISCONNECTED' && (!front || leftAt > askedAt);
         if (wasLeft || before.total !== undefined) happened({ is: 'lost' });
         else happened({ is: 'failed', kind: problem });
-      } else act();
+      } else if (now.stage === 'open' && before.stage !== 'open') happened({ is: 'opened' });
+      else act();
     }),
     useCamera.subscribe(act),
+    useArrivals.subscribe((now, before) => {
+      const isNews = now.wanted && now.waiting && !before.waiting;
+      const { stage, fetching } = usePhotos.getState();
+      if (isNews && front && giving === undefined && stage === 'open' && !fetching) newFirst();
+    }),
     // It can only be called or found to be silent when Bluetooth is on.
     useLink.subscribe(({ phase }) => {
       if (visit().forBluetooth && ['calling', 'silent', 'here'].includes(phase)) happened({ is: 'heard' });
@@ -88,6 +124,7 @@ export function visitSeen(inFront: boolean): void {
   }
   const away = front ? 0 : Date.now() - leftAt;
   front = true;
+  if (away > 0 && useArrivals.getState().wanted) newFirst();
   happened({ is: 'front', away });
 }
 
@@ -99,5 +136,6 @@ export function endPhotos(): void {
 
 /** They are wanted once more, after somebody has closed them or something was in the way. */
 export function againPhotos(): void {
+  giving = undefined;
   happened({ is: 'came' });
 }

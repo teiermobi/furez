@@ -65,10 +65,22 @@ public final class CameraPhotosModule: Module {
     }
 
     AsyncFunction("close") { () async -> Void in
+      // The page may give up before this session has begun, and then the connection belongs to somebody else: new pictures
+      // may be coming over it.
+      guard await self.photos.currentStage != .closed else { return }
       Camera.notes.add("Photos: closed by the page")
       await self.photos.close()
       // The page with the recipes starts with a connection of its own.
       await Camera.session.disconnect()
+    }
+
+    // The camera is wanted for something else. The list stays, and the next question opens the way anew.
+    AsyncFunction("rest") { () async -> Void in
+      let stage = await self.photos.currentStage
+      guard stage != .closed else { return }
+      if stage != .resting { Camera.notes.add("Photos: at rest, by the page") }
+      await self.photos.giveWay()
+      if await self.photos.currentStage == .closed { await Camera.session.disconnect() }
     }
 
     // `from` counts from the newest one.
@@ -156,8 +168,9 @@ public final class CameraPhotosModule: Module {
     ) { [weak self] _ in self?.noteApp("inactive") }
   }
 
-  /// Only as long as it can matter to the photos.
+  /// Only as long as it can matter to the photos on the card, or to new ones.
   private func noteApp(_ state: String) {
+    if Camera.memory.isWanted { return Camera.notes.add("App: \(state)") }
     let photos = self.photos
     Task { if await photos.currentStage != .closed { Camera.notes.add("App: \(state)") } }
   }

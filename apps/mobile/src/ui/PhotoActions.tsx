@@ -21,9 +21,9 @@ const PARTS: readonly Part[] = ['finished', 'raw', 'both'];
 export function PhotoActions({ shots, bottom }: { shots: readonly Shot[]; bottom: number }) {
   const t = useStrings();
   const fetching = usePhotos((state) => state.fetching !== undefined);
-  // At rest there is nothing to say: whatever somebody asks for next opens the way.
+  // The connection comes back by itself. That is worth a word only to somebody who waits for a picture.
   const away = usePhotos(
-    ({ stage, problem }) => problem !== undefined || (stage !== 'open' && stage !== 'resting'),
+    ({ stage, problem, awaited }) => problem !== undefined || (stage !== 'open' && awaited > 0),
   );
   const notice = useApp((state) => state.notice !== undefined);
   /** The question which files are meant, for pictures that exist as both. */

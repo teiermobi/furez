@@ -31,8 +31,10 @@ interface Ties extends Omit<LinkDeps, 'changed' | 'now'> {
   free: () => boolean;
   /** The connection must not end from this side now. */
   holds: () => boolean;
-  /** It is kept and called also when nobody looks at the app. */
+  /** It is kept also when nobody looks at the app. Calling it there is up to the phone: no clock of the app runs then. */
   stays: () => boolean;
+  /** Somebody has sent the camera away, or wants it again. */
+  sentAway?: (away: boolean) => void;
   /** True once the app has been in the background for so many seconds. */
   away: (seconds: number) => Promise<boolean>;
   came: () => void;
@@ -66,8 +68,7 @@ export function tie(next: Ties): void {
   });
   keeper = own;
   set({ phase: 'idle', problem: undefined, letGo: false });
-  // iOS has started the app because of the camera, and nobody looks at it.
-  if (timer === undefined && next.stays()) timer = setInterval(() => void tend(), LOOK_MS);
+  next.sentAway?.(false);
   if (timer !== undefined) void tend();
 }
 
@@ -98,7 +99,7 @@ export function seen(inFront: boolean): void {
     if (link().phase !== 'refused') keeper?.forgive();
     timer = setInterval(() => void tend(), LOOK_MS);
     void tend();
-  } else if (ties?.stays()) timer = setInterval(() => void tend(), LOOK_MS);
+  } else if (ties?.stays()) void keeper?.stop();
   else void leave();
 }
 
@@ -139,6 +140,7 @@ export function host(makeWay: () => Promise<void>): void {
 /** Somebody has sent the camera away. */
 export async function letGo(): Promise<void> {
   set({ letGo: true });
+  ties?.sentAway?.(true);
   await guest?.();
   await keeper?.stop();
 }
@@ -146,6 +148,7 @@ export async function letGo(): Promise<void> {
 /** Somebody wants the camera again, or has done what was asked of them. */
 export function wantBack(): void {
   set({ letGo: false });
+  ties?.sentAway?.(false);
   keeper?.forgive();
   if (timer !== undefined) void tend();
 }

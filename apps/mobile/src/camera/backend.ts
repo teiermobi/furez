@@ -61,6 +61,7 @@ export interface Backend {
   permission: () => 'unasked' | 'allowed' | 'denied';
   /** True once the app has been in the background for so many seconds, false as soon as it is in front again. */
   away: (seconds: number) => Promise<boolean>;
+  sentAway?: (away: boolean) => void;
   /** Switches the simulated camera off and on. */
   powerCycle?: () => void;
   /** Switches it on, when it was off from the start. */
@@ -118,6 +119,7 @@ export function realCamera(deps: Deps): Backend {
     arrivals: realArrivals(),
     permission: () => cameraLink?.permission() ?? 'denied',
     away: (seconds) => cameraLink?.away(seconds) ?? Promise.resolve(false),
+    sentAway: (away) => cameraLink?.sentAway(away),
   };
 }
 
@@ -144,7 +146,8 @@ export async function simulatedCamera(deps: Deps): Promise<Backend> {
         bluetooth.switchOn();
       }, LATE_MS);
     if (state === 'noBluetooth') bluetooth.faults.power = 'off';
-    if (state === 'forgotten') bluetooth.faults.refusePairing = true;
+    // Once alone is not believed.
+    if (state === 'forgotten') bluetooth.faults.refusePairing = 2;
   }
   return {
     ...backend(folder, bluetooth, true, deps),

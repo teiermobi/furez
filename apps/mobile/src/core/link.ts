@@ -33,6 +33,11 @@ export interface LinkDeps {
 
 /** Another call would end the same way. Everything else is tried again. */
 const FINAL: readonly CameraErrorKind[] = ['PAIRING_FAILED', 'UNSUPPORTED_CAMERA', 'INTERNAL'];
+/**
+ * A camera that is just waking up can look as if it had forgotten this phone, and knows it at the next call. What it says so
+ * many times in a row is true.
+ */
+const BELIEVED = 2;
 /** A camera that answers and hangs up, again and again, gets more and more time. */
 const PAUSES_MS = [2_000, 5_000, 15_000, 30_000] as const;
 
@@ -47,6 +52,7 @@ export class Keeper {
   /** The call that is under way was ended from here. */
   private ending = false;
   private failures = 0;
+  private refusals = 0;
   private notBefore = 0;
   /** Whoever waits until a call is answered or taken for unanswered. */
   private readonly curious = new Set<() => void>();
@@ -104,14 +110,17 @@ export class Keeper {
     });
     if (answer.ok) {
       this.failures = 0;
+      this.refusals = 0;
       this.enter('here');
       return;
     }
     const { kind } = answer.error;
+    if (!this.ending) this.refusals = kind === 'PAIRING_FAILED' ? this.refusals + 1 : 0;
+    const isBelieved = kind !== 'PAIRING_FAILED' || this.refusals >= BELIEVED;
     if (this.ending) this.enter('idle');
     else if (kind === 'BLUETOOTH_OFF') this.enter('bluetoothOff');
     else if (kind === 'BLUETOOTH_DENIED') this.enter('notAllowed');
-    else if (FINAL.includes(kind)) this.enter('refused', answer.error);
+    else if (FINAL.includes(kind) && isBelieved) this.enter('refused', answer.error);
     else {
       const pause = PAUSES_MS[Math.min(this.failures, PAUSES_MS.length - 1)] ?? 0;
       this.failures += 1;
@@ -151,6 +160,7 @@ export class Keeper {
   /** Something has changed about what was in the way: somebody tries again by hand, or the app was opened anew. */
   forgive(): void {
     this.failures = 0;
+    this.refusals = 0;
     this.notBefore = 0;
     if (!this.calling && this.phase !== 'here') this.enter('idle');
   }

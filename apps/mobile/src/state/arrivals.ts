@@ -73,6 +73,8 @@ let timer: ReturnType<typeof setInterval> | undefined;
 let fading: ReturnType<typeof setTimeout> | undefined;
 const attempts = new Attempts();
 let counted = 0;
+/** How many are left on the camera, as far as it has said so. */
+let left = 1;
 
 /** Takes the photos of this camera from now on, and of no other. */
 export async function takeArrivals(next: ArrivalSource | undefined, free: () => boolean): Promise<void> {
@@ -81,6 +83,7 @@ export async function takeArrivals(next: ArrivalSource | undefined, free: () => 
   source = next;
   isFree = free;
   attempts.forgive();
+  left = 1;
   set({ ...EMPTY, available: next !== undefined, wanted: false, came: [], shoot: next?.shoot });
   stopListening = next?.listen({ report, stage: enter, progress, arrived });
   sayIt();
@@ -133,8 +136,33 @@ useLink.subscribe((now, before) => {
   void look();
 });
 
+/** So long somebody who comes back gives a new photo the way, when it does not get going. */
+const HEAD_START_MS = 8_000;
+/** Whoever has so many of them waiting has not come back for a new one. */
+const FEW = 5;
+
+/** Brings what is new before anything else. Resolves once nothing new waits on the camera, or nothing comes of it. */
+export async function newPhotosFirst(makeWay: () => Promise<void>): Promise<void> {
+  await look();
+  const isNew = (): boolean => arrivals().wanted && arrivals().waiting && left <= FEW;
+  if (!isNew()) return;
+  await makeWay();
+  const start = Date.now();
+  await new Promise<void>((resolve) => {
+    const seen = setInterval(check, LOOK_MS);
+    function check(): void {
+      if (bringing ? left <= FEW : isNew() && Date.now() - start < HEAD_START_MS) return;
+      clearInterval(seen);
+      resolve();
+    }
+    check();
+  });
+}
+
 function report(waiting: boolean): void {
   if (waiting) attempts.forgive();
+  // It says that some wait, and not how many.
+  left = waiting ? Math.max(1, left) : 0;
   set({ waiting });
   consider();
 }
@@ -192,12 +220,14 @@ function enter(stage: ArrivalStage): void {
 }
 
 function progress(at: number, count: number): void {
+  left = count - at + 1;
   if (arrivals().stage === 'closed' || (at === arrivals().at && count === arrivals().count)) return;
   set({ at, count });
 }
 
 function arrived(picture: string | undefined, kept: boolean): void {
   counted += 1;
+  left -= 1;
   const { came, round } = arrivals();
   set({ came: [...came, { id: counted, picture, kept }].slice(-MOST), round: round + 1, shown: true });
   clearTimeout(fading);

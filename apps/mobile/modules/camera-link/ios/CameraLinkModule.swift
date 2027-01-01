@@ -47,6 +47,9 @@ public final class CameraLinkModule: Module {
       await Camera.session.disconnect()
     }
 
+    // Somebody has sent the camera away: it is not called in the background either, until they want it again.
+    Function("sentAway") { (isAway: Bool) in CameraWatch.isSentAway.withLock { $0 = isAway } }
+
     // Asks nobody and starts nothing: whoever wants to call the camera by itself looks here first.
     Function("permission") { () -> String in
       switch CBCentralManager.authorization {
@@ -162,7 +165,7 @@ enum Camera {
   static let notes = Notes()
   static let memory = ArrivalMemory()
   static let watch = PictureWatch(memory: memory, note: { notes.add($0) }, onReport: { Arrivals.reported($0) })
-  static let radio = BluetoothCentral(restoredAs: "camera", heard: { watch.heard($0, $1) })
+  static let radio = BluetoothCentral(restoredAs: "camera", heard: { watch.heard($0, $1) }, note: { notes.add($0) })
   static let session = BluetoothSession(radio: radio, clientName: clientName, note: { notes.add($0) }, pictures: watch)
   static let network = PhoneNetwork(note: { notes.add($0) }, isKept: { memory.isWanted })
 

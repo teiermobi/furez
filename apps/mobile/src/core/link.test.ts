@@ -146,16 +146,37 @@ describe('the camera this phone knows', () => {
   it('is not called again when somebody has to do something first', async () => {
     const { it, keeper, fails } = setup();
     await keeper.tend();
-    await fails('PAIRING_FAILED');
+    await fails('UNSUPPORTED_CAMERA');
     await vi.advanceTimersByTimeAsync(60_000);
     await keeper.tend();
     expect(it.calls).toBe(1);
     expect(it.phases.at(-1)).toBe('refused');
-    expect(it.problem).toMatchObject({ kind: 'PAIRING_FAILED' });
+    expect(it.problem).toMatchObject({ kind: 'UNSUPPORTED_CAMERA' });
     keeper.forgive();
     await keeper.tend();
     expect(it.calls).toBe(2);
     expect(it.problem).toBeUndefined();
+  });
+
+  it('has to say twice in a row that it does not know this phone: waking up it seems to have forgotten it', async () => {
+    const { it, keeper, arrives, fails } = setup();
+    const says = async (): Promise<void> => {
+      await vi.advanceTimersByTimeAsync(60_000);
+      await keeper.tend();
+      await fails('PAIRING_FAILED');
+    };
+    await says();
+    expect(it.phases.at(-1)).toBe('silent');
+    await vi.advanceTimersByTimeAsync(60_000);
+    await keeper.tend();
+    await arrives();
+    expect(it.phases.at(-1)).toBe('here');
+    it.linked = false;
+    await says();
+    expect([it.calls, it.phases.at(-1), it.problem]).toEqual([3, 'silent', undefined]);
+    await says();
+    expect([it.calls, it.phases.at(-1)]).toEqual([4, 'refused']);
+    expect(it.problem).toMatchObject({ kind: 'PAIRING_FAILED' });
   });
 });
 
