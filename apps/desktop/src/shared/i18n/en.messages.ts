@@ -173,6 +173,8 @@ export const messages: Strings['messages'] = {
     photosLost: 'The connection to the camera’s Wi-Fi broke off. Please connect again.',
     photoIncomplete: (received, expected) =>
       `The photo didn’t arrive complete: ${received} of ${expected} bytes. Please load it again.`,
+    noRoom: 'There isn’t enough room for the photo.',
+    nothingKnown: 'Picture without a name or size',
     notWritable: 'This folder can’t be written to',
     notEncodable: 'The answer couldn’t be encoded',
     camera: 'Fujifilm camera',

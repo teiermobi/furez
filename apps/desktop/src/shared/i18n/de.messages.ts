@@ -189,6 +189,8 @@ export const messages = {
     photosLost: 'Die Verbindung zum WLAN der Kamera ist abgerissen. Bitte neu verbinden.',
     photoIncomplete: (received: string, expected: string) =>
       `Das Foto kam nicht vollständig an: ${received} von ${expected} Bytes. Bitte noch einmal laden.`,
+    noRoom: 'Für das Foto ist zu wenig Platz.',
+    nothingKnown: 'Bild ohne Namen oder Größe',
     notWritable: 'In diesen Ordner lässt sich nichts schreiben',
     notEncodable: 'Antwort nicht kodierbar',
     camera: 'Fujifilm-Kamera',
