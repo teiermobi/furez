@@ -26,6 +26,13 @@ vi.mock('../camera/simulated-photos', () => ({
     listen = () => () => undefined;
   },
 }));
+vi.mock('../camera/simulated-arrivals', () => ({
+  SimulatedArrivals: class {
+    listen = () => () => undefined;
+    say = () => undefined;
+    state = () => Promise.resolve({ wanted: false, waiting: false, messages: true });
+  },
+}));
 
 vi.mock('expo/fetch', () => ({ fetch: () => Promise.reject(new Error('offline')) }));
 

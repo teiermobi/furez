@@ -9,6 +9,7 @@ import { cameraErrand, cameraPage, type CameraPage, type Work } from '../../core
 import { cameraSign, type CameraSign } from '../../core/link';
 import { targetText } from '../../core/reasons';
 import type { Strings } from '../../i18n/strings';
+import { useArrivals } from '../../state/arrivals';
 import {
   bluetoothPermission,
   carry,
@@ -80,9 +81,11 @@ export default function CameraPlace() {
   // One after the other.
   const errand = state.byItself ? undefined : next;
 
+  // Where new photos come by themselves, the camera connects also when nobody looks.
+  const front = useLink((link) => link.front);
   useEffect(() => {
-    if (isHere && errand) void goOnErrand(errand);
-  }, [isHere, errand]);
+    if (isHere && front && errand) void goOnErrand(errand);
+  }, [isHere, front, errand]);
   // The camera has a menu open. It is asked again and again, but nobody has to wait for that here.
   const waits = state.waiting && state.byItself;
   useEffect(() => {
@@ -122,6 +125,8 @@ function Page({ page }: { page: CameraPage }) {
   const c = t.camera;
   const connected = overview?.state.camera ?? undefined;
   const version = useNews((state) => state.version);
+  /** The simulated camera has no shutter of its own. */
+  const shoot = useArrivals(({ wanted, shoot }) => (wanted ? shoot : undefined));
   const news = version !== null && (
     <Row
       label={t.update.newsTitle(version)}
@@ -338,8 +343,11 @@ function Page({ page }: { page: CameraPage }) {
             )
           }
           foot={
-            error !== undefined &&
-            work === undefined && <Button label={t.common.again} onPress={forgetError} />
+            error !== undefined && work === undefined ? (
+              <Button label={t.common.again} onPress={forgetError} />
+            ) : (
+              shoot && !recipe && <Button kind="quiet" label={t.arrivals.shoot} onPress={shoot} />
+            )
           }
         >
           {['FS1', 'FS2', 'FS3'].map((label) => {

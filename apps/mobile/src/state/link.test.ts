@@ -1,15 +1,16 @@
 import { cameraError } from '@frs/application';
 import { err, ok } from '@frs/domain';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { letGo, makeRoom, occupy, seen, tie, untie, useLink, wantBack } from './link';
+import { host, letGo, makeRoom, occupy, seen, tie, untie, useLink, wantBack } from './link';
 
 /** A camera and the rest of the app in a few variables. */
-function setup() {
+function setup({ stays = false } = {}) {
   const now = {
     linked: false,
     free: true,
     holds: false,
     away: false,
+    stays,
     calls: 0,
     came: 0,
     answer: (() => undefined) as (there: boolean) => void,
@@ -36,6 +37,7 @@ function setup() {
       Promise.resolve({ power: 'on', camera: now.linked ? { model: 'X-E5', firmware: '01.12' } : null }),
     free: () => now.free,
     holds: () => now.holds,
+    stays: () => now.stays,
     away: () => Promise.resolve(now.away),
     came: () => (now.came += 1),
   });
@@ -126,4 +128,53 @@ it('lets a call that is being answered through before something else begins', as
   now.answer(true);
   await moment();
   expect([silent, now.linked]).toEqual([false, true]);
+});
+
+it('keeps the camera also in the background where its new photos are to come by themselves', async () => {
+  const now = setup();
+  seen(true);
+  await moment();
+  now.answer(true);
+  await moment();
+  Object.assign(now, { away: true, stays: true });
+  seen(false);
+  await moment(60_000);
+  expect(now.linked).toBe(true);
+  // Switched off and on again, it is called there as well.
+  now.linked = false;
+  await moment(1500);
+  expect([now.calls, useLink.getState().phase]).toEqual([2, 'calling']);
+  // Nobody wants them any more: then it is as before.
+  now.stays = false;
+  seen(true);
+  seen(false);
+  await moment();
+  expect(useLink.getState().phase).toBe('idle');
+});
+
+it('looks after it also when iOS has started the app and nobody has opened it', async () => {
+  const now = setup({ stays: true });
+  await moment();
+  expect([now.calls, useLink.getState().front]).toEqual([1, false]);
+  now.answer(true);
+  await moment();
+  expect(useLink.getState().phase).toBe('here');
+});
+
+it('asks whoever uses the camera on the side to make way first', async () => {
+  const now = setup();
+  const order: string[] = [];
+  let done = (): void => undefined;
+  host(() => {
+    order.push('asked');
+    return new Promise((resolve) => (done = resolve));
+  });
+  void makeRoom().then(() => order.push('room'));
+  await moment();
+  expect(order).toEqual(['asked']);
+  done();
+  await moment();
+  expect(order).toEqual(['asked', 'room']);
+  host(() => Promise.resolve());
+  expect(now.calls).toBe(0);
 });

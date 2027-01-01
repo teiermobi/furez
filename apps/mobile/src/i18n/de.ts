@@ -194,6 +194,7 @@ export const de = {
       DISCONNECTED: 'Die Kamera ist nicht mehr erreichbar. Vielleicht hat sie sich ausgeschaltet.',
       TRANSFER_FAILED: 'Das Bild kam nicht vollständig an. Versuche es noch einmal.',
       MEDIA_NOT_FOUND: 'Dieses Bild ist nicht mehr auf der Karte.',
+      NO_ROOM: 'Für neue Fotos ist auf dem Telefon zu wenig Platz. Auf der Karte sind sie sicher.',
     },
   },
   camera: {
@@ -392,6 +393,17 @@ export const de = {
     noInterface: 'In dieser Datei steckt kein FUREZ für die Kamera.',
     simulatedOk: 'MENU/OK an der Kamera drücken',
   },
+  arrivals: {
+    comes: (at: number, count: number) => (count === 1 ? 'Ein Foto kommt …' : `Foto ${at} von ${count} …`),
+    came: (count: number) => (count === 1 ? 'Foto angekommen' : `${count} Fotos angekommen`),
+    waits: 'Ein Foto wartet',
+    look: 'Ansehen',
+    title: 'Neue Fotos',
+    notKept: 'Ein Foto ließ sich nicht sichern. FUREZ versucht es beim nächsten Start noch einmal.',
+    /** What the phone shows when nobody looks at the app. */
+    message: { title: 'Ein neues Foto wartet', text: 'Tippe hier, dann kommt es auf dein Telefon.' },
+    shoot: 'Auslösen',
+  },
   settings: {
     title: 'Einstellungen',
     accent: 'Akzentfarbe',
@@ -405,6 +417,11 @@ export const de = {
     privacy:
       'Rezepte, Fotos und Backups bleiben auf diesem Telefon. Aus dem Internet holt FUREZ nur neue Rezepte für die Sammlung und neue Versionen für die Kamera. Danach sieht es höchstens einmal in der Stunde und sendet dabei nichts über dich.',
     notFuji: 'Ein freies Projekt, nicht von Fujifilm.',
+    arrivals: 'Neue Fotos kommen von selbst',
+    arrivalsHint:
+      'Was du aufnimmst, liegt gleich danach in Fotos. Die Kamera schaltet dafür nach jedem Foto ihr WLAN ein: Das braucht Akku, und dein Telefon ist so lange nicht in deinem WLAN.',
+    arrivalsFirst: 'Kopple zuerst die Kamera.',
+    arrivalsSilent: 'FUREZ darf dir nichts mitteilen. Neue Fotos kommen, sobald du die App öffnest.',
     copyLog: 'Verbindungsprotokoll kopieren',
     copied: 'Kopiert',
     logHint: 'Schritte und Zeiten der letzten Verbindungen. Keine Namen, keine Nummern der Kamera.',

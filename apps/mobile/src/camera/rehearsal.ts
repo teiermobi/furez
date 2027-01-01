@@ -22,3 +22,10 @@ export const refusal = (): string => word('photosSay');
 
 /** What becomes of the open way after a while: `back` or `gone`. */
 export const breakdown = (): string => word('photosBreak');
+
+/** `-arrivals on`: new photos come by themselves. `away`: one is taken whenever somebody leaves the app. */
+export const isArriving = (): boolean => word('arrivals') === 'on';
+export const shootsAlone = (): boolean => word('arrivals') === 'away';
+
+/** What goes wrong once when a new photo is fetched: `noJoin`, `noLocal` or `busy`. */
+export const arrivalRefusal = (): string => word('arrivalsSay');

@@ -3,8 +3,8 @@ import { create } from 'zustand';
 import { Keeper, type LinkDeps, type LinkPhase } from '../core/link';
 
 /*
- * The camera connects by itself while somebody looks at the app. Only the connection is meant here: what the camera is
- * asked is up to the pages.
+ * The camera connects by itself while somebody looks at the app, and always where its new photos are to come by themselves.
+ * Only the connection is meant here: what the camera is asked is up to the pages.
  */
 
 interface LinkState {
@@ -13,9 +13,16 @@ interface LinkState {
   problem: CameraError | undefined;
   /** Somebody has sent the camera away. It stays away until they want something from it, or start the app again. */
   letGo: boolean;
+  /** Somebody looks at the app. */
+  front: boolean;
 }
 
-export const useLink = create<LinkState>(() => ({ phase: 'idle', problem: undefined, letGo: false }));
+export const useLink = create<LinkState>(() => ({
+  phase: 'idle',
+  problem: undefined,
+  letGo: false,
+  front: false,
+}));
 
 const { getState: link, setState: set } = useLink;
 
@@ -24,6 +31,8 @@ interface Ties extends Omit<LinkDeps, 'changed' | 'now'> {
   free: () => boolean;
   /** The connection must not end from this side now. */
   holds: () => boolean;
+  /** It is kept and called also when nobody looks at the app. */
+  stays: () => boolean;
   /** True once the app has been in the background for so many seconds. */
   away: (seconds: number) => Promise<boolean>;
   came: () => void;
@@ -39,6 +48,8 @@ let keeper: Keeper | undefined;
 let timer: ReturnType<typeof setInterval> | undefined;
 /** How many are busy with the camera in several steps, with pauses nobody else may use. */
 let busy = 0;
+/** Asks whoever uses the camera on the side to come to an end. */
+let guest: (() => Promise<void>) | undefined;
 
 /** Takes care of this camera from now on, and of no other. */
 export function tie(next: Ties): void {
@@ -55,14 +66,21 @@ export function tie(next: Ties): void {
   });
   keeper = own;
   set({ phase: 'idle', problem: undefined, letGo: false });
+  // iOS has started the app because of the camera, and nobody looks at it.
+  if (timer === undefined && next.stays()) timer = setInterval(() => void tend(), LOOK_MS);
   if (timer !== undefined) void tend();
 }
 
 /** Before the camera is changed for another one. */
 export async function untie(): Promise<void> {
+  await guest?.();
   const own = keeper;
   keeper = undefined;
   ties = undefined;
+  if (!link().front) {
+    clearInterval(timer);
+    timer = undefined;
+  }
   await own?.stop();
 }
 
@@ -74,12 +92,14 @@ async function tend(): Promise<void> {
 export function seen(inFront: boolean): void {
   clearInterval(timer);
   timer = undefined;
+  set({ front: inFront });
   if (inFront) {
     // Whatever was in the way may be gone: they come from the settings of the phone, or have taken the camera out.
     if (link().phase !== 'refused') keeper?.forgive();
     timer = setInterval(() => void tend(), LOOK_MS);
     void tend();
-  } else void leave();
+  } else if (ties?.stays()) timer = setInterval(() => void tend(), LOOK_MS);
+  else void leave();
 }
 
 async function leave(): Promise<void> {
@@ -94,6 +114,7 @@ async function leave(): Promise<void> {
 
 /** The connection is needed for something. Says whether the camera has been silent until now. */
 export async function makeRoom(): Promise<boolean> {
+  await guest?.();
   return (await keeper?.makeRoom()) ?? false;
 }
 
@@ -107,9 +128,18 @@ export function occupy(): () => void {
   };
 }
 
+/** Somebody uses it in several steps right now. */
+export const isOccupied = (): boolean => busy > 0;
+
+/** Something that uses the camera whenever nobody else does, and makes way as soon as somebody wants it. */
+export function host(makeWay: () => Promise<void>): void {
+  guest = makeWay;
+}
+
 /** Somebody has sent the camera away. */
 export async function letGo(): Promise<void> {
   set({ letGo: true });
+  await guest?.();
   await keeper?.stop();
 }
 
