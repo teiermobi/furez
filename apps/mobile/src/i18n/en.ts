@@ -26,7 +26,7 @@ export const en: Strings = {
   },
   collection: {
     title: 'Collection',
-    about: 'Ready-made recipes to take',
+    about: 'Recipes to take along',
     look: 'Look at the collection',
     news: 'something new',
     fresh: 'New',
