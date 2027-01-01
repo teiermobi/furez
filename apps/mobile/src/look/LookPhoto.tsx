@@ -6,14 +6,17 @@ import { PaintsAgain } from '../../modules/dial-touch';
 import { wrap } from '../core/scenes';
 import { useApp } from '../state/library';
 import { COLOR } from '../ui/theme';
-import { reachAt } from './legible';
-import type { Looks } from './looks';
+import type { Shows } from './looks';
 import { usePictures, type Pictures, type Size } from './photos';
 import { LOOK_SHADER } from './shader';
 import { useStage, type Stage } from './stage';
+import { NO_EDGE } from './uniforms';
 
 const EFFECT = Skia.RuntimeEffect.Make(LOOK_SHADER);
 const PHOTO_FADE_MS = 420;
+
+/** On this part of the way in from the side the edge appears, and goes again on the other side. */
+const COMES = 0.05;
 
 /** The chosen scene as the recipes would show it, `size` points large. */
 export function LookPhoto({
@@ -21,21 +24,15 @@ export function LookPhoto({
   size,
   stage,
   plain,
-  names,
   style,
   label,
 }: {
-  looks: Looks;
+  looks: Shows;
   size: Size;
   /** Where the scene can be changed. */
   stage?: Stage;
   /** 1 is the photo without the recipe. */
   plain?: SharedValue<number>;
-  /**
-   * How far the names on it go (ui/layout.ts): around the one at the mark it steps back as far as that needs. None at all
-   * stands for a page with words from one side to the other.
-   */
-  names?: readonly number[];
   style?: StyleProp<ViewStyle>;
   label?: string;
 }) {
@@ -61,13 +58,12 @@ export function LookPhoto({
           style={StyleSheet.absoluteFill}
         >
           <Developed
-            pictures={pictures}
+            images={pictures.images}
             size={size}
             looks={looks}
             centre={centre}
             turn={turn}
             plain={plain}
-            names={names}
           />
         </Animated.View>
       )}
@@ -75,40 +71,34 @@ export function LookPhoto({
   );
 }
 
-const FULL = [1, 1, 1];
-const NOBODY = [0, 0, 0, 0];
-
 function Developed({
-  pictures: { images, lights },
+  images,
   size: { width, height },
-  looks: { shown, position },
+  looks: { seen },
   centre,
   turn,
   plain,
-  names,
 }: {
-  pictures: Pictures;
+  images: Pictures['images'];
   size: Size;
-  looks: Looks;
+  looks: Shows;
   centre: SharedValue<number>;
   turn: SharedValue<number>;
   plain: SharedValue<number> | undefined;
-  names: readonly number[] | undefined;
 }) {
   // All three are in the canvas at any time: the neighbours wait on the graphics chip before a finger asks for them.
   const before = useDerivedValue(() => images[wrap(centre.value - 1, images.length)] ?? null);
   const photo = useDerivedValue(() => images[centre.value] ?? null);
   const after = useDerivedValue(() => images[wrap(centre.value + 1, images.length)] ?? null);
-  const words = names?.length === 0;
   const uniforms = useDerivedValue(() => {
-    const at = centre.value;
-    const three = [at - 1, at, at + 1].map((one) => lights[wrap(one, lights.length)]);
+    const { left, right, part } = seen.value;
     return {
-      look: shown.value,
-      light: names ? three.map((light) => (words ? light?.page : light?.mark) ?? 1) : FULL,
+      look: left,
+      next: right,
+      edge: part === 0 ? NO_EDGE : width * (1 - part),
+      line: Math.min(1, part / COMES, (1 - part) / COMES),
       turn: turn.value,
       plain: plain?.value ?? 0,
-      names: names ? [width, height, words ? 1 : reachAt(names, position.value), words ? 1 : 0] : NOBODY,
     };
   });
   const scene = (image: SharedValue<SkImage | null>) => (

@@ -30,6 +30,8 @@ export const useAccent = (): string => ACCENTS[useApp((state) => state.preferenc
 export const MARGIN = 28;
 /** Where a list runs out softly instead of being cut off (points). */
 export const SOFT = 26;
+/** Everything with a surface is round, as the system's bar is: the larger, the rounder. */
+export const CORNER = { photo: 36, sheet: 32, bar: 27, tile: 19, thumb: 18, grid: 16 } as const;
 /** Nothing that can be tapped is smaller. */
 export const TARGET = 44;
 export const FADE_MS = 260;

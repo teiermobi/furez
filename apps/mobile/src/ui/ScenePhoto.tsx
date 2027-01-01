@@ -24,7 +24,7 @@ import { TITLE } from './layout';
 import { Press } from './Press';
 import { SceneSign } from './SceneSign';
 import { Sky } from './Sky';
-import { COLOR, LARGEST_DIAL_TEXT, TARGET, useAccent } from './theme';
+import { COLOR, CORNER, LARGEST_DIAL_TEXT, TARGET, useAccent } from './theme';
 import { Txt } from './Txt';
 import { useHint } from './useHint';
 
@@ -81,7 +81,7 @@ export function ScenePhoto({
   label: string;
   /** A tap on nothing in particular. */
   onTap: () => void;
-  /** It ends with its edge, and does not go out in the black of the page. */
+  /** It ends with a round edge, and does not go out in the black of the page. */
   clean?: boolean;
   children?: ReactNode;
 }) {
@@ -123,7 +123,7 @@ export function ScenePhoto({
   const scene = stage.ids[stage.at];
   return (
     <GestureDetector gesture={gesture}>
-      <View style={size} collapsable={false}>
+      <View style={[size, clean && styles.clean]} collapsable={false}>
         <Animated.View
           style={high}
           accessible
@@ -201,6 +201,12 @@ const GROUND = 72;
 const UP = 0.45;
 
 const styles = StyleSheet.create({
+  clean: {
+    overflow: 'hidden',
+    borderBottomLeftRadius: CORNER.photo,
+    borderBottomRightRadius: CORNER.photo,
+    borderCurve: 'continuous',
+  },
   sign: { position: 'absolute', left: 0, right: 0 },
   veil: { position: 'absolute', left: 0, right: 0 },
   ground: {

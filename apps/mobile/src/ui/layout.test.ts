@@ -2,7 +2,7 @@ import { DEFAULT_SETTINGS, normalizeSettings, type RecipeSettings } from '@frs/d
 import { describe, expect, it } from 'vitest';
 import { controlsOf } from '../core/controls';
 import { de } from '../i18n/de';
-import { recipeLayout, singleLayout } from './layout';
+import { homeLayout, NAMES, recipeLayout, singleLayout } from './layout';
 
 const PHONES = {
   small: { window: { width: 375, height: 667 }, foot: 28 },
@@ -52,4 +52,26 @@ describe('the page of a recipe', () => {
     expect(photo + film + 6 * row).toBeGreaterThan(bottom);
     expect(photo).toBeGreaterThanOrEqual(200);
   });
+});
+
+describe('the first page', () => {
+  const PAGES = {
+    small: { window: PHONES.small.window, head: 20, foot: 77 },
+    usual: { window: PHONES.usual.window, head: 51, foot: 111 },
+    large: { window: PHONES.large.window, head: 54, foot: 111 },
+  };
+  for (const [name, { window, head, foot }] of Object.entries(PAGES))
+    for (const grown of [1, 1.15])
+      it(`has room for the photo, the name and the other recipes on a ${name} phone, letters ${String(grown)}`, () => {
+        const { photo, top, names, rail, tile } = homeLayout(window, { head, foot, grown });
+        expect(top).toBeGreaterThan(head + 44);
+        expect(photo.width).toBe(window.width - 28);
+        // Upright like the photos of a phone, and the largest thing on the page.
+        expect(photo.height).toBeGreaterThan(photo.width);
+        expect(photo.height).toBeGreaterThan(window.height * 0.5);
+        expect(names).toBeGreaterThan(top + photo.height);
+        expect(rail).toBeGreaterThan(names + NAMES * grown);
+        expect(rail + tile).toBeLessThanOrEqual(window.height - foot);
+        expect(tile).toBeGreaterThanOrEqual(56);
+      });
 });

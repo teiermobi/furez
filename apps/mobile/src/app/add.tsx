@@ -8,18 +8,20 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 import { fileNameOf, readIncoming, type Incoming } from '../core/importing';
 import { LookPhoto } from '../look/LookPhoto';
 import { fadeToLook, useLooks } from '../look/looks';
-import { add, library, useStrings } from '../state/library';
-import { photoStripSize } from '../ui/layout';
+import { useCollection } from '../state/collection';
+import { add, begin, library, useStrings } from '../state/library';
+import { CARD_MARGIN, photoStripSize } from '../ui/layout';
 import { Button } from '../ui/Press';
 import { Passage, Row } from '../ui/Row';
 import { Screen } from '../ui/Screen';
-import { COLOR, FADE_MS, FONT, LARGEST_TEXT, MARGIN } from '../ui/theme';
+import { COLOR, CORNER, FADE_MS, FONT, LARGEST_TEXT, MARGIN } from '../ui/theme';
 import { Txt } from '../ui/Txt';
 
-/** A recipe from elsewhere: from a text someone posted, or from a file. */
+/** Another recipe: from the collection, a new one, or one from elsewhere, be it a text someone posted or a file. */
 export default function Add() {
   const t = useStrings();
   const { file: opened } = useLocalSearchParams<{ file?: string }>();
+  const news = useCollection((state) => state.fresh.length > 0);
   const [writing, setWriting] = useState(false);
   const [text, setText] = useState('');
   const [incoming, setIncoming] = useState<Incoming>();
@@ -73,6 +75,22 @@ export default function Add() {
     >
       {!writing && !incoming && (
         <>
+          <Row
+            label={t.collection.title}
+            hint={news ? t.collection.news : undefined}
+            news={news}
+            leads
+            onPress={() => {
+              router.replace('/collection');
+            }}
+          />
+          <Row
+            label={t.recipe.untitled}
+            leads
+            onPress={() => {
+              router.replace(`/recipe/${begin().id}`);
+            }}
+          />
           <Row
             label={t.add.text}
             leads
@@ -135,7 +153,7 @@ function Found({ incoming, typing }: { incoming: Incoming; typing: boolean }) {
 
 /** The first of the recipes on the photo. While someone types, it follows softly. */
 function FirstLook({ settings }: { settings: RecipeSettings }) {
-  const looks = useLooks([settings], 0);
+  const looks = useLooks(settings);
   const shown = useRef(settings);
   useEffect(() => {
     if (sameSettings(shown.current, settings)) return;
@@ -156,6 +174,11 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     textAlignVertical: 'top',
   },
-  photo: { marginTop: 14 },
+  photo: {
+    marginTop: 14,
+    marginHorizontal: CARD_MARGIN,
+    borderRadius: CORNER.bar,
+    borderCurve: 'continuous',
+  },
   found: { paddingHorizontal: MARGIN, paddingTop: 18, paddingBottom: 4 },
 });

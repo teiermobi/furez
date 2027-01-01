@@ -8,11 +8,9 @@ import { de } from '../i18n/de';
 import { en } from '../i18n/en';
 import { languageOf } from '../i18n/strings';
 import { cover } from '../look/cover';
-import { asLetters, brightnessOf, LEFT, lightFor, reachAt, SEEN, seenAt } from '../look/legible';
-import { nameEnd } from '../ui/layout';
 import { fromBase64, toBase64 } from './base64';
 import { changeRows, kelvin, moment, neutral, rowsOf, signed, valueText } from './describe';
-import { approach, clampIndex, DETENT, mixedAt } from './dial';
+import { approach, clampIndex, DETENT } from './dial';
 import { cameraErrorText } from './errors';
 import { cameraErrand, cameraPage, stepStates, type FlowInput } from './flow';
 import { MemoryFolder } from './folder';
@@ -38,27 +36,11 @@ const library = new LibraryService({ store: new MemoryRecipeStore(), clock, ids 
 const settings = (change: Partial<RecipeSettings> = {}): RecipeSettings =>
   normalizeSettings({ ...structuredClone(DEFAULT_SETTINGS), ...change });
 
-describe('the dial', () => {
-  it('stays within its names', () => {
+describe('a place on a row', () => {
+  it('stays within it', () => {
     expect([clampIndex(-1, 3), clampIndex(1.4, 3), clampIndex(9, 3), clampIndex(0, 0)]).toEqual([
       0, 1.4, 2, 0,
     ]);
-  });
-
-  it('mixes one look into the next without a jump', () => {
-    const rows = [
-      [0, 10],
-      [1, 20],
-      [3, 0],
-    ];
-    // Exactly on a look it is that very one: nothing has to be drawn again.
-    expect(mixedAt(rows, 1)).toBe(rows[1]);
-    expect(mixedAt(rows, 0.5)).toEqual([0.5, 15]);
-    expect(mixedAt(rows, 0.999)[0]).toBeGreaterThan(0.99);
-    // Pulled beyond the ends the picture stays.
-    expect(mixedAt(rows, -0.4)).toBe(rows[0]);
-    expect(mixedAt(rows, 2.4)).toBe(rows[2]);
-    expect(mixedAt([], 0)).toEqual([]);
   });
 
   it('comes to a look softly, whatever the rate of the display, and then stops', () => {
@@ -99,67 +81,6 @@ describe('the scenes', () => {
     // A short flick is enough, and one back takes everything back.
     expect([landing(0.1, 3), landing(-0.1, -3)]).toEqual([1, -1]);
     expect([landing(0.7, -3), landing(-0.7, 3)]).toEqual([0, 0]);
-  });
-});
-
-describe('names on a photo', () => {
-  const plain = (level: number) => Uint8Array.from({ length: 400 }, (_, at) => (at % 4 === 3 ? 255 : level));
-
-  it('measures how bright it is behind them, without being fooled by a few lights', () => {
-    expect(brightnessOf(plain(0))).toBe(0);
-    expect(brightnessOf(plain(255))).toBeCloseTo(1);
-    const lamps = plain(20);
-    lamps.fill(255, 0, 32);
-    expect(brightnessOf(lamps)).toBeCloseTo(brightnessOf(plain(20)));
-  });
-
-  it('takes away just as much light as the writing needs', () => {
-    expect(lightFor(0)).toBe(1);
-    expect(lightFor(brightnessOf(plain(60)))).toBe(1);
-    expect(lightFor(0.4)).toBeLessThan(lightFor(0.3));
-    for (const brightness of [0.3, 1]) expect(brightness * lightFor(brightness) ** 2.2).toBeCloseTo(LEFT);
-  });
-
-  it('knows how far to the right there is writing, and never less than on the way', () => {
-    const [short, long] = [nameEnd(5, 402, 1), nameEnd(30, 402, 1)];
-    expect(long).toBeCloseTo(0.93);
-    const ends = [short, short, short, long, short];
-    // The small line under a short name goes further than the name.
-    expect(reachAt(ends, 0)).toBe(0.46);
-    expect(reachAt(ends, 2)).toBe(0.46);
-    expect(reachAt(ends, 3)).toBe(long);
-    // Half way it is still written, or already.
-    expect(reachAt(ends, 2.5)).toBe(long);
-    expect(reachAt(ends, 3.5)).toBe(long);
-    let before = reachAt(ends, 0);
-    for (let position = 0; position <= 4; position += 0.02) {
-      const now = reachAt(ends, position);
-      expect(Math.abs(now - before)).toBeLessThan(0.05);
-      before = now;
-    }
-  });
-
-  it('shows the name at the mark, and the others quietly', () => {
-    const row = (small: boolean) => [0, 1, 2, 3, 4].map((away) => seenAt(away, small));
-    expect(row(false)).toEqual([...SEEN, 0, 0]);
-    // A small phone has room for one on each side.
-    expect(row(true)).toEqual([1, SEEN[1], 0, 0, 0]);
-    // Each is quieter than the one before, and between two places nothing jumps.
-    for (let away = 0.02; away < 4; away += 0.02) {
-      const less = seenAt(away - 0.02, false) - seenAt(away, false);
-      expect(less).toBeGreaterThanOrEqual(0);
-      expect(less).toBeLessThan(0.02);
-    }
-  });
-
-  it('gives an accent as much chalk as its letters need, and gold none', () => {
-    const chalk = '#f3ead6';
-    const gold = 'rgb(201, 168, 106)';
-    const bright = (colour: string) =>
-      brightnessOf(Uint8Array.from([...(colour.match(/\d+/g) ?? []).map(Number), 255]));
-    expect(asLetters('#c9a86a', chalk)).toBe(gold);
-    for (const accent of ['#d8432f', '#e08a3c', '#8fae7c', '#7fa6cf', chalk])
-      expect(bright(asLetters(accent, chalk)), accent).toBeGreaterThan(bright(gold) - 0.01);
   });
 });
 

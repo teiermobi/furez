@@ -10,6 +10,7 @@ export function Row({
   label,
   value,
   open = false,
+  news = false,
   leads = false,
   disabled = false,
   onPress,
@@ -19,11 +20,13 @@ export function Row({
   value?: string | undefined;
   /** Shows more below itself: gets the mark and the accent. */
   open?: boolean;
+  /** Something new lies behind it. */
+  news?: boolean;
   /** Leads to another page. */
   leads?: boolean;
   disabled?: boolean;
   onPress?: (() => void) | undefined;
-  hint?: string;
+  hint?: string | undefined;
 }) {
   const accent = useAccent();
   const content = (
@@ -34,6 +37,7 @@ export function Row({
       <Txt kind="row" color={open ? COLOR.chalk : COLOR.plain} style={styles.label}>
         {label}
       </Txt>
+      {news && <View style={[styles.news, { backgroundColor: accent }]} />}
       {value !== undefined && (
         <Txt kind="row" color={open ? accent : COLOR.dim} style={styles.value}>
           {value}
@@ -86,6 +90,7 @@ const styles = StyleSheet.create({
   },
   mark: { position: 'absolute', left: MARGIN - 14 },
   label: { flexShrink: 1, marginRight: 16 },
+  news: { width: 7, height: 7, borderRadius: 3.5, marginLeft: -4 },
   value: { flex: 1, textAlign: 'right' },
   next: { marginLeft: 'auto', paddingLeft: 10, marginRight: -4 },
   passage: { paddingHorizontal: MARGIN, paddingVertical: 10 },

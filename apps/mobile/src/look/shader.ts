@@ -1,29 +1,25 @@
-import { LEFT, MARK } from './legible';
-
 /**
- * A photo as a recipe would show it. The sums are those of `applyLook` in @frs/domain; shader.test.ts holds both
- * against each other. Every number may also lie between those of two recipes, black and white included: that is what
- * lets the picture go softly from one to the other, for the price of a single one.
+ * A photo as recipes would show it. The sums are those of `applyLook` in @frs/domain; shader.test.ts holds both against
+ * each other. Every number may also lie between those of two recipes, black and white included: that is what lets the
+ * picture go softly from one to the other.
  *
- * `turn` takes the picture over to the photo before (-1) or after it (1): the photos are mixed first and developed once.
- * `plain` is how much of the photo shows without the recipe. `names` is for a page with names on it (look/legible.ts): its
- * width and height, how far to the right the one at the mark goes, and 1 when there are words all over the page. Around
- * them the photo steps back to its `light`, which belongs to the three of them. Without names it is 0, and `light` is for
- * all of the photo.
+ * Left of `edge` it is `look`, right of it `next`: with the edge a recipe comes in across the photo. Each pixel is
+ * developed once, so two recipes cost no more than one. `line` is how clearly the edge itself is seen. `turn` takes the
+ * picture over to the photo before (-1) or after it (1): the photos are mixed first. `plain` is how much of the photo
+ * shows without a recipe.
  */
 export const LOOK_SHADER = `
 uniform shader before;
 uniform shader photo;
 uniform shader after;
 uniform float4 look[7];
-uniform float3 light;
+uniform float4 next[7];
+uniform float edge;
+uniform float line;
 uniform float turn;
 uniform float plain;
-uniform float4 names;
 
-const float LEFT = ${LEFT};
-const float MARK = ${MARK};
-const float FURTHER = ${(MARK / LEFT) ** (1 / 2.2)};
+const float3 CHALK = float3(0.953, 0.918, 0.839);
 
 float hash(float2 p) {
   p = fract(p * float2(0.443897, 0.441423));
@@ -78,34 +74,25 @@ float3 grained(float3 c, float2 p, float small, float large) {
   return clamp(c + n * (0.35 + 0.65 * midtones), 0.0, 1.0);
 }
 
-float3 behindNames(float3 c, float2 p, float shine) {
-  float2 at = p / names.xy;
-  // Around the name at the mark and the small line under it, and so wide that nobody sees where it begins or ends.
-  float2 off = max(float2(0.0), float2(at.x - names.z, abs(at.y - 0.522) - 0.042)) / float2(0.24, 0.14);
-  float around = max(names.w, exp(-dot(off, off)));
-  // Further right the sign of a slot has ended.
-  float start = max(names.w, 1.0 - smoothstep(0.2, 0.86, at.x));
-  // It takes a little less than it could: what is still too bright then is held back below.
-  c *= mix(1.0, min(1.0, 1.25 * shine * mix(FURTHER, 1.0, start)), around);
-  float most = pow(LEFT, around * start) * pow(MARK, around * (1.0 - start));
-  float over = dot(pow(c, float3(2.2)), float3(0.2126, 0.7152, 0.0722)) / most;
-  c /= pow(1.0 + around * over * over, 1.0 / 4.4);
-  // In dark colours a soft edge shows its steps. Half a step of noise hides them.
-  return c + (hash(p + 7.7) - 0.5) / 255.0;
-}
-
 half4 main(float2 p) {
   float3 raw = float3(photo.eval(p).rgb);
-  float shine = light.y;
   if (turn > 0.0) {
     raw = mix(raw, float3(after.eval(p).rgb), turn);
-    shine = mix(shine, light.z, turn);
   } else if (turn < 0.0) {
     raw = mix(raw, float3(before.eval(p).rgb), -turn);
-    shine = mix(shine, light.x, -turn);
   }
-  float3 c = develop(raw, look[0], look[1], look[2], look[3], look[4], look[5], look[6]);
-  c = mix(grained(c, p, look[3].z, look[3].w), raw, plain);
-  return half4(half3(names.x > 0.0 ? behindNames(c, p, shine) : c * shine), 1.0);
+  float2 grain;
+  float3 c;
+  if (p.x < edge) {
+    c = develop(raw, look[0], look[1], look[2], look[3], look[4], look[5], look[6]);
+    grain = look[3].zw;
+  } else {
+    c = develop(raw, next[0], next[1], next[2], next[3], next[4], next[5], next[6]);
+    grain = next[3].zw;
+  }
+  c = mix(grained(c, p, grain.x, grain.y), raw, plain);
+  // As wide as the lines of the icons, and without steps wherever it stands.
+  float on = clamp((0.75 - abs(p.x - edge)) * 3.0 + 0.5, 0.0, 1.0) * line;
+  return half4(half3(mix(c, CHALK, on)), 1.0);
 }
 `;

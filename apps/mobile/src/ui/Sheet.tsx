@@ -12,7 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useStrings } from '../state/library';
 import { Press } from './Press';
-import { COLOR, FADE_MS, MARGIN } from './theme';
+import { COLOR, CORNER, FADE_MS, MARGIN } from './theme';
 import { Txt } from './Txt';
 
 export interface Choice {
@@ -134,10 +134,11 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: COLOR.black,
-    paddingTop: 14,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLOR.lineStrong,
+    backgroundColor: COLOR.raised,
+    paddingTop: 16,
+    borderTopLeftRadius: CORNER.sheet,
+    borderTopRightRadius: CORNER.sheet,
+    borderCurve: 'continuous',
   },
   item: { minHeight: 56, justifyContent: 'center', paddingHorizontal: MARGIN },
 });

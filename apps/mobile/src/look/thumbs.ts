@@ -15,18 +15,18 @@ import { LOOK_SHADER } from './shader';
 import { lookUniforms, STILL } from './uniforms';
 
 /** A small photo in a list, in points. */
-export const THUMB: Size = { width: 98, height: 74 };
+export const THUMB: Size = { width: 100, height: 76 };
 const QUALITY = 88;
-/** More than anyone has recipes. They are a few kilobytes each. */
-const MOST = 300;
+/** More than anyone has recipes, in two sizes. They are a few kilobytes each. */
+const MOST = 600;
 
 const EFFECT = Skia.RuntimeEffect.Make(LOOK_SHADER);
 /** Developed once and kept: a list of pictures scrolls like any other, a list of canvases does not. */
 const kept = new Map<string, string>();
 
-function develop(photo: SkImage, look: number[]): string | undefined {
-  const width = PixelRatio.getPixelSizeForLayoutSize(THUMB.width);
-  const height = PixelRatio.getPixelSizeForLayoutSize(THUMB.height);
+function develop(photo: SkImage, look: number[], size: Size): string | undefined {
+  const width = PixelRatio.getPixelSizeForLayoutSize(size.width);
+  const height = PixelRatio.getPixelSizeForLayoutSize(size.height);
   const surface = Skia.Surface.Make(width, height);
   if (!surface || !EFFECT) return undefined;
   const scene = photo.makeShaderOptions(TileMode.Clamp, TileMode.Clamp, FilterMode.Nearest, MipmapMode.None);
@@ -52,19 +52,24 @@ function workOff(): void {
 }
 
 /** A scene as a recipe shows it, small. Nothing until it is there. */
-export function useThumb(scene: PhotoId, settings: RecipeSettings): string | undefined {
+export function useThumb(
+  scene: PhotoId,
+  settings: RecipeSettings,
+  { width, height }: Size,
+): string | undefined {
   const look = useMemo(() => lookUniforms(settings), [settings]);
-  const key = `${scene} ${look.join(' ')}`;
+  const key = `${scene} ${width}x${height} ${look.join(' ')}`;
   const [, come] = useState<string>();
   useEffect(() => {
     if (kept.has(key)) return;
     const row = { gone: false };
-    void getReady([scene], [THUMB]).then(() => {
+    const size = { width, height };
+    void getReady([scene], [size]).then(() => {
       if (row.gone) return;
       line.push(() => {
         if (row.gone) return;
-        const photo = printOf(scene, THUMB);
-        const uri = kept.get(key) ?? (photo && develop(photo, look));
+        const photo = printOf(scene, size);
+        const uri = kept.get(key) ?? (photo && develop(photo, look, size));
         if (uri === undefined) return;
         kept.set(key, uri);
         const [oldest] = kept.keys();
@@ -76,6 +81,6 @@ export function useThumb(scene: PhotoId, settings: RecipeSettings): string | und
     return () => {
       row.gone = true;
     };
-  }, [key, scene, look]);
+  }, [key, scene, look, width, height]);
   return kept.get(key);
 }

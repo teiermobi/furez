@@ -25,6 +25,12 @@ export function Progress({ share, label }: { share: number; label: string }) {
 }
 
 const styles = StyleSheet.create({
-  track: { height: 2, marginHorizontal: MARGIN, marginVertical: 16, backgroundColor: COLOR.line },
-  filled: { height: 2 },
+  track: {
+    height: 4,
+    borderRadius: 2,
+    marginHorizontal: MARGIN,
+    marginVertical: 15,
+    backgroundColor: COLOR.line,
+  },
+  filled: { height: 4, borderRadius: 2 },
 });

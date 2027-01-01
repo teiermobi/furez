@@ -10,9 +10,49 @@ export function recipePhotoSize({ width, height }: Size): Size {
   return { width, height: Math.round(height * (height < SMALL ? 0.5 : 0.55)) };
 }
 
+/** A photo on a page keeps this much room to both sides, as the system's bar does. */
+export const CARD_MARGIN = 14;
+
 /** What a page about something else shows of a photo. */
 export function photoStripSize({ width, height }: Size): Size {
-  return { width, height: Math.round(Math.min((width * 2) / 3, height * (height < SMALL ? 0.29 : 0.32))) };
+  const wide = width - 2 * CARD_MARGIN;
+  return {
+    width: wide,
+    height: Math.round(Math.min((wide * 2) / 3, height * (height < SMALL ? 0.29 : 0.32))),
+  };
+}
+
+/** The first page: the head, the photo, the name of its recipe, and the row of all of them. */
+export interface HomeLayout {
+  photo: Size;
+  top: number;
+  names: number;
+  /** Where the row begins, and how large the small photos in it are. */
+  rail: number;
+  tile: number;
+}
+
+/** The name and the line under it, in letters as they come. */
+export const NAMES = 68;
+/** The line with the buttons, and what lies between it and the photo. */
+const HEAD_LINE = 44 + 12;
+
+export function homeLayout(
+  { width, height }: Size,
+  { head, foot, grown }: { head: number; foot: number; grown: number },
+): HomeLayout {
+  const small = height < SMALL;
+  const tile = small ? 56 : 64;
+  const rail = height - foot - tile;
+  const names = Math.round(rail - (small ? 12 : 16) - NAMES * grown);
+  const top = head + HEAD_LINE;
+  return {
+    photo: { width: width - 2 * CARD_MARGIN, height: names - (small ? 14 : 22) - top },
+    top,
+    names,
+    rail,
+    tile,
+  };
 }
 
 /** The name of a recipe, written on the lower end of its photo. */
@@ -136,24 +176,6 @@ export function singleLayout(
 
 /** A letter of Geist is about this much of its size wide. */
 const LETTER = 0.56;
-
-/** On the dial a name stands so far from the left edge, and ends so far from the right one. */
-export const NAME_ROOM = { left: 41, right: 28 };
-/** Beside the mark it is this much smaller. */
-export const ASIDE = 0.74;
-const NAME = { largest: 34, smallest: 23, letter: 0.53 };
-/** A name this long still fits at full size. */
-const FULL_SIZE_LETTERS = 17;
-
-export const nameSize = (letters: number): number =>
-  Math.max(NAME.smallest, Math.min(NAME.largest, (NAME.largest * FULL_SIZE_LETTERS) / letters));
-
-/** How far to the right a name goes at the mark, in parts of the page's width. */
-export function nameEnd(letters: number, width: number, grown: number): number {
-  const { left, right } = NAME_ROOM;
-  const long = Math.min(width - left - right, NAME.letter * letters * nameSize(letters) * grown);
-  return (left + long) / width;
-}
 
 /** Letters so large that a line fits in its room, and never smaller than `least`. */
 export function fitting(text: string, room: number, largest: number, least: number): number {

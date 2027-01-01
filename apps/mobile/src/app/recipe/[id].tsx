@@ -107,7 +107,7 @@ function Editor({ recipe }: { recipe: Recipe }) {
 
   const { settings, name } = recipe;
   const changed = !same(before, recipe);
-  const looks = useLooks([settings], 0);
+  const looks = useLooks(settings);
   // Under a finger the photo has gone along already. Everything else fades over.
   const developed = useRef(settings);
   useEffect(() => {

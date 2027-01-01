@@ -24,3 +24,19 @@ export function offsetFor(at: number, { count, row, room, offset }: ListPlace): 
   // What stands around it is seen as well.
   return Math.min(furthest, Math.max(0, top - Math.max(0, room - row) / 2));
 }
+
+/** How far the row of small photos has to stand so that a recipe is in the middle of the screen, or as close as it gets. */
+export function railOffset(
+  place: number,
+  {
+    count,
+    step,
+    tile,
+    width,
+    margin,
+  }: { count: number; step: number; tile: number; width: number; margin: number },
+): number {
+  'worklet';
+  const whole = 2 * margin + count * step - (step - tile);
+  return Math.min(Math.max(0, whole - width), Math.max(0, margin + place * step + tile / 2 - width / 2));
+}

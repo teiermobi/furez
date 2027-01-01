@@ -3,7 +3,7 @@ import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { hush, useApp } from '../state/library';
 import { GLASS_EDGE, NOTICE_FOOT } from './Head';
 import { Press } from './Press';
-import { COLOR, FADE_MS, useAccent } from './theme';
+import { COLOR, CORNER, FADE_MS, useAccent } from './theme';
 import { Txt } from './Txt';
 
 /** What just happened, and the way back. Leaves by itself. */
@@ -49,11 +49,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLOR.raised,
-    borderRadius: 14,
+    borderRadius: CORNER.bar,
+    borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: COLOR.lineStrong,
-    paddingLeft: 18,
+    paddingLeft: 22,
   },
   text: { flex: 1, paddingVertical: 12 },
-  action: { minHeight: 54, justifyContent: 'center', paddingHorizontal: 18 },
+  action: { minHeight: 54, justifyContent: 'center', paddingHorizontal: 22 },
 });

@@ -7,15 +7,11 @@ import { useApp, useStrings } from '../state/library';
 import { useLink } from '../state/link';
 import { usePhotos } from '../state/photos';
 import { Press } from './Press';
-import { COLOR, FADE_MS, LARGEST_DIAL_TEXT, MARGIN, ON_PHOTO, useAccent } from './theme';
+import { COLOR, FADE_MS, LARGEST_DIAL_TEXT, TARGET, useAccent } from './theme';
 import { Txt } from './Txt';
 
-const HEIGHT = 30;
-/** What the line takes from the page below the head. The room stays when there is nothing to say: nothing jumps. */
-export const CAMERA_ROOM = HEIGHT;
-
-/** How it is with the camera, on the first page: the dot is lit as long as it is there. */
-export function CameraLine({ top }: { top: number }) {
+/** How it is with the camera, in the head of the first page: the dot is lit as long as it is there. */
+export function CameraLine() {
   const t = useStrings();
   const accent = useAccent();
   const paired = useApp((state) => state.preferences.paired);
@@ -27,10 +23,9 @@ export function CameraLine({ top }: { top: number }) {
   const text = t.camera.signs[sign];
   const here = sign === 'here';
   return (
-    <Animated.View key={sign} entering={FadeIn.duration(FADE_MS)} style={[styles.place, { top }]}>
+    <Animated.View key={sign} entering={FadeIn.duration(FADE_MS)}>
       <Press
         accessibilityLabel={text}
-        hitSlop={8}
         onPress={() => {
           router.navigate('/camera');
         }}
@@ -42,7 +37,7 @@ export function CameraLine({ top }: { top: number }) {
           color={here ? COLOR.chalk : COLOR.plain}
           numberOfLines={1}
           maxFontSizeMultiplier={LARGEST_DIAL_TEXT}
-          style={ON_PHOTO}
+          style={styles.words}
         >
           {text}
         </Txt>
@@ -52,7 +47,7 @@ export function CameraLine({ top }: { top: number }) {
 }
 
 const styles = StyleSheet.create({
-  place: { position: 'absolute', left: MARGIN },
-  line: { height: HEIGHT, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  line: { height: TARGET, paddingLeft: 6, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  words: { flexShrink: 1 },
   dot: { width: 7, height: 7, borderRadius: 3.5, borderWidth: 1, borderColor: COLOR.plain },
 });

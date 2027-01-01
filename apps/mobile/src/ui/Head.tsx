@@ -1,13 +1,16 @@
 import type { ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Dimensions, StyleSheet, View } from 'react-native';
+import { initialWindowMetrics, useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { Size } from '../look/photos';
 import { IconButton, Press } from './Press';
 import type { IconName } from './Icon';
-import { COLOR, MARGIN, TARGET } from './theme';
+import { homeLayout } from './layout';
+import { COLOR, LARGEST_DIAL_TEXT, MARGIN, TARGET } from './theme';
 import { Txt } from './Txt';
 
-/** From the foot of the screen to the upper edge of the system's bar with the four places. */
+/** From the foot of the screen to the upper edge of the system's bar with the four places, with and without a line for home. */
 const BAR = 83;
+const BAR_WITHOUT_LINE = 49;
 /** Phones with the island leave more room above the page than the time and the battery need. */
 const ISLAND = { from: 55, spare: 8 };
 /** Glass on a photo starts where the system's own glass bar starts. */
@@ -15,12 +18,25 @@ export const GLASS_EDGE = 21;
 /** Where a message stands on every page: as far above the bar as every button. */
 export const NOTICE_FOOT = BAR + MARGIN;
 
+const headUnder = (top: number): number => (top > ISLAND.from ? top - ISLAND.spare : top);
+
+/** How large the photo of the first page will be, before any page is there. */
+export function firstPhoto(): Size {
+  const { top, bottom } = initialWindowMetrics?.insets ?? { top: 0, bottom: 0 };
+  const window = Dimensions.get('window');
+  return homeLayout(window, {
+    head: headUnder(top),
+    foot: (bottom > 0 ? BAR : BAR_WITHOUT_LINE) + MARGIN,
+    grown: Math.min(LARGEST_DIAL_TEXT, window.fontScale),
+  }).photo;
+}
+
 /** The one rule for the room above and below, for every page: one line right under the time, and air over the bar. */
 export function useEdges(full = false): { head: number; foot: number } {
   const { top, bottom } = useSafeAreaInsets();
   return {
     /** Where the line with the way back begins. */
-    head: top > ISLAND.from ? top - ISLAND.spare : top,
+    head: headUnder(top),
     /** What the last thing on a page keeps free below it. In a place of the bar `bottom` counts the bar as well. */
     foot: full ? Math.max(bottom, MARGIN) : bottom + MARGIN,
   };

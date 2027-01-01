@@ -38,7 +38,7 @@ function Collected({ recipe }: { recipe: CollectionEntry }) {
     [window.width, window.height],
   );
   const { settings, scenes } = recipe;
-  const looks = useLooks([settings], 0);
+  const looks = useLooks(settings);
   const stage = useOwnStage(scenes[0] ?? 'landscape');
   const seen = useSharedValue(photo.height);
   const typed = useSharedValue(0);

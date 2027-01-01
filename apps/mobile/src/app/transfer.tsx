@@ -17,7 +17,8 @@ import { Button } from '../ui/Press';
 import { Passage, Row } from '../ui/Row';
 import { goBack, Screen } from '../ui/Screen';
 import { TransferSteps, WorkingLine } from '../ui/Steps';
-import { COLOR, MARGIN, useAccent } from '../ui/theme';
+import { CARD_MARGIN } from '../ui/layout';
+import { COLOR, CORNER, MARGIN, useAccent } from '../ui/theme';
 import { Txt } from '../ui/Txt';
 
 const AWAKE = 'transfer';
@@ -117,7 +118,7 @@ function Done({ slot, recipe }: { slot: string; recipe: Recipe }) {
   const t = useStrings();
   const accent = useAccent();
   const { foot } = useEdges(true);
-  const looks = useLooks([recipe.settings], 0);
+  const looks = useLooks(recipe.settings);
   const [size, setSize] = useState<Size>();
   return (
     <Animated.View entering={FadeIn.duration(600)} style={styles.done}>
@@ -158,7 +159,14 @@ function Done({ slot, recipe }: { slot: string; recipe: Recipe }) {
 const styles = StyleSheet.create({
   name: { paddingHorizontal: MARGIN, paddingBottom: 14 },
   done: { flex: 1, backgroundColor: COLOR.black },
-  picture: { flex: 1 },
+  picture: {
+    flex: 1,
+    marginHorizontal: CARD_MARGIN,
+    marginTop: 8,
+    overflow: 'hidden',
+    borderRadius: CORNER.photo,
+    borderCurve: 'continuous',
+  },
   live: { maxWidth: '100%', paddingHorizontal: MARGIN },
   foot: { paddingHorizontal: MARGIN, paddingTop: 24 },
   after: { marginTop: 6, marginBottom: 26 },

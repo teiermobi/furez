@@ -153,6 +153,19 @@ export function useDotsTap(
   });
 }
 
+/** One tap, and the next scene takes the place of this one. `onGo` hears at once which one that is. */
+export function useNextScene(stage: Stage, onGo: (index: number) => void): () => void {
+  const { ids, centre, turn } = stage;
+  const goOver = useGoOver(stage);
+  return () => {
+    'worklet';
+    if (turn.value !== 0) return;
+    scheduleOnRN(tick);
+    scheduleOnRN(onGo, wrap(centre.value + 1, ids.length));
+    goOver(1, TAP_MS);
+  };
+}
+
 /** A finger that goes to the side, for whoever reads it. `across` counts from where it came down. */
 export interface Sideways {
   grab: (across: number) => void;

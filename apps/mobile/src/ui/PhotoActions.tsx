@@ -11,7 +11,7 @@ import { GLASS_EDGE } from './Head';
 import { Press } from './Press';
 import { Sheet } from './Sheet';
 import { Working } from './Steps';
-import { COLOR, FADE_MS, useAccent } from './theme';
+import { COLOR, CORNER, FADE_MS, useAccent } from './theme';
 import { Txt } from './Txt';
 
 type Action = (shots: readonly Shot[], part: Part) => Promise<void>;
@@ -132,10 +132,11 @@ function FetchBar() {
           <Txt color={accent}>{t.common.cancel}</Txt>
         </Press>
       )}
-      <View
-        style={[styles.line, { width: `${((at - 1 + part) / count) * 100}%`, backgroundColor: accent }]}
-        accessible={false}
-      />
+      <View style={styles.way} accessible={false}>
+        <View
+          style={[styles.line, { width: `${((at - 1 + part) / count) * 100}%`, backgroundColor: accent }]}
+        />
+      </View>
     </Animated.View>
   );
 }
@@ -148,14 +149,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLOR.raised,
-    borderRadius: 14,
+    borderRadius: CORNER.bar,
+    borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: COLOR.lineStrong,
-    paddingLeft: 18,
-    overflow: 'hidden',
+    paddingLeft: 22,
   },
   sign: { paddingRight: 14 },
   text: { flex: 1, paddingVertical: 12, fontVariant: ['tabular-nums'] },
-  stop: { minHeight: 54, justifyContent: 'center', paddingHorizontal: 18 },
-  line: { position: 'absolute', left: 0, bottom: 0, height: 2 },
+  stop: { minHeight: 54, justifyContent: 'center', paddingHorizontal: 22 },
+  // Where the edge is straight.
+  way: { position: 'absolute', left: CORNER.bar, right: CORNER.bar, bottom: 0, height: 2.5 },
+  line: { height: 2.5, borderRadius: 1.25 },
 });

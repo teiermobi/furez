@@ -1,15 +1,15 @@
 import type { RecipeSettings } from '@frs/domain';
-import { useState, type ReactNode } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import type { ReactNode } from 'react';
+import { StyleSheet, View } from 'react-native';
 import type { PhotoId } from '../core/stores';
-import { THUMB, useThumb } from '../look/thumbs';
+import { THUMB } from '../look/thumbs';
 import { Mark, Press } from './Press';
-import { COLOR, FADE_MS, LARGEST_DIAL_TEXT, MARGIN } from './theme';
+import { CORNER, LARGEST_DIAL_TEXT, MARGIN } from './theme';
+import { Thumb } from './Thumb';
 import { Txt } from './Txt';
 
 /** From one recipe to the next. */
-export const ROW = THUMB.height + 18;
+export const ROW = THUMB.height + 16;
 
 /** A recipe in a list: its photo, its name, and a line about it. */
 export function PhotoRow({
@@ -39,9 +39,6 @@ export function PhotoRow({
   selected?: boolean;
   onPress: () => void;
 }) {
-  const uri = useThumb(scene, settings);
-  // Whoever scrolls back finds the pictures there.
-  const [known] = useState(uri !== undefined);
   return (
     <Press
       accessibilityLabel={label}
@@ -49,15 +46,15 @@ export function PhotoRow({
       onPress={onPress}
       style={[styles.row, marked === undefined && styles.unmarked]}
     >
-      {/* In the same place as on the photo. */}
+      {/* In the same place as under the photo. */}
       {marked !== undefined && <Mark height={32} visible={marked} />}
-      <View style={[styles.photo, marked !== undefined && styles.afterMark]}>
-        {uri !== undefined && (
-          <Animated.View entering={known ? undefined : FadeIn.duration(FADE_MS)}>
-            <Image source={{ uri }} style={THUMB} fadeDuration={0} />
-          </Animated.View>
-        )}
-      </View>
+      <Thumb
+        scene={scene}
+        settings={settings}
+        size={THUMB}
+        corner={CORNER.thumb}
+        style={[styles.photo, marked !== undefined && styles.afterMark]}
+      />
       <View style={styles.words}>
         <View style={styles.first}>
           <Txt
@@ -90,7 +87,7 @@ const styles = StyleSheet.create({
     paddingRight: MARGIN,
   },
   unmarked: { paddingLeft: MARGIN },
-  photo: { ...THUMB, marginRight: 18, backgroundColor: COLOR.raised, overflow: 'hidden' },
+  photo: { marginRight: 18 },
   afterMark: { marginLeft: 13.5 },
   words: { flex: 1 },
   first: { flexDirection: 'row', alignItems: 'center', gap: 10 },

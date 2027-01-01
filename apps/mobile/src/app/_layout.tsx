@@ -3,7 +3,7 @@ import { Stack, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
-import { AppState, Dimensions, StyleSheet, View } from 'react-native';
+import { AppState, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { FrameLog, MEASURING } from '../look/FrameLog';
 import { useDrawn } from '../look/LookPhoto';
@@ -18,6 +18,7 @@ import { lookForVersion } from '../state/news';
 import { usePhotos } from '../state/photos';
 import { goneTo } from '../state/place';
 import { followVisits, visitSeen } from '../state/visit';
+import { firstPhoto } from '../ui/Head';
 import { NoticeBar } from '../ui/NoticeBar';
 import { COLOR, FADE_MS } from '../ui/theme';
 import { Waiting } from '../ui/Waiting';
@@ -40,7 +41,7 @@ export default function Root() {
       .then(() =>
         CAN_SIMULATE && rehearsed() !== undefined ? prefer({ simulated: true, paired: true }) : undefined,
       )
-      .then(() => getReady([useApp.getState().preferences.photo], [Dimensions.get('window')]))
+      .then(() => getReady([useApp.getState().preferences.photo], [firstPhoto()]))
       .catch(() => undefined)
       .then(() => {
         setReady(true);

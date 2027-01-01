@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Folder } from './folder';
 import { PreferenceStore } from './stores';
-import { offsetFor, otherView, type ListPlace } from './views';
+import { offsetFor, otherView, railOffset, type ListPlace } from './views';
 
 const place = (change: Partial<ListPlace> = {}): ListPlace => ({
   count: 40,
@@ -65,5 +65,23 @@ describe('where the list stands', () => {
 
   it('knows no recipe', () => {
     expect(offsetFor(-1, place({ count: 0, offset: 100 }))).toBe(0);
+  });
+});
+
+describe('the row of small photos', () => {
+  const row = { count: 20, step: 72, tile: 64, width: 393, margin: 28 };
+  const middle = (place: number): number => 28 + place * 72 + 32 - railOffset(place, row);
+
+  it('keeps the recipe in the middle, and goes along without a jump', () => {
+    expect(middle(8)).toBeCloseTo(393 / 2);
+    expect(railOffset(8.5, row) - railOffset(8, row)).toBeCloseTo(36);
+  });
+
+  it('stands still at both ends', () => {
+    expect(railOffset(0, row)).toBe(0);
+    expect(railOffset(1, row)).toBe(0);
+    // The last one ends on the margin.
+    expect(railOffset(19, row)).toBe(28 + 19 * 72 + 64 + 28 - 393);
+    expect(railOffset(2, { ...row, count: 3 })).toBe(0);
   });
 });

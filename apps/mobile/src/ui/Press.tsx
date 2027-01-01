@@ -95,10 +95,11 @@ export function Button({
 /** The accent mark of the camera: a short upright line in front of what is chosen. */
 export function Mark({ height = 24, visible = true }: { height?: number; visible?: boolean }) {
   const accent = useAccent();
-  return <View style={{ width: 2.5, height, backgroundColor: visible ? accent : 'transparent' }} />;
+  return <View style={[styles.mark, { height, backgroundColor: visible ? accent : 'transparent' }]} />;
 }
 
 const styles = StyleSheet.create({
+  mark: { width: 2.5, borderRadius: 1.25 },
   icon: { width: TARGET, height: TARGET, alignItems: 'center', justifyContent: 'center' },
   button: {
     minHeight: 56,

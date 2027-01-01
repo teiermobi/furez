@@ -6,11 +6,14 @@ const DAYLIGHT = [0.2126, 0.7152, 0.0722] as const;
 /** Numbers per recipe, in the order the shader reads them: seven groups of four. */
 export const LOOK_SIZE = 28;
 
+/** Further right than any photo goes: then all of it shows one look. */
+export const NO_EDGE = 100_000;
+
 /**
- * What the shader reads behind a look for a single photo that stands still: all of its light, no turn, nothing of it
- * plain, no names. One number too many or too few, and it draws nothing at all.
+ * What the shader reads behind a look for a single photo that stands still: no other look, no edge, no turn, nothing of
+ * it plain. One number too many or too few, and it draws nothing at all.
  */
-export const STILL: readonly number[] = [1, 1, 1, 0, 0, 0, 0, 0, 0];
+export const STILL: readonly number[] = [...Array<number>(LOOK_SIZE).fill(0), NO_EDGE, 0, 0, 0];
 
 export function lookUniforms(settings: RecipeSettings): number[] {
   const look = lookParameters(settings);

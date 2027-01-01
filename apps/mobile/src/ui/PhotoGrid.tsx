@@ -11,11 +11,12 @@ import { Head, HeadWord, useEdges } from './Head';
 import { Icon } from './Icon';
 import { PhotoActions } from './PhotoActions';
 import { Press } from './Press';
-import { COLOR, FADE_MS, MARGIN, useAccent } from './theme';
+import { CARD_MARGIN } from './layout';
+import { COLOR, CORNER, FADE_MS, MARGIN, useAccent } from './theme';
 import { Txt } from './Txt';
 
 const COLUMNS = 3;
-const GAP = 2;
+const GAP = 6;
 /** The shape of a picture as the sensor sees it. */
 const SHAPE = 2 / 3;
 /** The line with the day. The first one stands right under the head, as a title does on other pages. */
@@ -45,7 +46,7 @@ export function PhotoGrid() {
   const picked = usePhotos((state) => state.picked);
   const older = usePhotos((state) => state.read < (state.total ?? 0));
 
-  const tile = (width - (COLUMNS - 1) * GAP) / COLUMNS;
+  const tile = (width - 2 * CARD_MARGIN - (COLUMNS - 1) * GAP) / COLUMNS;
   const row = Math.round(tile * SHAPE) + GAP;
   const lines = useMemo(() => linesOf(shots, COLUMNS), [shots]);
   const places = useMemo(() => {
@@ -207,13 +208,23 @@ const styles = StyleSheet.create({
   },
   date: { paddingBottom: 12 },
   all: { alignSelf: 'stretch', justifyContent: 'flex-end', paddingBottom: 12, paddingHorizontal: MARGIN },
-  row: { flexDirection: 'row', gap: GAP, marginBottom: GAP },
-  tile: { backgroundColor: COLOR.raised, overflow: 'hidden' },
-  picked: { ...StyleSheet.absoluteFill, borderWidth: 2.5 },
+  row: { flexDirection: 'row', gap: GAP, marginBottom: GAP, marginLeft: CARD_MARGIN },
+  tile: {
+    backgroundColor: COLOR.raised,
+    overflow: 'hidden',
+    borderRadius: CORNER.grid,
+    borderCurve: 'continuous',
+  },
+  picked: {
+    ...StyleSheet.absoluteFill,
+    borderWidth: 2.5,
+    borderRadius: CORNER.grid,
+    borderCurve: 'continuous',
+  },
   check: {
     position: 'absolute',
-    right: 5,
-    bottom: 5,
+    right: 8,
+    bottom: 8,
     width: 24,
     height: 24,
     borderRadius: 12,
