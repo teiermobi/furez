@@ -134,6 +134,9 @@ actor FakeCamera: PTPTransport {
         guard usbMode == 6 else { return PTPReply(response: .devicePropNotSupported) }
         if code == DevicePropertyCode.fujiSlotName.rawValue {
             guard let name = try? PTPString.decode(data) else { return PTPReply(response: .generalError) }
+            // An X-E5 keeps the name it has when it is to have none.
+            if name.isEmpty { return PTPReply(response: .ok) }
+            if slotNames[Int(selector)] ?? "" == "" { slotValues[Int(selector)] = [0xD192: 1] }
             slotNames[Int(selector)] = name
             return PTPReply(response: .ok)
         }

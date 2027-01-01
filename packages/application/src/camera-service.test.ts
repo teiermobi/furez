@@ -5,6 +5,7 @@ import {
   parseFsMap,
   readFsSlots,
   SLOT_PROPERTY,
+  verifySlot,
   type FsMap,
   type Recipe,
   type RecipeSettings,
@@ -56,6 +57,14 @@ async function customPlan(service: CameraService, index: number, target: Recipe)
   const plan = await service.prepareCustomWrite(index, target);
   if (!plan.ok) throw new Error(plan.error.message);
   return plan.value;
+}
+
+/** A camera whose slots have never been used. */
+function emptySlots() {
+  const starter = { ...recipe(setup().library, 'X', {}), name: '' };
+  const deps = setupDeps();
+  const camera = new SimulatedCamera({ map, starters: [starter] });
+  return { ...setup(), camera, service: new CameraService({ camera, ...deps }) };
 }
 
 async function fsPlan(service: CameraService, index: number, target: Recipe): Promise<FsWritePlan> {
@@ -160,6 +169,19 @@ describe('custom slots C1–C7', () => {
     expect(slots.ok && slots.value[0]?.settings.sharpness).toBe(2);
     expect(slots.ok && slots.value[0]?.name).toBe('Gruener Tee');
     expect(camera.calls.filter((call) => call.startsWith('writeSlot'))).toEqual(['writeSlot C1']);
+  });
+
+  it('fills an empty slot, whatever the camera puts there when it takes it into use', async () => {
+    const { service, library, camera } = emptySlots();
+    // Nothing but the clarity differs from what such a slot seems to hold.
+    const plan = await customPlan(service, 3, recipe(library, '日本', { clarity: 2 }));
+    expect(plan).toMatchObject({ cameraName: 'C3', nameChanges: true });
+    expect(await service.execute(plan)).toMatchObject({ ok: true });
+    const slots = await camera.readSlots();
+    const written = slots.ok ? slots.value[2] : undefined;
+    expect(written?.name).toBe('C3');
+    expect(verifySlot(plan.target, written?.values ?? {})).toEqual([]);
+    expect(plan.writes.length).toBeGreaterThan(10);
   });
 
   it('rolls back when the camera refuses a value and says so', async () => {

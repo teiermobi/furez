@@ -185,6 +185,12 @@ public final class FujiCamera: Sendable {
         return slots
     }
 
+    /// Nothing when the camera does not say.
+    private func selectedName() async throws -> String? {
+        let reply = try await call(.getDevicePropValue, [UInt32(DevicePropertyCode.fujiSlotName.rawValue)])
+        return reply.isOK ? try? PTPString.decode(reply.data) : nil
+    }
+
     private func readSelectedSlot(_ index: Int) async throws -> SlotSnapshot {
         var values: [String: Int] = [:]
         var refused: [String: String] = [:]
@@ -258,7 +264,16 @@ public final class FujiCamera: Sendable {
             guard selected == .ok else { throw BridgeError.ptp(operation: .setDevicePropValue, response: selected) }
             if settle > .zero { try await Task.sleep(for: settle) }
 
-            for (property, value) in writes {
+            func writeName(_ data: Data) async throws {
+                let response = try await call(.setDevicePropValue, [UInt32(DevicePropertyCode.fujiSlotName.rawValue)], data: data).response
+                results.append(SlotWriteResult(code: DevicePropertyCode.fujiSlotName.hex, value: data.count, response: response.description, accepted: response == .ok))
+                completed = response == .ok
+            }
+            // The name goes last (ILFforever docs/protocol.md write sequence), but not into a slot that has none: an X-E5 takes an
+            // empty slot into use with its name, and fills it with the settings of the moment (tried with firmware 1.12 in an emulator).
+            let isNamed = try await selectedName() != ""
+            if !isNamed, let nameData { try await writeName(nameData) }
+            for (property, value) in writes where completed {
                 let response = try await setU16(property, value)
                 results.append(SlotWriteResult(code: property.hex, value: Int(value), response: response.description, accepted: response == .ok))
                 guard response == .ok else {
@@ -266,12 +281,7 @@ public final class FujiCamera: Sendable {
                     break
                 }
             }
-            // The name goes last (ILFforever docs/protocol.md write sequence).
-            if completed, let nameData {
-                let response = try await call(.setDevicePropValue, [UInt32(DevicePropertyCode.fujiSlotName.rawValue)], data: nameData).response
-                results.append(SlotWriteResult(code: DevicePropertyCode.fujiSlotName.hex, value: nameData.count, response: response.description, accepted: response == .ok))
-                completed = response == .ok
-            }
+            if completed, isNamed, let nameData { try await writeName(nameData) }
             after = try await readSelectedSlot(index)
         } catch {
             _ = try? await setU16(.fujiSlotSelector, savedSelector)

@@ -155,6 +155,16 @@ export class SimulatedCamera implements CameraPort {
     if (!slot) return err(cameraError('INVALID_PARAMS', `C${index} gibt es nicht.`));
     const results: SlotWriteReport['results'] = [];
     let completed = true;
+    // As the bridge and the camera do it: an empty slot is taken into use with its name, with the settings of the moment.
+    const isNamed = slot.name !== '';
+    const rename = (text: string): void => {
+      slot.name = text || slot.name;
+      results.push({ code: '0xD18D', value: text.length, response: PTP_OK, accepted: true });
+    };
+    if (!isNamed && name) {
+      slot.values = Object.fromEntries(encodeSlot(normalizeSettings(DEFAULT_SETTINGS)));
+      rename(name);
+    }
     for (const write of writes) {
       await this.wait();
       if (this.faults.disconnectAfterWrites !== undefined) {
@@ -176,10 +186,7 @@ export class SimulatedCamera implements CameraPort {
       slot.values[write.code] = write.value;
       results.push({ ...write, response: PTP_OK, accepted: true });
     }
-    if (completed && name !== undefined) {
-      slot.name = name;
-      results.push({ code: '0xD18D', value: name.length, response: PTP_OK, accepted: true });
-    }
+    if (completed && isNamed && name !== undefined) rename(name);
     this.file = this.withBank(this.file, slot);
     return ok({ index, results, completed, after: structuredClone(slot) });
   }

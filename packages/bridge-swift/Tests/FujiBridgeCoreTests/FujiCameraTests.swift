@@ -259,7 +259,7 @@ final class FujiCameraTests: XCTestCase {
     // MARK: slot write
 
     func testWritesInTheGivenOrderNameLastAndReadsBack() async throws {
-        let report = try await camera.writeSlot(index: 2, name: "Kodachrome", writes: [
+        let report = try await camera.writeSlot(index: 1, name: "Kodachrome", writes: [
             SlotWrite(code: "0xD192", value: 11), SlotWrite(code: "0xD1A0", value: 0xFFF6),
         ])
         XCTAssertTrue(report.completed)
@@ -269,6 +269,18 @@ final class FujiCameraTests: XCTestCase {
         XCTAssertEqual(report.after.name, "Kodachrome")
         let selector = await fake.selector
         XCTAssertEqual(selector, 3)
+    }
+
+    /// The camera fills an empty slot with the settings of the moment as soon as it has a name.
+    func testAnEmptySlotGetsItsNameFirst() async throws {
+        let report = try await camera.writeSlot(index: 2, name: "Kodachrome", writes: [
+            SlotWrite(code: "0xD192", value: 11), SlotWrite(code: "0xD1A0", value: 0xFFF6),
+        ])
+        XCTAssertTrue(report.completed)
+        XCTAssertEqual(report.results.map(\.code), ["0xD18D", "0xD192", "0xD1A0"])
+        XCTAssertEqual(report.after.values["0xD192"], 11)
+        XCTAssertEqual(report.after.values["0xD1A0"], 0xFFF6)
+        XCTAssertEqual(report.after.name, "Kodachrome")
     }
 
     func testStopsAtTheFirstRefusal() async throws {

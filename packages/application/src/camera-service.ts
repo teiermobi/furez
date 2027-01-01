@@ -209,7 +209,10 @@ export class CameraService {
     if (!current) return err(cameraError('SLOTS_UNAVAILABLE', `C${index} konnte nicht gelesen werden.`));
     const target = normalizeSettings(recipe.settings);
     const currentSettings = decodeSlot(current.values).settings;
-    const cameraName = cameraSlotName(recipe.name);
+    // The camera takes an empty slot into use with its name, and fills it with the settings of the moment: it needs a name then,
+    // and every value.
+    const isUnnamed = (current.name ?? '') === '';
+    const cameraName = cameraSlotName(recipe.name) || (isUnnamed ? `C${index}` : '');
     return ok({
       id: this.deps.ids.uuid(),
       kind: 'customSlot',
@@ -222,7 +225,7 @@ export class CameraService {
       target,
       changes: diffSettings(currentSettings, target),
       nameChanges: cameraName !== '' && cameraName !== (current.name ?? ''),
-      writes: planSlotWrite(current.values, target),
+      writes: planSlotWrite(isUnnamed ? {} : current.values, target),
       camera: overview.value.identity,
     });
   }
