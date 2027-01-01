@@ -22,6 +22,12 @@ code is the same for Android, where the way to the camera is still missing.
   Wi-Fi and shows what is on the card. iOS asks you before it joins. If the camera is off, the app says so and goes on
   once it is on. After 20 seconds elsewhere in the app the phone is back in your own Wi-Fi. Save pictures to Photos or
   share them with any app, as JPEG, as RAW or both. Nothing on the card is ever deleted or changed.
+- **New photos come by themselves**, if you switch that on in the settings: you press the shutter, and a moment later the
+  photo is in Photos. The camera opens its Wi-Fi after every photo for that, and the iPhone joins it, takes what waits and
+  leaves. It costs battery, and your own Wi-Fi for that moment. While the app is in the background, iOS lets nobody join a
+  Wi-Fi: there is a message instead, and a tap on it brings the photo. RAW files stay on the card. The iPhone keeps the
+  camera's Bluetooth connection all the time then, so switch it off when the Mac is to have the camera. Switching it off
+  also takes the order back from the camera, now or the next time it is connected.
 - **A new interface for the camera** without an SD card: the app looks up the newest version when you open the page, and
   sends it over Bluetooth in some minutes. The camera then asks on its own screen, and only MENU/OK there installs it. The
   camera needs version 1.2 of the interface for that, once from the card. A test version can be taken from a file.
@@ -35,8 +41,8 @@ code is the same for Android, where the way to the camera is still missing.
 > Tried on 31 December 2026: a new interface, sent over Bluetooth and installed with MENU/OK on the camera. It runs once
 > the camera has been switched off and on.
 >
-> Only tried with the simulated camera so far: that the camera connects by itself, and that the photos open without a
-> button.
+> Only tried with the simulated camera so far: that the camera connects by itself, that the photos open without a button,
+> and that new photos come by themselves. How the camera hands them out was read from the firmware of the X-E5 1.12.
 >
 > With every new camera the app goes through a trial first: it saves all settings, sends them back unchanged, asks you to
 > switch the camera off and on, and compares. Only then does it write recipes. It works with the X-E5 and firmware 1.12
@@ -99,7 +105,9 @@ fails.
 For the simulated camera there are launch arguments (`src/camera/rehearsal.ts`), so that every state can be looked at:
 `-camera known`, `inMenu`, `off`, `late`, `noBluetooth` or `forgotten` begins with a camera that was paired on an earlier day,
 `-photosSay busy`, `noJoin` or `noLocal` puts something in the way of the photos once, `-photosBreak back` or `gone` ends
-the connection after a while, and `-version new` brings a new interface.
+the connection after a while, and `-version new` brings a new interface. `-arrivals on` begins with new photos coming by
+themselves: then the page of the simulated camera has a shutter. With `-arrivals away` one is taken whenever you leave the
+app, once you have switched them on. `-arrivalsSay busy`, `noJoin` or `noLocal` puts something in the way once.
 
 To see whether everything moves smoothly, build with `EXPO_PUBLIC_MEASURE=1` as well. `ONLY=testFrames e2e/run.sh …` then
 notes when the UI thread got to every frame, and `node e2e/frames.mjs <folder>` says how evenly. `testFramesList` does the
