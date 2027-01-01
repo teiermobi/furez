@@ -18,8 +18,9 @@ written in TypeScript in `packages/domain` and `packages/application`, the Bluet
   and a small Expo module on the phone are built from them. There is one implementation of the Bluetooth protocol.
 - The preview is computed on the graphics chip by one shader, and a test compares it with the preview of the Mac app.
   The dial turns with the system's own scrolling, and the photo follows on the UI thread; React has no part in a frame.
-- The phone writes only FS1 to FS3. C1 to C7 stay closed, because their places are proven by backups over USB, which a
-  phone does not have.
+- The phone writes FS1 to FS3 and C1 to C7. At first C1 to C7 were closed, because their places were only proven by
+  backups over USB, which a phone does not have. Since January 2027 every one of their values is proven with the maker's
+  own firmware in the emulator; the sources stand in `packages/domain/maps/bank-map.x-e5.json`.
 - The photos on the camera come over its own Wi-Fi, through the same Swift package. The phone is either on that Wi-Fi or it
   transfers recipes, never both. It only reads the card, and what it fetched lies in a folder iOS may empty.
 - Whoever shares a photo goes to another app, and the camera's Wi-Fi has no internet. So the connection rests after 20

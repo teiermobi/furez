@@ -78,6 +78,8 @@ export interface BluetoothCustomSlot {
   index: number;
   label: string;
   name: string;
+  /** Never used so far. Writing puts it in use, with the camera's settings of that moment around the recipe. */
+  empty: boolean;
   settings: RecipeSettings;
   /** Values this app is not sure of over Bluetooth. */
   uncertain: SettingsPath[];
@@ -93,6 +95,8 @@ export interface BluetoothPlan {
   currentName?: string;
   nameChanges: boolean;
   turnsOn: boolean;
+  /** A C slot never used so far: nothing in it counts, and the camera's settings of the moment go in with the recipe. */
+  empty: boolean;
   currentSettings: RecipeSettings;
   target: RecipeSettings;
   changes: SettingChange[];
@@ -340,7 +344,6 @@ export class BluetoothService {
     const reading = await this.read();
     if (!reading.ok) return reading;
     const { file } = reading.value;
-    if (reading.value.usb.length === 0) return ok({ custom: [], fs: readFsSlots(this.deps.fsMap, file) });
     const proven = this.proven(reading.value);
     const custom = readBankSlots(this.deps.bankMap, file, proven).map((slot, index): BluetoothCustomSlot => {
       const known = this.knownSettings(reading.value, index, proven);
@@ -348,6 +351,7 @@ export class BluetoothService {
         index: index + 1,
         label: slot.slot,
         name: slot.name,
+        empty: slot.empty,
         settings: known ? this.withProven(known, slot.settings, slot.uncertain) : slot.settings,
         uncertain: known ? [] : slot.uncertain,
         issues: slot.issues,
@@ -642,8 +646,6 @@ export class BluetoothService {
     if (fsIndex >= 0) return ok(patchFsSlot(this.deps.fsMap, reading.file, fsIndex, target, { name }));
     const index = this.deps.bankMap.slots.indexOf(label);
     if (index < 0) return err(cameraError('INVALID_PARAMS', `${label} gibt es nicht.`));
-    if (reading.usb.length === 0)
-      return err(cameraError('NEEDS_USB_BACKUP', 'C1 bis C7 gehen nur mit Backups über das Kabel.'));
     const proven = this.proven(reading);
     const current = this.knownSettings(reading, index, proven);
     const patch = patchBankSlot(this.deps.bankMap, reading.file, index, target, {
@@ -685,6 +687,7 @@ export class BluetoothService {
         ...(slot?.name === undefined ? {} : { currentName: slot.name }),
         nameChanges: canNameFsSlots(fsMap, reading.file) && cameraName !== '' && cameraName !== slot?.name,
         turnsOn: slot?.recipeOn === false,
+        empty: false,
         currentSettings,
         changes: diffSettings(currentSettings, target).filter((change) => !ignored.has(change.path)),
       });
@@ -701,6 +704,7 @@ export class BluetoothService {
       currentName: slot?.name ?? '',
       nameChanges: cameraName !== '' && cameraName !== slot?.name,
       turnsOn: false,
+      empty: slot?.empty === true,
       currentSettings,
       changes: diffSettings(currentSettings, target),
     });

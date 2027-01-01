@@ -54,8 +54,16 @@ const ids = { uuid: () => `00000000-0000-4000-8000-${String(++counter).padStart(
 let minute = 0;
 const clock = { now: () => new Date(Date.UTC(2026, 11, 29, 10, minute++)) };
 
-function setup(options: { firmware?: string; withoutUsb?: boolean } = {}) {
-  const { withoutUsb, ...body } = options;
+/** A map that is not sure of the dynamic range priority. */
+const unsureMap = parseBankMap({
+  ...bankJson,
+  fields: bankJson.fields.map((field) =>
+    field.key === 'dynamicRangePriority' ? { ...field, evidence: 'unverified' } : field,
+  ),
+});
+
+function setup(options: { firmware?: string; withoutUsb?: boolean; unsure?: boolean } = {}) {
+  const { withoutUsb, unsure, ...body } = options;
   const camera = new SimulatedCamera({ map: fsMap, bankMap, ...body });
   const backups = new MemoryBackupStore();
   const usb = new CameraService({
@@ -83,7 +91,7 @@ function setup(options: { firmware?: string; withoutUsb?: boolean } = {}) {
       clock,
       ids,
       fsMap,
-      bankMap,
+      bankMap: unsure ? unsureMap : bankMap,
       step: (step) => steps.push(step),
       ...(withoutUsb ? { withoutUsb: { hasher: webCryptoHasher } } : {}),
       busyPause: 0,
@@ -99,7 +107,7 @@ const recipe = (name: string, change: Partial<RecipeSettings> = {}): Recipe =>
   library.create({ name, settings: normalizeSettings({ ...structuredClone(DEFAULT_SETTINGS), ...change }) });
 
 /** A backup over the cable, then the cable out and a connection over the air. */
-async function connected(options: { firmware?: string } = {}): Promise<Setup> {
+async function connected(options: { firmware?: string; unsure?: boolean } = {}): Promise<Setup> {
   const all = setup(options);
   await all.usb.backupNow('Kabel');
   all.camera.plug(false);
@@ -108,8 +116,8 @@ async function connected(options: { firmware?: string } = {}): Promise<Setup> {
 }
 
 /** … and the trial passed. */
-async function unlocked(): Promise<Setup> {
-  const all = await connected();
+async function unlocked(options: { unsure?: boolean } = {}): Promise<Setup> {
+  const all = await connected(options);
   expect(await all.service.tryOut()).toEqual({ ok: true, value: 'returned' });
   all.bluetooth.powerCycle();
   await all.service.connect('sim-0001');
@@ -357,7 +365,7 @@ describe('recipes over Bluetooth', () => {
   });
 
   it('does not write a C slot whose values it cannot place, and names them', async () => {
-    const all = await unlocked();
+    const all = await unlocked({ unsure: true });
     const refused = await all.service.prepare('C1', recipe('Nacht', { dynamicRangePriority: 'strong' }));
     expect(kind(refused)).toBe('UNPROVEN_FIELDS');
     expect(refused.ok ? '' : refused.error.message).toContain('C1');
@@ -545,14 +553,60 @@ describe('on a device without a cable', () => {
     expect(all.bluetooth.calls.filter((call) => call === 'restore')).toHaveLength(1);
   });
 
-  it('writes FS1 to FS3 and leaves C1 to C7 closed', async () => {
+  it('writes FS1 to FS3 and C1 to C7', async () => {
     const all = await cordless();
     const plan = await planned(all, 'FS2', recipe('Marktplatz', { filmSimulation: 'velvia' }));
     expect((await all.service.execute(plan)).ok).toBe(true);
-    const slots = await all.service.readSlots();
-    expect(slots.ok && slots.value.custom).toEqual([]);
-    expect(slots.ok && slots.value.fs[1]).toMatchObject({ name: 'Marktplatz' });
-    expect(kind(await all.service.prepare('C1', recipe('A')))).toBe('NEEDS_USB_BACKUP');
+    const before = await all.service.readSlots();
+    expect(before.ok && before.value.custom.map((slot) => [slot.label, slot.uncertain, slot.issues])).toEqual(
+      ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7'].map((label) => [label, [], []]),
+    );
+    expect(before.ok && before.value.fs[1]).toMatchObject({ name: 'Marktplatz' });
+    const wanted = recipe('Nachtzug', {
+      filmSimulation: 'acrosR',
+      monochromaticColor: { warmCool: 3, magentaGreen: -2 },
+      whiteBalance: { mode: 'autoWhitePriority', kelvin: 5600, shiftRed: 2, shiftBlue: -4 },
+      dynamicRangePriority: 'strong',
+      grain: { strength: 'strong', size: 'large' },
+      clarity: -2,
+    });
+    const nightly = await planned(all, 'C4', wanted);
+    expect(nightly.empty).toBe(false);
+    expect((await all.service.execute(nightly)).ok).toBe(true);
+    const after = await all.service.readSlots();
+    expect(after.ok && after.value.custom[3]).toMatchObject({ name: 'Nachtzug', settings: wanted.settings });
+    expect(after.ok && after.value.custom.filter((slot) => slot.label !== 'C4')).toEqual(
+      before.ok && before.value.custom.filter((slot) => slot.label !== 'C4'),
+    );
+    expect(after.ok && after.value.fs).toEqual(before.ok && before.value.fs);
+  });
+
+  it('puts an empty C slot in use, and notices when the camera did so since the preview', async () => {
+    const all = await cordless();
+    const empty = { offset: bankMap.filled + 5, value: 0 };
+    all.camera.touchFile([empty]);
+    const before = await all.service.readSlots();
+    expect(before.ok && before.value.custom.map((slot) => slot.empty)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+    ]);
+    const plan = await planned(all, 'C6', recipe('Marktplatz', { filmSimulation: 'velvia' }));
+    expect(plan.empty).toBe(true);
+    all.camera.touchFile([{ ...empty, value: 1 }]);
+    expect(kind(await all.service.execute(plan))).toBe('STALE_PLAN');
+    all.camera.touchFile([empty]);
+    expect((await all.service.execute(plan)).ok).toBe(true);
+    const after = await all.service.readSlots();
+    expect(after.ok && after.value.custom[5]).toMatchObject({
+      name: 'Marktplatz',
+      empty: false,
+      settings: { filmSimulation: 'velvia' },
+    });
   });
 
   it('holds every later file against the first one stored, and notes where they differ', async () => {
