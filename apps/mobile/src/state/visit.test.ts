@@ -372,11 +372,11 @@ describe('a new photo', () => {
     arrivals().shoot?.();
     await moment(600);
     expect([arrivals().stage, stage()]).toEqual(['network', 'closed']);
-    await moment(2500);
+    await moment(5600);
     expect(arrivals()).toMatchObject({ stage: 'pictures', at: 1, count: 2 });
     // Somebody wants the camera now: they get it after the first one.
     goneTo('/photos');
-    await moment(2500);
+    await moment(3200);
     expect(arrivals()).toMatchObject({ stage: 'closed', round: 1, waiting: true });
     expect(stage()).not.toBe('closed');
     await moment(12_000);

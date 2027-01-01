@@ -16,8 +16,8 @@ const SAMPLES = [
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 const NEWEST = 1074;
-/** Pauses of the camera, in milliseconds. */
-const PACE = { report: 400, network: 1500, camera: 900, piece: 110, goodbye: 400 };
+/** Pauses, in milliseconds. A phone takes a few seconds into a network that has only just opened. */
+const PACE = { report: 400, network: 4000, camera: 1200, piece: 200, goodbye: 400 };
 const PIECES = 14;
 /** So long after somebody has left the app the shutter is pressed, when that is to be seen. */
 const AWAY_MS = 1500;

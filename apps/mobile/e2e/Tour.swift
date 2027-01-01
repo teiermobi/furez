@@ -1352,7 +1352,7 @@ final class Tour: XCTestCase {
     says(say("Kamera verbunden", "Camera connected"), 12)
     let (recipes, settings) = (say("Rezepte", "Recipes"), say("Einstellungen", "Settings"))
     find(settings).tap()
-    let wanted = app.switches[say("Neue Fotos kommen von selbst", "New photos come by themselves")].firstMatch
+    let wanted = app.switches[say("Fotos kommen von selbst", "Photos come by themselves")].firstMatch
     XCTAssertTrue(wanted.waitForExistence(timeout: 8))
     XCTAssertEqual("\(wanted.value ?? "")", "0", "niemand hat es eingeschaltet")
     settle()
@@ -1372,10 +1372,10 @@ final class Tour: XCTestCase {
     find(recipes).tap()
     says(say("Ein Foto kommt …", "A photo is coming …"))
     shot("ein-foto-kommt")
-    says(say("Foto 2 von 2 …", "Photo 2 of 2 …"), 15)
+    says(say("Foto 2 von 2 …", "Photo 2 of 2 …"), 25)
     settle(0.4)
     shot("zweites-foto-kommt")
-    let came = find(say("2 Fotos angekommen", "2 photos are here"), 15)
+    let came = find(say("2 Fotos angekommen", "2 photos are here"), 20)
     settle(0.4)
     shot("fotos-angekommen")
     XCTAssertLessThanOrEqual(came.frame.width, 190, "\(came.frame)")
@@ -1399,14 +1399,14 @@ final class Tour: XCTestCase {
     shot("mitteilung")
     message.tap()
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 8))
-    says(say("Foto angekommen", "Photo is here"), 20)
+    says(say("Foto angekommen", "Photo is here"), 30)
     settle(0.4)
     shot("nach-der-mitteilung")
 
     // On another page it is said at the foot of the screen.
     cameraPlace.tap()
     shutter.tap()
-    let look = find(say("Ansehen", "View"), 20)
+    let look = find(say("Ansehen", "View"), 30)
     shot("auf-einer-anderen-seite")
     look.tap()
     says(say("4 von 4", "4 of 4"))

@@ -417,7 +417,7 @@ export const de = {
     privacy:
       'Rezepte, Fotos und Backups bleiben auf diesem Telefon. Aus dem Internet holt FUREZ nur neue Rezepte für die Sammlung und neue Versionen für die Kamera. Danach sieht es höchstens einmal in der Stunde und sendet dabei nichts über dich.',
     notFuji: 'Ein freies Projekt, nicht von Fujifilm.',
-    arrivals: 'Neue Fotos kommen von selbst',
+    arrivals: 'Fotos kommen von selbst',
     arrivalsHint:
       'Was du aufnimmst, liegt gleich danach in Fotos. Die Kamera schaltet dafür nach jedem Foto ihr WLAN ein: Das braucht Akku, und dein Telefon ist so lange nicht in deinem WLAN.',
     arrivalsFirst: 'Kopple zuerst die Kamera.',

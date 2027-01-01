@@ -440,7 +440,7 @@ export const en: Strings = {
     privacy:
       'Recipes, photos and backups stay on this phone. All FUREZ fetches from the internet are new recipes for the collection and new versions for the camera. It looks at most once an hour and sends nothing about you.',
     notFuji: 'A free project, not by Fujifilm.',
-    arrivals: 'New photos come by themselves',
+    arrivals: 'Photos come by themselves',
     arrivalsHint:
       'What you take is in Photos right after. For that the camera turns on its Wi-Fi after every photo: it takes battery, and your phone is off your own Wi-Fi for that time.',
     arrivalsFirst: 'Pair the camera first.',
