@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyEdits,
   DEFAULT_SETTINGS,
   parseFsMap,
   readFsSlots,
@@ -314,16 +315,49 @@ describe('FS1–FS3', () => {
     expect(slots.ok && slots.value[0]?.name).toBeUndefined();
   });
 
-  it('names what an FS write cannot set', async () => {
+  it('sets a shifted white balance and the D-Range Priority in an FS slot', async () => {
     const { service, library } = setup();
     const target = recipe(library, 'Mit Verschiebung', {
       whiteBalance: { mode: 'autoWhitePriority', shiftRed: 3, shiftBlue: -3 },
       dynamicRangePriority: 'strong',
     });
     const plan = await fsPlan(service, 0, target);
-    expect(plan.kept).toContain('dynamicRangePriority');
-    expect(plan.unsupported).toContain('whiteBalance.mode');
-    expect(plan.changes.map((change) => change.path)).not.toContain('dynamicRangePriority');
+    expect(plan).toMatchObject({ kept: [], unsupported: [] });
+    expect((await service.execute(plan)).ok).toBe(true);
+    const slots = await service.readFsSlots();
+    expect(slots.ok && slots.value[0]?.settings).toMatchObject({
+      whiteBalance: { mode: 'autoWhitePriority', shiftRed: 3, shiftBlue: -3 },
+      dynamicRangePriority: 'strong',
+    });
+  });
+
+  it('puts right what an app before 2027 wrote with a wrong color and a shift in the wrong place', async () => {
+    const { service, library, camera } = setup();
+    const target = recipe(library, 'Tageslicht', {
+      filmSimulation: 'classicChrome',
+      whiteBalance: { mode: 'daylight', shiftRed: 2, shiftBlue: -4 },
+    });
+    expect((await service.execute(await fsPlan(service, 0, target))).ok).toBe(true);
+    const file = await camera.readSettingsFile();
+    if (!file.ok) throw new Error(file.error.message);
+    // Color 0 as 7, the shift where auto keeps it, nothing where daylight does.
+    const old = [
+      { offset: 34752, value: 7 },
+      { offset: 34792, value: 7 },
+      { offset: 34798, value: 13 },
+      { offset: 34876, value: 9 },
+      { offset: 34882, value: 9 },
+    ];
+    await camera.restoreSettingsFile(applyEdits(file.value, old, map.checksum.offset));
+
+    const plan = await fsPlan(service, 0, target);
+    expect(plan.changes.map((change) => change.path).sort()).toEqual([
+      'color',
+      'whiteBalance.shiftBlue',
+      'whiteBalance.shiftRed',
+    ]);
+    expect((await service.execute(plan)).ok).toBe(true);
+    expect((await fsPlan(service, 0, target)).changes).toEqual([]);
   });
 
   it('restores the backup by itself when the read-back differs', async () => {

@@ -94,7 +94,7 @@ extension CLI {
             throw UsageError("Der Offset von \(key) ist unbestätigt. Erst per diff bestätigen, oder bewusst --force")
         }
 
-        let edits = try map.edits(slot: slot, key: key, value: value)
+        let edits = try map.edits(slot: slot, key: key, value: value, in: file)
         let patched = try SettingsFile.applying(edits, to: file, checksumOffset: map.checksum.offset)
         try Files.write(patched, to: URL(fileURLWithPath: outPath))
 
