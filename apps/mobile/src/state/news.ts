@@ -33,3 +33,9 @@ export async function lookForVersion(): Promise<void> {
   await showNews();
   await news.lookByItself();
 }
+
+/** A test build finds what its camera has at the first look since it was opened, and something newer at the second. */
+export async function rehearseNews(): Promise<void> {
+  await news.look();
+  await news.look();
+}

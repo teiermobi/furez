@@ -57,7 +57,9 @@ describe('the photos', () => {
   it('open when Bluetooth was switched on in the meantime', () => {
     const visit = after(came, { is: 'failed', kind: 'BLUETOOTH_OFF' });
     expect(errand(visit, closed)).toBeUndefined();
-    expect(errand(nextVisit(visit, { is: 'front', away: 0 }), closed)).toBe('open');
+    expect(errand(nextVisit(visit, { is: 'heard' }), closed)).toBe('open');
+    // Nothing is opened for that reason when something else was wrong.
+    expect(errand(after(came, { is: 'ended' }, { is: 'heard' }), closed)).toBeUndefined();
   });
 
   it('go on after a moment in another app, and not the next day', () => {

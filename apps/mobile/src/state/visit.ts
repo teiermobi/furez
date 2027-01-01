@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { errand, LEFT_MS, nextVisit, NOBODY, type Visit, type VisitEvent } from '../core/visit';
 import { useCamera } from './camera';
 import { useApp } from './library';
+import { useLink } from './link';
 import { closePhotos, openPhotos, usePhotos } from './photos';
 import { usePlace } from './place';
 
@@ -64,6 +65,10 @@ export function followVisits(): () => void {
       } else act();
     }),
     useCamera.subscribe(act),
+    // It can only be called or found to be silent when Bluetooth is on.
+    useLink.subscribe(({ phase }) => {
+      if (visit().forBluetooth && ['calling', 'silent', 'here'].includes(phase)) happened({ is: 'heard' });
+    }),
     useApp.subscribe((now, before) => {
       if (now.preferences.paired !== before.preferences.paired) act();
     }),

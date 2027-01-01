@@ -132,7 +132,7 @@ export const de = {
   },
   photos: {
     title: 'Fotos ohne Kabel',
-    text: 'FUREZ weckt die Kamera über Bluetooth und holt die Bilder über ihr WLAN. Solange ist das Telefon im WLAN der Kamera. Nach dem Trennen kehrt es in dein WLAN zurück.',
+    text: 'FUREZ weckt die Kamera über Bluetooth und holt die Bilder über ihr WLAN. Solange ist das Telefon im WLAN der Kamera. Danach kehrt es in dein WLAN zurück.',
     before:
       'Zieh das USB-Kabel ab, schalte die Kamera ein und tippe den Auslöser an, bis das Livebild zu sehen ist. Auf der Karte wird nichts gelöscht oder geändert.',
     connect: 'Verbinden',
@@ -151,6 +151,7 @@ export const de = {
     },
     asks: 'Solange du hier bist, ist das Telefon im WLAN der Kamera. iOS fragt dich vorher: Tippe auf „Verbinden“.',
     away: 'Die Fotos kommen dann von selbst.',
+    offTheAir: 'Schalte es im Kontrollzentrum ein. Die Fotos kommen dann von selbst.',
     confirmTitle: 'Drücke MENU/OK an der Kamera',
     confirm: 'Die Kamera fragt, ob dieses Telefon ihre Fotos sehen darf. Bestätige es dort.',
     settings: 'Einstellungen öffnen',
@@ -214,7 +215,7 @@ export const de = {
     unasked: 'FUREZ braucht Bluetooth',
     unaskedText: 'iOS fragt dich gleich danach. Tippe auf „Erlauben“.',
     refused: 'Kopple die Kamera neu',
-    forgotten: 'Dieses Telefon kennt die Kamera nicht mehr.',
+    forgotten: 'Kamera und Telefon kennen sich nicht mehr.',
     away: 'Die Kamera ist getrennt',
     awayText: 'FUREZ lässt sie in Ruhe, bis du sie wieder verbindest.',
     connect: 'Verbinden',

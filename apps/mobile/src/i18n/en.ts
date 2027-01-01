@@ -165,7 +165,7 @@ export const en: Strings = {
   },
   photos: {
     title: 'Photos without a cable',
-    text: 'FUREZ wakes the camera over Bluetooth and fetches the pictures over the camera’s own Wi-Fi. During that time the phone is on the camera’s Wi-Fi. After disconnecting, it returns to yours.',
+    text: 'FUREZ wakes the camera over Bluetooth and fetches the pictures over the camera’s own Wi-Fi. During that time the phone is on the camera’s Wi-Fi. Afterwards it returns to yours.',
     before:
       'Unplug the USB cable, switch the camera on and half-press the shutter button until the live view is there. Nothing on the card is deleted or changed.',
     connect: 'Connect',
@@ -184,6 +184,7 @@ export const en: Strings = {
     },
     asks: 'While you are here, the phone is on the camera’s Wi-Fi. iOS asks you first: tap “Join”.',
     away: 'The photos then come by themselves.',
+    offTheAir: 'Switch it on in Control Centre. The photos then come by themselves.',
     confirmTitle: 'Press MENU/OK on the camera',
     confirm: 'The camera asks whether this phone may see its photos. Confirm it there.',
     settings: 'Open settings',
@@ -245,7 +246,7 @@ export const en: Strings = {
     unasked: 'FUREZ needs Bluetooth',
     unaskedText: 'iOS is about to ask you for it. Tap “Allow”.',
     refused: 'Pair the camera again',
-    forgotten: 'This phone doesn’t know the camera any more.',
+    forgotten: 'Camera and phone don’t know each other any more.',
     away: 'The camera is disconnected',
     awayText: 'FUREZ leaves it alone until you connect it again.',
     connect: 'Connect',

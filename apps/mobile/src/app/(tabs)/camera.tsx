@@ -16,10 +16,10 @@ import {
   connect,
   disconnect,
   forgetError,
+  giveUpErrand,
+  goOnErrand,
   guide,
   leave,
-  meet,
-  readSlots,
   recover,
   search,
   seek,
@@ -40,6 +40,7 @@ import { Screen } from '../../ui/Screen';
 import { TransferSteps, WorkingLine } from '../../ui/Steps';
 import { COLOR, FADE_MS, MARGIN, useAccent, LARGEST_DIAL_TEXT } from '../../ui/theme';
 import { Txt } from '../../ui/Txt';
+import { TapShutter } from '../../ui/Waiting';
 
 const AWAKE = 'camera';
 /** What is lit on the pages of the guide. */
@@ -69,20 +70,24 @@ export default function CameraPlace() {
     photos: usePhotos((state) => state.fetching !== undefined),
   });
   const isHere = usePlace(({ place }) => place === 'camera');
-  const errand = cameraErrand({
+  const next = cameraErrand({
     overview,
     interrupted: interrupted !== undefined,
     work,
     failed: error !== undefined,
     read: slots !== undefined,
   });
+  // One after the other.
+  const errand = state.byItself ? undefined : next;
 
   useEffect(() => {
-    if (!isHere) return;
-    if (errand === 'meet') void meet();
-    else if (errand === 'compare') void compare();
-    else if (errand === 'read') void readSlots();
+    if (isHere && errand) void goOnErrand(errand);
   }, [isHere, errand]);
+  // The camera has a menu open. It is asked again and again, but nobody has to wait for that here.
+  const waits = state.waiting && state.byItself;
+  useEffect(() => {
+    if (!isHere && waits) void giveUpErrand();
+  }, [isHere, waits]);
   const connected = overview?.state.camera != null;
   useEffect(() => {
     if (!isHere) {
@@ -102,8 +107,8 @@ export default function CameraPlace() {
   }, [work]);
 
   return (
-    <Animated.View key={page} entering={FadeIn.duration(FADE_MS)} style={styles.page}>
-      <Page page={page} />
+    <Animated.View key={waits ? 'waits' : page} entering={FadeIn.duration(FADE_MS)} style={styles.page}>
+      {waits ? <TapShutter /> : <Page page={page} />}
     </Animated.View>
   );
 }
@@ -396,6 +401,8 @@ function Absent({ again = false, more }: { again?: boolean; more?: ReactNode }) 
   const said = cameraSign({ paired: true, phase, connected, photos: false, letGo }) ?? 'calling';
   // Somebody has just switched it off themselves: they need not wait until that is found out.
   const sign: CameraSign = again && said === 'calling' ? 'silent' : said;
+  // Nobody has paired anything just now.
+  const reason = problem ? cameraErrorText(problem, t) : t.errors.PAIRING_FAILED;
   const unasked = sign === 'notAllowed' && bluetoothPermission() === 'unasked';
   const pairAgain = (kind: 'main' | 'quiet') => (
     <Button
@@ -460,7 +467,7 @@ function Absent({ again = false, more }: { again?: boolean; more?: ReactNode }) 
         return page(
           c.refused,
           'bluetooth',
-          <Text>{problem ? cameraErrorText(problem, t) : c.forgotten}</Text>,
+          <Text>{reason === t.errors.PAIRING_FAILED ? c.forgotten : reason}</Text>,
           <>
             {pairAgain('main')}
             {problem && <Button kind="quiet" label={t.common.again} onPress={wantBack} />}

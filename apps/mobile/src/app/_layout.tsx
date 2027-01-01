@@ -9,12 +9,12 @@ import { FrameLog, MEASURING } from '../look/FrameLog';
 import { useDrawn } from '../look/LookPhoto';
 import { getReady } from '../look/photos';
 import { CAN_SIMULATE } from '../camera/backend';
-import { rehearsed } from '../camera/rehearsal';
+import { hasNews, rehearsed } from '../camera/rehearsal';
 import { takeCamera } from '../state/camera';
 import { lookForNews } from '../state/collection';
 import { followLanguage, prefer, start, useApp } from '../state/library';
 import { seen } from '../state/link';
-import { lookForVersion } from '../state/news';
+import { lookForVersion, rehearseNews } from '../state/news';
 import { usePhotos } from '../state/photos';
 import { goneTo } from '../state/place';
 import { followVisits, visitSeen } from '../state/visit';
@@ -45,7 +45,7 @@ export default function Root() {
       .then(() => {
         setReady(true);
         void lookForNews();
-        void lookForVersion();
+        void lookForVersion().then(() => (CAN_SIMULATE && hasNews() ? rehearseNews() : undefined));
         return takeCamera(useApp.getState().preferences.simulated);
       });
     const stop = followVisits();
@@ -59,8 +59,10 @@ export default function Root() {
         visitSeen(false);
       }
       if (state !== 'active') return;
-      if (away) seen(true);
-      visitSeen(true);
+      if (away) {
+        seen(true);
+        visitSeen(true);
+      }
       away = false;
       followLanguage();
       // In the camera's Wi-Fi there is no internet, and nothing shall come between its photos.

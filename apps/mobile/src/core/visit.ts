@@ -22,7 +22,9 @@ export type VisitEvent =
   | { is: 'lost' }
   /** The way did not open. */
   | { is: 'failed'; kind: string }
-  /** The app is in front again, after so many milliseconds. A message of iOS over the app counts as well, with 0. */
+  /** Bluetooth is on. */
+  | { is: 'heard' }
+  /** The app is in front again, after so many milliseconds. */
   | { is: 'front'; away: number };
 
 /** Whoever looks for something on another page and comes back finds the photos as they were. */
@@ -49,9 +51,10 @@ export function nextVisit(visit: Visit, event: VisitEvent): Visit {
       return visit;
     case 'failed':
       return { ...visit, wished: false, forBluetooth: event.kind === 'BLUETOOTH_OFF' };
-    case 'front':
-      if (event.away > LONG_AWAY_MS) return { ...visit, wished: false, forBluetooth: false };
+    case 'heard':
       return visit.forBluetooth ? { ...visit, wished: true, forBluetooth: false } : visit;
+    case 'front':
+      return event.away > LONG_AWAY_MS ? { ...visit, wished: false, forBluetooth: false } : visit;
   }
 }
 
