@@ -109,7 +109,8 @@ public final class BluetoothCentral: NSObject, BluetoothRadio {
 extension BluetoothCentral: CBCentralManagerDelegate {
     #if os(iOS)
     public nonisolated func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
-        let peripherals = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral] ?? []
+        // Handed over and used on the main thread, like everything here.
+        nonisolated(unsafe) let peripherals = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral] ?? []
         MainActor.assumeIsolated {
             for peripheral in peripherals where links[peripheral.identifier] == nil {
                 let link = BluetoothLink(central: central, peripheral: peripheral, heard: heard)
