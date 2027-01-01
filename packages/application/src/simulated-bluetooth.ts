@@ -32,7 +32,7 @@ const NUMBER = { start: 0x34, end: 0x54 };
 /** A byte the body changes by itself, as real ones do. */
 const LIVE_OFFSET = 0x6e8;
 const FINDING_ID = 'sim-0001';
-/** So many steps a call takes to be answered, or to be taken for unanswered. */
+/** So many steps a search takes, and a call until it is answered or taken for unanswered. */
 const CALL_STEPS = 12;
 /** In so many steps a part of an update travels. */
 const OFFER_STEPS = 8;
@@ -68,7 +68,7 @@ export class SimulatedBluetooth implements BluetoothPort {
   }
 
   async scan(): Promise<Result<BluetoothFinding[], CameraError>> {
-    await this.wait(4);
+    await this.wait(CALL_STEPS);
     if (this.faults.power) return err(cameraError('BLUETOOTH_OFF', 'Bluetooth ist am Mac ausgeschaltet.'));
     if (this.asleep) return ok([]);
     return ok([{ id: FINDING_ID, model: this.camera.model, signal: -48 }]);

@@ -1,7 +1,7 @@
 import { useKeepAwake } from 'expo-keep-awake';
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
-import { Linking, StyleSheet } from 'react-native';
+import { Linking, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import type { PhotoStage } from '../../camera/photo-source';
 import { photoProblemText } from '../../core/errors';
@@ -91,22 +91,34 @@ function Closed({ trial, paired, available }: { trial: boolean; paired: boolean;
         <Text>{trial ? p.afterTrial : p.first}</Text>
       </Screen>
     );
+  if (problem === 'BLUETOOTH_OFF')
+    return (
+      <Screen title={t.camera.offTheAir} picture={<CameraDrawing part="shutter" />}>
+        <Text>{p.offTheAir}</Text>
+      </Screen>
+    );
   return (
     <Screen
-      title={p.title}
+      title={problem === undefined ? p.title : t.camera.failed}
       picture={<CameraDrawing part="shutter" />}
       foot={
         <>
-          <Button label={p.connect} disabled={busy} onPress={againPhotos} />
-          {problem === 'NETWORK_DENIED' && (
+          <Button
+            label={problem === undefined ? p.connect : t.common.again}
+            disabled={busy}
+            onPress={againPhotos}
+          />
+          {(problem === 'NETWORK_DENIED' || problem === 'BLUETOOTH_DENIED') && (
             <Button kind="quiet" label={p.settings} onPress={() => void Linking.openSettings()} />
           )}
         </>
       }
     >
-      <Text>{p.text}</Text>
       {problem === undefined ? (
-        <Passage>{p.before}</Passage>
+        <>
+          <Text>{p.text}</Text>
+          <Passage>{p.before}</Passage>
+        </>
       ) : (
         <Passage warn>{photoProblemText(problem, t)}</Passage>
       )}
@@ -175,9 +187,11 @@ function OnTheWay() {
   const text = stages[stage] ?? p.stages.bluetooth;
   return (
     <Screen title={p.opening} picture={<CameraDrawing part="shutter" />} foot={<Stop />}>
-      <Animated.View key={text} entering={FadeIn.duration(FADE_MS)} accessibilityLiveRegion="polite">
-        <Text>{text}</Text>
-      </Animated.View>
+      <View style={styles.stage}>
+        <Animated.View key={text} entering={FadeIn.duration(FADE_MS)} accessibilityLiveRegion="polite">
+          <Text>{text}</Text>
+        </Animated.View>
+      </View>
       <Progress share={SHARES[stage] ?? SHARES.bluetooth ?? 0} label={text} />
       <Passage>{p.asks}</Passage>
     </Screen>
@@ -190,5 +204,7 @@ function Text({ children }: { children: ReactNode }) {
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
+  /** Room for two lines, so that nothing moves when the words change. */
+  stage: { minHeight: 64 },
   text: { paddingHorizontal: MARGIN, paddingBottom: 14 },
 });

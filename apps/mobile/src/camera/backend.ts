@@ -39,6 +39,7 @@ const WRITING_MS = 4000;
 const LATE_MS = 9000;
 /** So often the simulated camera is asked before its menu is closed. */
 const MENU_ASKS = 3;
+const LONG_MENU_ASKS = 10;
 
 /** The camera as the app uses it, with what belongs to it. The simulated one keeps nothing and shares nothing. */
 export interface Backend {
@@ -131,6 +132,7 @@ export async function simulatedCamera(deps: Deps): Promise<Backend> {
   } else {
     await passTrial(camera, folder, deps);
     bluetooth.know();
+    if (state === 'inMenu') bluetooth.faults.menuOpen = LONG_MENU_ASKS;
     if (state === 'off' || state === 'late') bluetooth.switchOff();
     if (state === 'late')
       setTimeout(() => {
@@ -148,6 +150,7 @@ export async function simulatedCamera(deps: Deps): Promise<Backend> {
       bluetooth.powerCycle();
     },
     switchOn: () => {
+      delete bluetooth.faults.power;
       bluetooth.switchOn();
     },
     pressOk: () => {

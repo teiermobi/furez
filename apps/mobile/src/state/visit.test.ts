@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Rehearsed } from '../camera/rehearsal';
 import { cameraErrand } from '../core/flow';
-import { compare, guide, meet, readSlots, seek, takeCamera, tryOut, useCamera } from './camera';
+import { disconnect, giveUpErrand, goOnErrand, guide, seek, takeCamera, tryOut, useCamera } from './camera';
 import { prefer, useApp } from './library';
 import { seen, useLink, wantBack } from './link';
 import { usePhotos } from './photos';
@@ -96,9 +96,7 @@ function cameraPage(): () => void {
       failed: error !== undefined,
       read: slots !== undefined,
     });
-    if (errand === 'meet') void meet();
-    else if (errand === 'compare') void compare();
-    else if (errand === 'read') void readSlots();
+    if (errand) void goOnErrand(errand);
   };
   const end = useCamera.subscribe(look);
   look();
@@ -151,6 +149,21 @@ describe('a camera this phone knows', () => {
     expect(camera().slots).toHaveLength(3);
   });
 
+  it('goes when it is sent away, without a word about it, and comes back when it is wanted', async () => {
+    await open('known');
+    await moment(3000);
+    const leave = cameraPage();
+    await moment(5000);
+    void disconnect();
+    await moment(10_000);
+    expect(isConnected()).toBe(false);
+    expect(camera()).toMatchObject({ error: undefined, work: undefined, slots: undefined });
+    wantBack();
+    await moment(10_000);
+    leave();
+    expect(camera().slots).toHaveLength(3);
+  });
+
   it('is waited for when it is off, and connects as soon as it is on', async () => {
     await open('off');
     await moment(3000);
@@ -160,6 +173,24 @@ describe('a camera this phone knows', () => {
     await moment(1000);
     expect(isConnected()).toBe(true);
     expect(camera().error).toBeUndefined();
+  });
+
+  it('is not asked any longer for its places when somebody goes elsewhere while it has a menu open', async () => {
+    await open('inMenu');
+    await moment(3000);
+    const leave = cameraPage();
+    await moment(6000);
+    expect(camera()).toMatchObject({ waiting: true, byItself: true, work: 'connect' });
+    leave();
+    void giveUpErrand();
+    await moment(5000);
+    expect(camera()).toMatchObject({ waiting: false, byItself: false, work: undefined, error: undefined });
+    expect(isConnected()).toBe(true);
+    // Back again, and the menu is closed in the meantime.
+    const again = cameraPage();
+    await moment(25_000);
+    again();
+    expect(camera().slots).toHaveLength(3);
   });
 
   it('says it when it does not know the phone any more, and tries again when somebody says so', async () => {
@@ -176,6 +207,17 @@ describe('a camera this phone knows', () => {
     await moment(3000);
     expect(useLink.getState().phase).toBe('bluetoothOff');
   });
+});
+
+it('opens the photos as soon as Bluetooth is on, when only that was missing', async () => {
+  await open('noBluetooth');
+  await moment(3000);
+  goneTo('/photos');
+  await moment(5000);
+  expect(usePhotos.getState()).toMatchObject({ stage: 'closed', problem: 'BLUETOOTH_OFF' });
+  camera().switchOn?.();
+  await moment(15_000);
+  expect(usePhotos.getState()).toMatchObject({ stage: 'open', problem: undefined });
 });
 
 describe('the photos on it', () => {
