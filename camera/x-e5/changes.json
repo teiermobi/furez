@@ -3,6 +3,32 @@
   "schemaVersion": 1,
   "versions": [
     {
+      "version": "1.2.5",
+      "changes": [
+        {
+          "title": { "de": "C1 bis C7 bearbeiten", "en": "Edit C1 to C7" },
+          "text": {
+            "de": "Im einfachen Menü stehen beim Bearbeiten von C1 bis C7 jetzt alle Werte des Rezepts, von der Filmsimulation bis zur Klarheit. Bisher kam dort wieder die kurze Liste mit FS1 bis FS3.",
+            "en": "In the simple menu, editing C1 to C7 now shows every value of the recipe, from the film simulation to the clarity. Until now the short list with FS1 to FS3 came up there again."
+          }
+        },
+        {
+          "title": { "de": "Kein leeres Menü mehr nach C1 bis C7", "en": "No empty menu after C1 to C7" },
+          "text": {
+            "de": "Wer beim Bearbeiten über die letzte Zeile hinaus weiterging, landete auf einer leeren Startseite. Die Einstellungen eines Platzes enden jetzt mit Foto.",
+            "en": "Going on past the last row while editing led to an empty start page. The settings of a place now end with Photo."
+          }
+        },
+        {
+          "title": { "de": "Ruhiger Weißabgleich", "en": "A calmer white balance" },
+          "text": {
+            "de": "Am unteren Rand standen noch zwei alte Tastenzeichen. Jetzt steht dort nur, wohin OK führt.",
+            "en": "Two old key signs were left at the lower edge. Now it only says where OK leads to."
+          }
+        }
+      ]
+    },
+    {
       "version": "1.2.4",
       "changes": [
         {
