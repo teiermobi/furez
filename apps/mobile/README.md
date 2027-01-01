@@ -45,13 +45,13 @@ code is the same for Android, where the way to the camera is still missing.
 > Tried on 31 December 2026: a new interface, sent over Bluetooth and installed with MENU/OK on the camera. It runs once
 > the camera has been switched off and on.
 >
-> Tried on 1 January 2027: the camera connects by itself, the photos open without a button, and the first new photo came by
-> itself, 24.2 MB. In the same test the connection to the photos broke off again and again. What is done about that since
-> then, the message in the background and several photos in a row have only been tried with the simulated camera so far. How
-> the camera hands new photos out was read from the firmware of the X-E5 1.12.
+> Tried on 1 January 2027: the camera connects by itself, the photos open without a button, and new photos come by
+> themselves, the first one with 24.2 MB. In the first test the connection to the photos broke off again and again. The app
+> then learned to stay with the camera, and the next test went well. How the camera hands new photos out was read from the
+> firmware of the X-E5 1.12.
 >
-> C1 to C7 have been compared with Fujifilm's firmware in an emulator, value by value and in both directions, and not been
-> written on a camera yet.
+> C1 to C7 have been compared with Fujifilm's firmware in an emulator, value by value and in both directions. On 1 January
+> 2027 a recipe went to such a place of a real camera.
 >
 > With every new camera the app goes through a trial first: it saves all settings, sends them back unchanged, asks you to
 > switch the camera off and on, and compares. Only then does it write recipes. It works with the X-E5 and firmware 1.12

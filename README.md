@@ -116,13 +116,13 @@ developer certificate.
 - **Connected by itself:** once paired, the camera connects as soon as the app is open and the camera is on. This works
   with a real iPhone and a real X-E5.
 - **To the camera over Bluetooth:** into FS1 to FS3 and C1 to C7, after a trial that changes nothing. FS1 to FS3 work with
-  a real iPhone and a real X-E5. For C1 to C7 the values have been compared with Fujifilm's firmware in an emulator, not
-  on a camera yet.
+  a real iPhone and a real X-E5. For C1 to C7 every value has been compared with Fujifilm's firmware in an emulator, and a
+  recipe has been sent to a real one.
 - **Photos without a cable:** see what is on the card, save pictures to Photos or share them with other apps, as JPEG or
   RAW. This works with a real iPhone and a real X-E5: a RAW file of 48.6 MB arrived in 7.8 seconds.
 - **New photos come by themselves,** if you switch that on: you press the shutter, and a moment later the photo is in
-  Photos. With the app in the background, a message brings it with one tap. This is new: on 1 January 2027 the first photo
-  arrived from a real X-E5, and the rest has only been tried with a simulated camera so far.
+  Photos. With the app in the background, a message brings it with one tap. This is new, and works with a real iPhone and a
+  real X-E5 since 1 January 2027.
 - **A new interface for the camera, without a card:** a dot says that there is one, the page behind it tells what is new,
   and one tap brings it over by Bluetooth, once version 1.2 of the interface is on the camera. This works with a real
   iPhone and a real X-E5.

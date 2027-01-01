@@ -154,7 +154,8 @@ That was version 1.0, with the loader from before [`17a70e7c`],
 which read FAT32 only. The present one also reads exFAT, the format of cards
 larger than 32 GB. With it the interface starts in the emulator from a FAT32 and
 from a 128 GB exFAT card. On the camera it has read a FAT32 card, the one that
-installed version 1.1.6.
+installed version 1.1.6, and on a second X-E5 a 128 GB exFAT card
+([reported](https://github.com/openfugaku/openfugaku-tools/issues/1526) on 2026-12-31).
 
 This card needs the installed firmware to be intact. In the emulator it did not
 start with the firmware's setup stage erased from flash, the 1 GB card did.
@@ -373,6 +374,7 @@ One X-E5 with factory 1.12 firmware:
   recipe of the place there. Two faults nearby that only the emulator showed are
   corrected with it: the empty start page behind the last row of a place, and the old
   key signs below the white balance.
+- **2027-01-01, version 1.2.5, installed over Bluetooth:** the owner found no fault in it.
 
 Version 1.0 differed from [`8be307d0`] only in the version number on the splash
 screen. Version 1.1.1 also corrects two faults of version 1.1 that only the
