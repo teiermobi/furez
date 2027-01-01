@@ -138,14 +138,15 @@ export function recipeLayout(
   const [pad, gap] = small ? [4, 6] : [6, 8];
   const film = Math.round((small ? 41 : 44) * grown + (small ? 7 : 12));
   const cell = Math.round((small ? 39 : 41) * grown + (small ? 7 : 11));
-  const levels = Math.round((small ? 110 : 148) + 42 * grown);
+  const levels = Math.round((small ? 106 : 148) + 42 * grown);
   const height = 2 * pad + film + (WORDS / columns) * cell + gap + levels;
   const bottom = button - (small ? 8 : 14);
   // The photo takes what the name and the settings leave, so that nothing has to scroll. It never gets wider than a photo
   // of the camera, and never so low that it says nothing any more.
   const over = small ? 4 : 10;
   const name = over + TITLE + (small ? 4 : 8);
-  const left = bottom - height - name - top;
+  // The button keeps the same distance on a small phone, where a single setting needs these points for itself.
+  const left = bottom - (small ? 5 : 0) - height - name - top;
   const seen = top + Math.round(Math.min((photo.width * 2) / 3, Math.max(window.height * 0.17, left)));
   return {
     small,

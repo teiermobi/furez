@@ -15,6 +15,6 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: COLOR.line,
-    backgroundColor: COLOR.raised,
+    backgroundColor: COLOR.surface,
   },
 });

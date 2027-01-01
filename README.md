@@ -102,12 +102,13 @@ developer certificate.
 
 ## On the iPhone
 
-<img src="docs/images/phone.png" width="100%" alt="Three iPhones: the recipes over an evening photo, with the switch between photo and list; a recipe with all of its settings on one page; and the photos on the card, sorted by day">
+<img src="docs/images/phone.png" width="100%" alt="Three iPhones: an evening photo half in one recipe and half in the next, with all recipes in a row below it; a recipe with its film, its colours and every setting on one page; and the photos on the card, sorted by day">
 
-- **Your recipes over a photo, or as a list:** one swipe is one recipe, and the photo behind it shows what it does. Swipe
-  to the side to see it in another light, at night or indoors, or on a photo of your own. One tap turns it into a list.
-- **Everything in sight, one thing at a time:** a recipe shows all of its settings on one page. A tap opens one of them,
-  with large buttons and a scale, and the photo goes along. Take recipes from the collection, paste them from a text, or
+- **Wipe through your recipes:** the finger brings the next recipe across the photo, so that you see both next to each
+  other on the way. One swipe is one recipe. A tap shows them in another light, at night or indoors, or on a photo of your
+  own, and another one turns the page into a list.
+- **Everything in sight, one thing at a time:** a recipe shows its film, its colours and all of its settings on one
+  page. A tap opens one of them, with large buttons and a scale, and the photo goes along. Take recipes from the collection, paste them from a text, or
   receive them from the Mac by AirDrop.
 - **To the camera over Bluetooth:** into FS1 to FS3, after a trial that changes nothing. The way there
   works with a real iPhone and a real X-E5: connecting, reading and transferring.

@@ -12,6 +12,8 @@ export const COLOR = {
   line: '#35312a',
   lineStrong: '#5a554d',
   raised: '#100f0d',
+  /** What belongs together lies on it, as on the system's bar. */
+  surface: '#151412',
   /** What is chosen on a surface. */
   pill: '#2a2722',
   warn: '#e8825c',

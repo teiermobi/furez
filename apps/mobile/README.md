@@ -9,8 +9,9 @@ code is the same for Android, where the way to the camera is still missing.
 - **Another light** with a tap on the small photo in the corner, or with a swipe to the side on the page of a recipe:
   street, portrait, landscape, evening, night, indoors and a photo of your own. One fades into the next, and the recipe
   stays.
-- **Everything in sight, one thing at a time:** a recipe shows all of its settings on one page, and what it changes stands
-  out from what it leaves alone. A tap on one of them, and the page is about that one: two buttons and a scale, a few
+- **Everything in sight, one thing at a time:** a recipe shows all of its settings on one page: the film with six colours
+  as it draws them, every word, and every number on a scale of its own. What it changes stands out from what it leaves
+  alone. A tap on one of them, and the page is about that one: two buttons and a scale, a few
   words, or a point between four colours. The photo goes along, nothing runs on once the finger has left, every step can
   be undone, and holding the photo shows it without the recipe.
 - **The collection:** the recipes of [`recipes`](../../recipes), to look at large and to take along with one tap. They come
