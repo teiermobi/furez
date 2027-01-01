@@ -68,6 +68,8 @@ step-by-step instructions in English and German. Please read
 - **To the camera:** over USB or Bluetooth into FS1 to FS3 and C1 to C7, with their
   names. The app saves all settings of the camera first, reads back what it wrote, and puts
   the old state back if something does not match.
+  **Recipes that an app from 2026 put on FS1 to FS3 have to be sent once more:** color
+  and white balance shift arrived wrong there.
 - **Backups:** every earlier state of the camera's settings, ready to restore.
 - **Photos:** look at the pictures on the card and copy them to the Mac, over the
   cable, without one or from a card reader. The app never deletes or changes
