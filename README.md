@@ -108,12 +108,19 @@ developer certificate.
   other on the way. One swipe is one recipe. A tap shows them in another light, at night or indoors, or on a photo of your
   own, and another one turns the page into a list.
 - **Everything in sight, one thing at a time:** a recipe shows its film, its colours and all of its settings on one
-  page. A tap opens one of them, with large buttons and a scale, and the photo goes along. Take recipes from the collection, paste them from a text, or
-  receive them from the Mac by AirDrop.
-- **To the camera over Bluetooth:** into FS1 to FS3, after a trial that changes nothing. The way there
-  works with a real iPhone and a real X-E5: connecting, reading and transferring.
+  page. A tap opens one of them, with large buttons and a scale, and the photo goes along.
+- **More recipes, one tap away:** the collection stands right beside your own. You can also paste a recipe from a text, or
+  receive one from the Mac by AirDrop.
+- **Connected by itself:** once paired, the camera connects as soon as the app is open and the camera is on. This has only
+  been tried with a simulated camera so far.
+- **To the camera over Bluetooth:** into FS1 to FS3 and C1 to C7, after a trial that changes nothing. FS1 to FS3 work with
+  a real iPhone and a real X-E5. For C1 to C7 the values have been compared with Fujifilm's firmware in an emulator, not
+  on a camera yet.
 - **Photos without a cable:** see what is on the card, save pictures to Photos or share them with other apps, as JPEG or
   RAW. This works with a real iPhone and a real X-E5: a RAW file of 48.6 MB arrived in 7.8 seconds.
+- **New photos come by themselves,** if you switch that on: you press the shutter, and a moment later the photo is in
+  Photos. With the app in the background, a message brings it with one tap. This has only been tried with a simulated
+  camera so far.
 - **A new interface for the camera, without a card:** a dot says that there is one, the page behind it tells what is new,
   and one tap brings it over by Bluetooth, once version 1.2 of the interface is on the camera. This works with a real
   iPhone and a real X-E5.

@@ -14,8 +14,8 @@ code is the same for Android, where the way to the camera is still missing.
   alone. A tap on one of them, and the page is about that one: two buttons and a scale, a few
   words, or a point between four colours. The photo goes along, nothing runs on once the finger has left, every step can
   be undone, and holding the photo shows it without the recipe.
-- **The collection:** the recipes of [`recipes`](../../recipes), to look at large and to take along with one tap. They come
-  with the app and work offline; once a day it looks for new ones and marks them until you have seen them.
+- **The collection:** the recipes of [`recipes`](../../recipes), to look at large and to take along with one tap. It stands
+  beside your own recipes on the first page. The recipes come with the app and work offline; once a day it looks for new ones and marks them until you have seen them.
 - **Sharing** as text or as the same `.fujirecipe` files the Mac app writes, so one arrives by AirDrop.
 - **Connected by itself:** once paired, the camera is connected as long as the app is open, and as soon as you switch it
   on. The first page says so. After 20 seconds in another app it is free again, for the Mac or the Fujifilm app.
@@ -46,6 +46,9 @@ code is the same for Android, where the way to the camera is still missing.
 >
 > Only tried with the simulated camera so far: that the camera connects by itself, that the photos open without a button,
 > and that new photos come by themselves. How the camera hands them out was read from the firmware of the X-E5 1.12.
+>
+> C1 to C7 have been compared with Fujifilm's firmware in an emulator, value by value and in both directions, and not been
+> written on a camera yet.
 >
 > With every new camera the app goes through a trial first: it saves all settings, sends them back unchanged, asks you to
 > switch the camera off and on, and compares. Only then does it write recipes. It works with the X-E5 and firmware 1.12
