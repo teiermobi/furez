@@ -64,3 +64,30 @@ export declare class CameraPhotos extends NativeModule<{
 }
 
 export const cameraPhotos = requireOptionalNativeModule<CameraPhotos>('CameraPhotos');
+
+/**
+ * ios/CameraArrivalsModule.swift. New pictures that the camera hands out by itself. What the camera is told outlives the
+ * app: every connection tells it again, or takes it back.
+ */
+export declare class CameraArrivals extends NativeModule<{
+  report: (event: { waiting: boolean }) => void;
+  stage: (event: { stage: string }) => void;
+  progress: (event: { at: number; count: number; received: number; size: number }) => void;
+  /** A picture has come: a copy for the screen, and whether the Photos app has taken the picture itself. */
+  arrived: (event: { picture?: string | null; kept: boolean }) => void;
+}> {
+  state(): Promise<{ wanted: boolean; waiting: boolean; messages: boolean }>;
+  /** iOS asks for the Photos app and for messages. Without the latter it is still a yes. */
+  allow(): Promise<LinkAnswer<boolean>>;
+  want(): Promise<void>;
+  unwant(): Promise<void>;
+  /** What stands in the message when a picture waits and nobody looks at the app. */
+  say(title: string, text: string): void;
+  /** Brings all that wait. Answers how many came. */
+  fetch(): Promise<LinkAnswer<number>>;
+  /** The picture on its way still comes, the others wait. */
+  enough(): Promise<void>;
+  announce(): Promise<void>;
+}
+
+export const cameraArrivals = requireOptionalNativeModule<CameraArrivals>('CameraArrivals');
