@@ -23,7 +23,8 @@ code is the same for Android, where the way to the camera is still missing.
   after.
 - **The photos on the camera** without a cable: go to their page, and the app wakes the camera over Bluetooth, joins its
   Wi-Fi and shows what is on the card. iOS asks you before it joins. If the camera is off, the app says so and goes on
-  once it is on. After 20 seconds elsewhere in the app the phone is back in your own Wi-Fi. Save pictures to Photos or
+  once it is on. After 90 seconds elsewhere in the app the phone is back in your own Wi-Fi, on the page of the camera at
+  once. If the connection breaks off, the list stays, and the app goes on where it was. Save pictures to Photos or
   share them with any app, as JPEG, as RAW or both. Nothing on the card is ever deleted or changed.
 - **New photos come by themselves**, if you switch that on in the settings: you press the shutter, and a moment later the
   photo is in Photos. The camera opens its Wi-Fi after every photo for that, and the iPhone joins it, takes what waits and
@@ -44,8 +45,10 @@ code is the same for Android, where the way to the camera is still missing.
 > Tried on 31 December 2026: a new interface, sent over Bluetooth and installed with MENU/OK on the camera. It runs once
 > the camera has been switched off and on.
 >
-> Only tried with the simulated camera so far: that the camera connects by itself, that the photos open without a button,
-> and that new photos come by themselves. How the camera hands them out was read from the firmware of the X-E5 1.12.
+> Tried on 1 January 2027: the camera connects by itself, the photos open without a button, and the first new photo came by
+> itself, 24.2 MB. In the same test the connection to the photos broke off again and again. What is done about that since
+> then, the message in the background and several photos in a row have only been tried with the simulated camera so far. How
+> the camera hands new photos out was read from the firmware of the X-E5 1.12.
 >
 > C1 to C7 have been compared with Fujifilm's firmware in an emulator, value by value and in both directions, and not been
 > written on a camera yet.
