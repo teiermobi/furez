@@ -2,7 +2,7 @@ import ExpoModulesCore
 import UIKit
 
 public final class DialTouchModule: Module {
-  /// One generator for the whole app, kept ready while a finger is on the dial: making a new one for every name costs
+  /// One generator for the whole app, kept ready while a finger is on the photo: making a new one for every name costs
   /// the main thread time in the very frames that should be smooth.
   private lazy var generator = UISelectionFeedbackGenerator()
   /// For the one place on a scale that means something: where nothing is changed.

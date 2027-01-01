@@ -3,11 +3,12 @@
 Film recipes for the Fujifilm X-E5, written on the phone and carried to the camera over Bluetooth. iPhone first; the
 code is the same for Android, where the way to the camera is still missing.
 
-- **Recipes, over a photo or as a list:** on a dial like the one of the camera one swipe is one recipe, however hard it
-  is, and the photo shows what it does. A switch at the bottom turns the page into a list of all recipes and back, and the
-  app remembers which one you like.
-- **Another light** with a swipe to the side: street, portrait, landscape, evening, night, indoors and a photo of your
-  own. One fades into the next under the finger, and the recipe stays.
+- **All recipes on one photo:** a finger that goes across it brings in the next recipe, with an edge between the two
+  looks that follows the finger. One swipe is one recipe, however hard it is. Below it all recipes stand in a row, each on
+  the same photo, and a tap leads to any of them. A sign at the top turns the page into a list and back.
+- **Another light** with a tap on the small photo in the corner, or with a swipe to the side on the page of a recipe:
+  street, portrait, landscape, evening, night, indoors and a photo of your own. One fades into the next, and the recipe
+  stays.
 - **Everything in sight, one thing at a time:** a recipe shows all of its settings on one page, and what it changes stands
   out from what it leaves alone. A tap on one of them, and the page is about that one: two buttons and a scale, a few
   words, or a point between four colours. The photo goes along, nothing runs on once the finger has left, every step can
@@ -112,14 +113,14 @@ The pictures for the README come from `ONLY=testPictures`.
 | Folder                | Content                                                                       |
 | --------------------- | ----------------------------------------------------------------------------- |
 | `src/app`             | The pages (Expo Router)                                                       |
-| `src/ui`              | The dial, the scale, rows, glass buttons, the drawing of the camera           |
+| `src/ui`              | The photo with its recipes, the scale, rows, the drawing of the camera        |
 | `src/look`            | The preview: one shader for all recipes, on the graphics chip                 |
 | `src/core`            | Everything without a screen: where a flick ends, what a scale finds, files    |
 | `src/state`           | What the pages share; `link.ts` keeps the camera, `visit.ts` opens its photos |
 | `src/camera`          | The way to the camera, the real one and the simulated one                     |
 | `src/i18n`            | Every text, German and English                                                |
 | `modules/camera-link` | Bluetooth and the camera's photos, through the Swift package the Mac app uses |
-| `modules/dial-touch`  | What a finger feels on the dial and on a scale, and the soft edges of lists   |
+| `modules/dial-touch`  | What a finger feels on a photo and on a scale, and the soft edges of lists    |
 
 Recipes, formats and the safety of a transfer come from [`packages`](../../packages), unchanged. Why the app is built this
 way is in [decision 3](../../docs/adr/0003-the-phone-app.md).

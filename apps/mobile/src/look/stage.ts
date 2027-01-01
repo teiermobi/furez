@@ -17,7 +17,7 @@ import { PHOTO_IDS, type PhotoId } from '../core/stores';
 import { prefer, useApp } from '../state/library';
 import { EDGE } from '../ui/BackEdge';
 
-/** The scenes behind one page, and which of them is seen. The dial and every recipe share the chosen one. */
+/** The scenes behind one page, and which of them is seen. The first page and every recipe share the chosen one. */
 export interface Stage {
   ids: readonly PhotoId[];
   centre: SharedValue<number>;

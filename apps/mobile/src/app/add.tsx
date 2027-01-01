@@ -59,7 +59,7 @@ export default function Add() {
     const [only, ...others] = incoming?.preview.recipes ?? [];
     if (!only) return;
     await add([only, ...others]);
-    // One recipe opens, as a new one does. Of several the dial shows the first.
+    // One recipe opens, as a new one does. Of several the photo shows the first.
     if (others.length === 0) router.replace(`/recipe/${only.id}`);
     else router.dismissTo('/');
   };

@@ -256,7 +256,7 @@ const preferencesSchema = z.object({
   photo: z.enum(PHOTO_IDS).catch('landscape'),
   /** File name of the person's own preview photo, in the app's storage. */
   ownPhoto: z.string().nullable().catch(null),
-  /** The recipe the dial stood on. */
+  /** The recipe that was seen last. */
   lastRecipe: z.string().nullable().catch(null),
   /** The camera has taken this phone in. From then on switching it on is enough. */
   paired: z.boolean().catch(false),

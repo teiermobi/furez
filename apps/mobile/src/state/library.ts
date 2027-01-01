@@ -103,7 +103,7 @@ export async function keep(recipe: Recipe): Promise<void> {
 
 export async function add(recipes: readonly Recipe[]): Promise<void> {
   const now = Date.now();
-  // One after another in time, so the first of several is the newest and stands first on the dial.
+  // One after another in time, so the first of several is the newest and stands first in the row.
   const dated = recipes.map((recipe, index): Recipe => {
     const at = new Date(now - index).toISOString();
     return { ...recipe, createdAt: at, updatedAt: at };

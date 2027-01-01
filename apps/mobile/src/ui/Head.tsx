@@ -18,6 +18,8 @@ export const GLASS_EDGE = 21;
 /** Where a message stands on every page: as far above the bar as every button. */
 export const NOTICE_FOOT = BAR + MARGIN;
 
+/** What the bar takes, before the system has said so: nothing on a page moves once it is there. */
+const barOver = (bottom: number): number => (bottom > 0 ? BAR : BAR_WITHOUT_LINE);
 const headUnder = (top: number): number => (top > ISLAND.from ? top - ISLAND.spare : top);
 
 /** How large the photo of the first page will be, before any page is there. */
@@ -26,7 +28,7 @@ export function firstPhoto(): Size {
   const window = Dimensions.get('window');
   return homeLayout(window, {
     head: headUnder(top),
-    foot: (bottom > 0 ? BAR : BAR_WITHOUT_LINE) + MARGIN,
+    foot: barOver(bottom) + MARGIN,
     grown: Math.min(LARGEST_DIAL_TEXT, window.fontScale),
   }).photo;
 }
@@ -34,11 +36,12 @@ export function firstPhoto(): Size {
 /** The one rule for the room above and below, for every page: one line right under the time, and air over the bar. */
 export function useEdges(full = false): { head: number; foot: number } {
   const { top, bottom } = useSafeAreaInsets();
+  const line = initialWindowMetrics?.insets.bottom ?? 0;
   return {
     /** Where the line with the way back begins. */
     head: headUnder(top),
     /** What the last thing on a page keeps free below it. In a place of the bar `bottom` counts the bar as well. */
-    foot: full ? Math.max(bottom, MARGIN) : bottom + MARGIN,
+    foot: full ? Math.max(bottom, MARGIN) : Math.max(bottom, barOver(line)) + MARGIN,
   };
 }
 

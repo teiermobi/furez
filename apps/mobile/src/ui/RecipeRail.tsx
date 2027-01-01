@@ -48,6 +48,7 @@ export function RecipeRail({
   const step = tile + GAP;
   const row = { count: recipes.length, step, tile, width, margin: MARGIN };
   const [first] = useState(() => railOffset(at, row));
+  const [begins] = useState(() => Math.max(0, Math.floor((first - MARGIN) / step)));
 
   const list = useAnimatedRef<FlatList<Recipe>>();
   const offset = useSharedValue(first);
@@ -116,7 +117,9 @@ export function RecipeRail({
         ListHeaderComponentStyle={styles.above}
         onScroll={onScroll}
         scrollEventThrottle={16}
-        initialNumToRender={Math.min(recipes.length, at + 8)}
+        // Drawn from here on; where the row stands says the offset.
+        initialScrollIndex={begins}
+        initialNumToRender={10}
         windowSize={9}
         showsHorizontalScrollIndicator={false}
         scrollsToTop={false}

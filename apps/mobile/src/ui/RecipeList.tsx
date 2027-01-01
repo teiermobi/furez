@@ -18,7 +18,7 @@ const RUNS_OUT = TARGET + OVER_BAR + 12;
 /** Each recipe has a picture of its own, so that the list is one to recognise things in. */
 const SCENES = PHOTO_IDS.filter((id) => id !== 'own');
 
-/** Every recipe at once, to find one. The mark stands on the one that the dial stands on. */
+/** Every recipe at once, to find one. The mark stands on the one on the photo. */
 export function RecipeList({
   recipes,
   at,

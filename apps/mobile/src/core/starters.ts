@@ -18,7 +18,7 @@ export function starterRecipes(library: LibraryService, t: Strings): Recipe[] {
   });
 }
 
-/** The newest first. Editing a recipe does not move it: the dial stays as the hand knows it. */
+/** The newest first. Editing a recipe does not move it: the row stays as the hand knows it. */
 export function inDialOrder(recipes: readonly Recipe[]): Recipe[] {
   return [...recipes].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
 }

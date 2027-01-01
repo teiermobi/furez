@@ -84,6 +84,7 @@ export function RecipePhoto({
   seen: number;
   onCome: (index: number) => void;
   onOpen: (index: number) => void;
+  /** The next scene. Called on the UI thread. */
   onScene: () => void;
   /** What VoiceOver offers beside changing the recipe. */
   actions: readonly { name: string; label: string; run: () => void }[];
@@ -169,7 +170,7 @@ export function RecipePhoto({
     },
     onActivate: ({ x, y }) => {
       'worklet';
-      if (inCorner(x, y)) scheduleOnRN(onScene);
+      if (inCorner(x, y)) onScene();
       else scheduleOnRN(onOpen, settled(aim.value, way.value));
     },
     onFinalize: () => {
