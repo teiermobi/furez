@@ -53,6 +53,7 @@ public actor PhotoArrivals {
     private let onProgress: @Sendable (Progress) -> Void
     private var isUnderWay = false
     private var isStopped = false
+    private var isEnough = false
     private var queue: PhotoQueue?
 
     public init(
@@ -80,7 +81,7 @@ public actor PhotoArrivals {
     /// offers again, and `PictureWatch.isWaiting` says so.
     public func fetch(into directory: URL, take: @escaping @Sendable (URL) async -> Void) async throws -> Int {
         guard !isUnderWay else { throw BridgeError.networkBusy }
-        (isUnderWay, isStopped) = (true, false)
+        (isUnderWay, isStopped, isEnough) = (true, false, false)
         defer { isUnderWay = false }
         let start = ContinuousClock.now
         let known = watch.reports
@@ -116,6 +117,12 @@ public actor PhotoArrivals {
     public func stop() async {
         isStopped = true
         await queue?.drop()
+    }
+
+    /// Somebody wants the camera for something else. The picture that is on its way still comes, the others wait.
+    public func enough() {
+        isEnough = true
+        if queue == nil { isStopped = true }
     }
 
     /// What arrived whole in an earlier run of the app and was not taken any more. Halves are thrown away.
@@ -172,7 +179,7 @@ public actor PhotoArrivals {
             enter(.pictures)
             try await queue.open()
             var waiting: Int?
-            while let offer = try await queue.next(within: timing.ready) {
+            while !isEnough, let offer = try await queue.next(within: timing.ready) {
                 let total = came + max(1, offer.waiting ?? 1)
                 let start = ContinuousClock.now
                 let file = try await bring(offer, came + 1, of: total, from: queue, into: directory)
@@ -184,7 +191,7 @@ public actor PhotoArrivals {
                 if waiting == 0 { break }
             }
             note("New photos: \(await queue.farewell() ? "the camera says goodbye" : "no goodbye from the camera")")
-            return (waiting ?? 0) == 0
+            return (waiting ?? (isEnough ? 1 : 0)) == 0
         } catch {
             await queue.drop()
             throw error

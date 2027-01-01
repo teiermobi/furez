@@ -277,6 +277,35 @@ final class PhotoArrivalsTests: XCTestCase {
         await assertSafe(it)
     }
 
+    func testSomebodyElseGetsTheCameraAfterThePictureThatIsOnItsWay() async throws {
+        let it = try await setup()
+        let arrivals = it.arrivals
+        let count = try await it.arrivals.fetch(into: it.folder) { _ in await arrivals.enough() }
+        XCTAssertEqual(count, 1)
+        XCTAssertTrue(it.watch.isWaiting, "the other one is still there")
+        let (ticked, offered) = await (it.camera.ticked, it.camera.waiting)
+        XCTAssertEqual(ticked, ["DSCF0001.JPG"])
+        XCTAssertEqual(offered.map(\.name), ["DSCF0002.JPG"])
+        await assertSafe(it)
+        let rest = try await it.fetch()
+        XCTAssertEqual(rest, 1)
+        XCTAssertFalse(it.watch.isWaiting)
+    }
+
+    func testOnTheWayThereNobodyHasToWait() async throws {
+        let it = try await setup { $0.launch = .seconds(30) }
+        await it.bluetooth.report(.accessPointState, [0, 0])
+        let arrivals = it.arrivals
+        Task {
+            try await Task.sleep(for: .milliseconds(20))
+            await arrivals.enough()
+        }
+        let how = await kind { try await it.fetch() }
+        XCTAssertEqual(how, "DISCONNECTED")
+        XCTAssertTrue(it.watch.isWaiting)
+        await assertSafe(it)
+    }
+
     func testOnlyOneAtATime() async throws {
         let it = try await setup()
         let arrivals = it.arrivals
